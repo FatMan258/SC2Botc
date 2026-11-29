@@ -8078,7 +8078,13 @@ int BOTC_PlainWidth (string s) {
         }
         else {
             w = w + 2;
-            i = i + 3;
+            // 间隔号「·」为双字节，其余中文按三字节前进；两处步长必须与 TextUnitEnd 一致。
+            if (StringSub(s, i, i + 1) == "·") {
+                i = i + 2;
+            }
+            else {
+                i = i + 3;
+            }
         }
     }
     return w;
@@ -8134,6 +8140,8 @@ int BOTC_TextUnitEnd (string s, int i, int n) {
         return i + 11;
     }
     if (BOTC_IsAsciiChar(StringSub(s, i, i))) { return i; }
+    // 「·」是 UTF-8 双字节字符；按中文的三字节步长跳过会让后续切片错位并显示「?」。
+    if (StringSub(s, i, i + 1) == "·") { return i + 1; }
     if (i + 2 <= n) { return i + 2; }
     return n;
 }
@@ -17000,6 +17008,30 @@ void BOTC_LegacyApply (int b) {
     }
 }
 
+// 【私货商人·邪恶茶会 · 跳过原因】：开局公告和首夜建群共用同一套互斥判定。
+string BOTC_EvilPartyBlockReason () {
+    int q;
+    if (g_lmOn) {
+        return "当前为小怪宝规则（场上有爪牙但没有恶魔）";
+    }
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) { continue; }
+        if (BOTC_SeatTrueRole(q) == 112) {
+            return "当前恶魔包含小怪宝";
+        }
+    }
+    if (BOTC_RoleEffInPlay(86)) {
+        return "场上存在罂粟种植者能力者";
+    }
+    if (BOTC_RoleEffInPlay(136)) {
+        return "场上存在魔术师能力者";
+    }
+    if (BOTC_RoleInPlay(38)) {
+        return "场上存在疯子";
+    }
+    return "";
+}
+
 // 【传奇角色播报】（用户 2026-10-16）：游戏正式开始的时候，把「本局板上带的传奇角色」在左下角公聊播一条。
 //   判定 = 这块板的传奇清单（`g_boardLegacy`，进游戏时由 BOTC_LegacyApply 写进 `g_legacyOn`）---- 板子上有就播；
 //   说书人在「添加传奇角色」面板里手动开 / 关的也算数。一个传奇都没有就一个字都不播。
@@ -17007,9 +17039,16 @@ void BOTC_LegacyAnnounce () {
     int r;
     int n;
     string s;
-    // 独立公告：与普通私货商人及后面的传奇清单互不提前返回、互不合并
+    // 独立公告：命中互斥条件时不向全场播报，只私聊告诉说书人原因，并跳过本局建群。
     if (g_legacyOn[173]) {
-        BOTC_PubAnnounce("【私货商人·邪恶茶会】首个夜晚所有夜序结束后，除提线木偶外的所有爪牙和恶魔将加入邪恶茶会私聊；说书人再次推进夜序时自动解散。若当前恶魔是小怪宝，或场上存在罂粟种植者能力者或魔术师能力者，则不建立。");
+        s = BOTC_EvilPartyBlockReason();
+        if (s != "") {
+            g_evilPartyDone = true;
+            BOTC_PmStore(g_teller, "【私货商人·邪恶茶会】开局不发送全场公告，也不建立茶会：" + s + "。");
+        }
+        else {
+            BOTC_PubAnnounceWrap("【私货商人·邪恶茶会】", "首个夜晚所有爪牙和恶魔将会加入邪恶茶会进行私聊。");
+        }
     }
     s = "";
     n = 0;
@@ -17190,7 +17229,7 @@ void BOTC_LegacyRowToggle (int i) {
     wasOn = g_legacyOn[r];
     g_legacyOn[r] = !g_legacyOn[r];
     if (r == 167 && !wasOn) {
-        BOTC_Notice(g_teller, "【私货商人·邪恶茶会】首个夜晚所有夜序结束后，将建立除提线木偶外所有爪牙和恶魔的茶会私聊；点击【唤醒下一个】或【已行动完毕】时自动解散。若当前恶魔是小怪宝，或场上存在罂粟种植者能力者或魔术师能力者，则不建立。");
+        BOTC_Notice(g_teller, "【私货商人·邪恶茶会】首个夜晚在书生的恶魔信息步骤之后、戏子之前，将建立除提线木偶外所有爪牙和恶魔的茶会私聊；点击【唤醒下一个】或【已行动完毕】时自动解散。若当前为小怪宝规则、当前恶魔包含小怪宝，或场上存在罂粟种植者能力者、魔术师能力者或疯子，则不建立，且以上情况开局不发送全场公告，仅私聊提醒说书人原因。");
     }
     BOTC_LegacyPanelRender();
     // 【暴风捕手（113）】（用户 2026-10-11）：在「添加传奇角色」里点开/关掉他时，立刻同步一次 ----
@@ -18409,7 +18448,7 @@ bool BOTC_StartCompCheck () {
         if (BOTC_SeatOfRole(69) >= 2) { oc = oc - 1; }
         if (BOTC_SeatOfRole(154) >= 2) { oc = oc + 1; }
         if (BOTC_SeatOfRole(126) >= 2) { oc = oc - 1; }
-        maxOc = n - mc - dc;
+        maxOc = n - mn - demonN;
         outOk = BOTC_OutsiderSetupMatch(oc, real, maxOc,
                 BOTC_SeatOfRole(39) >= 2,
                 BOTC_SeatOfRole(72) >= 2 || BOTC_MarionetteFakeIs(72),
@@ -19059,7 +19098,7 @@ void BOTC_LmPartyDissolve () {
     BOTC_SessDissolve(s);
 }
 
-// 【私货商人·邪恶茶会】（用户 2026-11-29）：首夜所有夜序结束后建立；下一次推进夜序时自动解散。
+// 【私货商人·邪恶茶会】（用户 2026-11-29）：首夜位于书生与戏子之间；下一次推进夜序时自动解散。
 void BOTC_EvilPartyDissolve () {
     int s;
     s = g_evilPartySess;
@@ -19077,21 +19116,12 @@ bool BOTC_EvilPartyCreate () {
     int r;
     int s;
     int first;
-    // 小怪宝已有专属邪恶茶会；只要当前真实恶魔中有小怪宝，就不再重复建立
-    if (g_lmOn) {
-        BOTC_PmStore(g_teller, "【私货商人·邪恶茶会】当前为小怪宝规则，本次不建立额外茶会。");
+    string reason;
+    // 开局后又出现互斥角色时，仍在茶会夜序兜底拦截，并向说书人说明原因。
+    reason = BOTC_EvilPartyBlockReason();
+    if (reason != "") {
+        BOTC_PmStore(g_teller, "【私货商人·邪恶茶会】本次不建立茶会：" + reason + "。");
         return false;
-    }
-    if (BOTC_RoleEffInPlay(86) || BOTC_RoleEffInPlay(136)) {
-        BOTC_PmStore(g_teller, "【私货商人·邪恶茶会】场上存在罂粟种植者能力者或魔术师能力者，本次不建立茶会。");
-        return false;
-    }
-    for (q = 2; q <= 13; q += 1) {
-        if (!g_seatOn[q]) { continue; }
-        if (BOTC_SeatTrueRole(q) == 112) {
-            BOTC_PmStore(g_teller, "【私货商人·邪恶茶会】当前恶魔包含小怪宝，本次不建立额外茶会。");
-            return false;
-        }
     }
     first = 0;
     s = 0;
@@ -19122,7 +19152,7 @@ bool BOTC_EvilPartyCreate () {
     }
     for (q = 1; q <= 13; q += 1) {
         if (!g_member[(s * 14) + q]) { continue; }
-        BOTC_PmStore(q, "【私货商人·邪恶茶会】首夜夜序已全部结束。这里供本局除提线木偶外的所有爪牙和恶魔私聊；说书人再次推进夜序时自动解散。");
+        BOTC_PmStore(q, "【私货商人·邪恶茶会】首夜邪恶茶会已建立。这里供本局除提线木偶外的所有爪牙和恶魔私聊；说书人再次推进夜序时自动解散。");
     }
     return true;
 }
@@ -29356,7 +29386,7 @@ void BOTC_GrimInitData () {
     g_tipAbility[170] = StringToText("每个夜晚*，你要选择一名玩家：如果他是善良角色且当晚被邪恶角色杀死，你和他交换角色。");
     g_tipAbility[171] = StringToText("如果你在夜晚死亡，你与一名存活爪牙玩家交换角色。");
     g_tipAbility[172] = StringToText("每个夜晚，你要选择一个镇民角色：当他下一次通过自身能力获取信息时，改为得知你给出的信息。");
-    g_tipAbility[173] = StringToText("首个夜晚所有夜序结束后，除提线木偶外的所有爪牙和恶魔加入一个茶会私聊；说书人再次推进夜序时自动解散。若当前恶魔是小怪宝，或场上存在罂粟种植者能力者或魔术师能力者，则不建立。");
+    g_tipAbility[173] = StringToText("首个夜晚在书生的恶魔信息步骤之后、戏子之前，除提线木偶外的所有爪牙和恶魔加入一个茶会私聊；说书人再次推进夜序时自动解散。若当前恶魔是小怪宝，或场上存在罂粟种植者能力者或魔术师能力者，则不建立。");
     g_tipAbility[165] = StringToText("在你的首个夜晚，你会得知离你最近的邪恶玩家位于你的哪一侧（顺时针/逆时针/相同）。如果与你邻近的玩家中有邪恶阵营，你会得知错误信息作为替代。");
     g_tipAbility[143] = StringToText("你只知道自己是镇民。真实角色只有说书人知道；你的实际角色能力仍由说书人正常主持。");
     g_tipAbility[144] = StringToText("你只知道自己是外来者。真实角色只有说书人知道；你的实际角色能力仍由说书人正常主持。");
@@ -46971,6 +47001,23 @@ void BOTC_WakeListHint () {
             s = s + item;
             n = n + 1;
         }
+        // 邪恶茶会作为独立夜序项列在书生的恶魔信息之后、戏子之前。
+        if (o == BOTC_NightOrder(152) && g_legacyOn[173] && !g_evilPartyDone && BOTC_EvilPartyBlockReason() == "") {
+            base = "私货商人·邪恶茶会";
+            item = base;
+            if (n > 0) {
+                item = "、" + item;
+            }
+            if (n > 0 && StringLength(s) + StringLength(item) > 32) {
+                BOTC_WakeHintSend(s, sent);
+                sent = sent + 1;
+                s = "  ";
+                n = 0;
+                item = base;
+            }
+            s = s + item;
+            n = n + 1;
+        }
     }
     // 手工赋予的能力也有自己的夜序；获得能力的当夜按该角色的首夜列排队。
     for (o = 1; o <= 127; o += 1) {
@@ -61603,6 +61650,8 @@ void BOTC_AutoWakeNext () {
     int best;
     int bestOrd;
     int bestOrd2;
+    int stepOrd;
+    int partyOrd;
     int ks;
     int ko;
     int xs;
@@ -62155,32 +62204,39 @@ void BOTC_AutoWakeNext () {
         BOTC_WakeRender();
         return;
     }
+    // 【私货商人·邪恶茶会】书生的普通信息占 +0、死亡追加信息占 +4、疯子假信息占 +5、非唤醒节点占 +6；
+    // 以书生夜序的 +7 作为虚拟节点，确保上述信息完成后建群，并赶在后续夜序之前。
+    partyOrd = (BOTC_NightOrder(152) * 10) + 7;
+    stepOrd = bestOrd;
+    if (g_nightNum == 1 && g_legacyOn[173] && !g_evilPartyDone && (stepOrd <= 0 || stepOrd > partyOrd)) {
+        stepOrd = partyOrd;
+    }
     // 【异教领袖（106）】到夜序时不唤醒、不私聊，弹窗让说书人选相邻存活玩家的阵营。
-    if (BOTC_CultChoiceStep(bestOrd)) {
+    if (BOTC_CultChoiceStep(stepOrd)) {
         BOTC_WakeRender();
         return;
     }
     // 【失忆者（73）· 首夜选能力】在自己的夜序只弹说书人角色网格，不唤醒本人。
-    if (BOTC_AmneFirstNightStep(bestOrd)) {
+    if (BOTC_AmneFirstNightStep(stepOrd)) {
         BOTC_WakeRender();
         return;
     }
     // 非唤醒夜序节点：到点提示说书人打死亡 token；农夫到点才弹选人面板。
-    if (BOTC_NonWakeOrderStep(bestOrd)) {
+    if (BOTC_NonWakeOrderStep(stepOrd)) {
         BOTC_WakeRender();
         return;
     }
-    if (best < 2) {
-        // 【私货商人·邪恶茶会】首夜所有夜序结束后先建群；下一次点击在函数入口自动解散，再进入完成状态
-        if (g_nightNum == 1 && g_legacyOn[173] && !g_evilPartyDone) {
-            g_evilPartyDone = true;
-            if (BOTC_EvilPartyCreate()) {
-                g_wakeDone = false;
-                BOTC_Notice(g_teller, "【私货商人·邪恶茶会】首夜茶会已建立；再次点击【唤醒下一个】将自动解散。");
-                BOTC_WakeRender();
-                return;
-            }
+    if (g_nightNum == 1 && g_legacyOn[173] && !g_evilPartyDone && (best < 2 || bestOrd > partyOrd)) {
+        g_evilPartyDone = true;
+        if (BOTC_EvilPartyCreate()) {
+            g_wakeDone = false;
+            g_wakeCurrentOrd = BOTC_NightOrder(152);
+            BOTC_Notice(g_teller, "【私货商人·邪恶茶会】首夜茶会已建立；再次点击【唤醒下一个】将自动解散。");
+            BOTC_WakeRender();
+            return;
         }
+    }
+    if (best < 2) {
         g_wakeDone = true;      // 【已行动完毕】（用户 2026-11-08）：主按钮文字固定下来
         BOTC_Notice(g_teller, "所有玩家均已行动完毕。");
         BOTC_WakeRender();
@@ -90770,7 +90826,7 @@ void BOTC_ApplyRoleTipsAll () {
     g_tipRoleAt[169] = 21048; g_tipRoleN[169] = 22; g_tipP1At[169] = 21049; g_tipP1N[169] = 1; g_tipP2At[169] = 21051; g_tipP2N[169] = 2;
     g_tipRoleAt[166] = 21020; g_tipRoleN[166] = 4; g_tipP1At[166] = 21021; g_tipP1N[166] = 1; g_tipP2At[166] = 21022; g_tipP2N[166] = 2;
     g_tipLine[21158] = StringToText("【私货商人·邪恶茶会】");
-    g_tipLine[21159] = StringToText("首个夜晚所有夜序结束后，除提线木偶外的所有爪牙和恶魔加入一个茶会私聊；说书人再次推进夜序时自动解散。若当前恶魔是小怪宝，或场上存在罂粟种植者能力者或魔术师能力者，则不建立。");
+    g_tipLine[21159] = StringToText("首个夜晚在书生的恶魔信息步骤之后、戏子之前，除提线木偶外的所有爪牙和恶魔加入一个茶会私聊；说书人再次推进夜序时自动解散。若当前恶魔是小怪宝，或场上存在罂粟种植者能力者或魔术师能力者，则不建立。");
     g_tipLine[21160] = StringToText("首夜进入时单独向全场公告；与普通私货商人同时启用时分两条公告。");
     g_tipLine[21161] = StringToText("房间沿用现有私聊清理规则，说书人可查看，但不应代为聊天。");
     g_tipRoleAt[173] = 21158; g_tipRoleN[173] = 4; g_tipP1At[173] = 21159; g_tipP1N[173] = 1; g_tipP2At[173] = 21160; g_tipP2N[173] = 2;
@@ -91827,7 +91883,7 @@ void BOTC_CustomToggle (int i) {
     g_csel[r] = true;
     if (r == 130) { BOTC_BootleggerEditRefresh(); }
     if (r == 173) {
-        BOTC_Notice(g_teller, "【私货商人·邪恶茶会】首个夜晚所有夜序结束后，将建立除提线木偶外所有爪牙和恶魔的茶会私聊；点击【唤醒下一个】或【已行动完毕】时自动解散。若当前恶魔是小怪宝，或场上存在罂粟种植者能力者或魔术师能力者，则不建立。");
+        BOTC_Notice(g_teller, "【私货商人·邪恶茶会】首个夜晚在书生的恶魔信息步骤之后、戏子之前，将建立除提线木偶外所有爪牙和恶魔的茶会私聊；点击【唤醒下一个】或【已行动完毕】时自动解散。若当前为小怪宝规则、当前恶魔包含小怪宝，或场上存在罂粟种植者能力者、魔术师能力者或疯子，则不建立，且以上情况开局不发送全场公告，仅私聊提醒说书人原因。");
     }
     BOTC_CustomRender();
     // 【暴风捕手（113）】（用户 2026-10-10）：加他的时候直接进「点一个角色」模式 —— 那一个角色就是他保护的对象
@@ -96465,7 +96521,7 @@ void BOTC_Deal () {
         // 剧本内没有可用的认知外来者时，撤换悟道者真牌。
         // 普通局不能重复占用真实逆臣等在场角色；无神论者局虽然允许重复，
         // 也不能在候选耗尽后退回全局外来者池，否则会给剧本外角色（例如圣徒）。
-        if (wudRole < 0) {
+        if (wudRole < 0 && !g_athDeal) {
             pick = BOTC_PickBoardRole(0);
             // 气球驾驶员 / 失忆者 / 无神论者的专属初始化早于本阶段，不能作为临时替代牌。
             while (pick == 72 || pick == 73 || pick == 83) {

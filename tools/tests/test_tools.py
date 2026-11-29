@@ -850,7 +850,7 @@ class PendingReviveTests(unittest.TestCase):
 
 
 class GameStartLogTests(unittest.TestCase):
-    def test_logs_clear_after_countdown_and_on_cancel(self) -> None:
+    def test_logs_clear_when_countdown_finishes_but_not_on_cancel(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
@@ -866,9 +866,9 @@ class GameStartLogTests(unittest.TestCase):
         cancel_start = source.index("void BOTC_GameStartCancel () {")
         cancel_end = source.index("\n}\n", cancel_start)
         cancel = source[cancel_start:cancel_end]
-        # 【2026-11-23】正式开始那一清已改到进入首夜时才做；倒计时中途取消不再清日志，
-        #   所以取消路径里只剩「已经开始后再取消 / 重新开始」这一处清空。
-        self.assertEqual(cancel.count("BOTC_ClearAllLogs();"), 1)
+        # 倒计时归零进入首夜时由 GameStartGo 清空一次；取消或中止开局保留当前聊天日志。
+        self.assertEqual(game_start.count("BOTC_ClearAllLogs();"), 1)
+        self.assertEqual(cancel.count("BOTC_ClearAllLogs();"), 0)
 
 
 class IntroNameFlowTests(unittest.TestCase):
@@ -922,11 +922,10 @@ class IntroNameFlowTests(unittest.TestCase):
         self.assertIn("BOTC_ValidColorName(name)", source)
         self.assertIn("BOTC_IsHexChar(StringSub(code, j, j + 1))", source)
         self.assertIn("bool BOTC_NameUsesOfficialName (string s)", source)
-        self.assertIn("if (s == g_namePool[i])", source)
-        self.assertIn("visible == g_namePool[i]", source)
+        self.assertIn("if (BOTC_NameSame(s, g_namePool[i]))", source)
         self.assertIn("return BOTC_ChatNoColor(s);", source)
         self.assertIn(
-            "BOTC_NameVisibleText(g_introName[q]) == visible",
+            "BOTC_NameSame(g_introName[q], visible)",
             source,
         )
         self.assertIn("positions[m] = i;", source)
@@ -1016,9 +1015,9 @@ class IntroNameFlowTests(unittest.TestCase):
             "visible = BOTC_NameVisibleText(name);",
             'if (StringFind(visible, " ", false) >= 0 || StringFind(visible, "　", false) >= 0)',
             "BOTC_NameUsesOfficialName(visible)",
-            "BOTC_NameIsSeatNumber(visible)",
-            "BOTC_NameIsTellerName(visible)",
-            "BOTC_NameVisibleText(g_introName[q]) == visible",
+            "BOTC_NameIsSmallNumber(visible)",
+            "BOTC_NameIsOtherBattleName(p, visible)",
+            "BOTC_NameSame(g_introName[q], visible)",
             "if (!BOTC_NameCharsValid(visible))",
             "if (BOTC_NameBanned(visible))",
             "g_introName[p] = name;",
@@ -1124,10 +1123,12 @@ class LogIdentityTests(unittest.TestCase):
                 f"第 {line_no} 行写 g_logList 时没有经过 BOTC_LogLineText",
             )
         self.assertIn("BOTC_LogAddLine(p, s, who);", source)
-        for owner in ("BOTC_LogStreamStep (int p) {", "BOTC_LogTaskStep (int p) {"):
-            body = source[source.index("void " + owner):]
-            body = body[: body.index("\n}\n") + 3]
-            self.assertIn("BOTC_LogAddLine(p,", body)
+        stream = source[source.index("void BOTC_LogStreamStep (int p) {"):]
+        stream = stream[: stream.index("\n}\n") + 3]
+        self.assertIn("BOTC_LogAddLine(p,", stream)
+        task = source[source.index("void BOTC_LogTaskStep (int p) {"):]
+        task = task[: task.index("\n}\n") + 3]
+        self.assertIn("BOTC_LogStreamStep(p);", task)
         # 【环形缓冲】（用户 2026-11-21）：读取按基准 + 环槽计算，不再直接用 i 当数组下标。
         self.assertIn("s = g_pubLog[slot];", source)
         self.assertIn("who = g_pubWho[slot];", source)
@@ -1203,21 +1204,69 @@ class MergeRegressionTests(unittest.TestCase):
             "g_roleTeam[173] = 5;",
             "g_tipRoleAt[167] = 21024;",
             "g_tipRoleAt[173] = 21158;",
+            'BOTC_PubAnnounceWrap("【私货商人·邪恶茶会】", "首个夜晚所有爪牙和恶魔将会加入邪恶茶会进行私聊。");',
         ):
             self.assertIn(marker, source)
         self.assertNotIn("g_legacyOn[167]", source)
 
-    def test_half_orc_sync_requires_a_living_real_source(self) -> None:
+        party = json.loads(
+            (PROJECT_ROOT / "roles" / "role_173_bootlegger_evil_party.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(validate_spec(party)[0], [])
+        self.assertEqual(party["night_order"]["anchor_role"], "书生")
+        self.assertEqual(party["night_order"]["relation"], "after")
+
+        auto_wake = self._function_text(source, "void BOTC_AutoWakeNext () {")
+        self.assertIn("g_noAllFirst[152] = 20;", source)
+        self.assertIn("partyOrd = (BOTC_NightOrder(152) * 10) + 7;", auto_wake)
+        self.assertNotIn("1147", auto_wake)
+        for function in (
+            "BOTC_CultChoiceStep",
+            "BOTC_AmneFirstNightStep",
+            "BOTC_NonWakeOrderStep",
+        ):
+            self.assertIn(f"{function}(stepOrd)", auto_wake)
+        non_wake = auto_wake.index("if (BOTC_NonWakeOrderStep(stepOrd)) {")
+        party_create = auto_wake.index(
+            "if (g_nightNum == 1 && g_legacyOn[173] && !g_evilPartyDone "
+            "&& (best < 2 || bestOrd > partyOrd)) {"
+        )
+        self.assertGreater(party_create, non_wake)
+        self.assertLess(party_create, auto_wake.index("g_wakeDone = true;", party_create))
+        self.assertIn("g_wakeCurrentOrd = BOTC_NightOrder(152);", auto_wake)
+        self.assertNotIn("首夜夜序已全部结束", source)
+        self.assertNotIn("首个夜晚所有夜序结束后", source)
+        self.assertIn("首夜邪恶茶会已建立", source)
+
+        wake_hint = self._function_text(source, "void BOTC_WakeListHint () {")
+        self.assertIn("if (o == BOTC_NightOrder(152) && g_legacyOn[173]", wake_hint)
+        self.assertIn('base = "私货商人·邪恶茶会";', wake_hint)
+
+        text_unit_end = self._function_text(
+            source, "int BOTC_TextUnitEnd (string s, int i, int n) {"
+        )
+        plain_width = self._function_text(source, "int BOTC_PlainWidth (string s) {")
+        self.assertIn(
+            'if (StringSub(s, i, i + 1) == "·") { return i + 1; }',
+            text_unit_end,
+        )
+        self.assertIn('if (StringSub(s, i, i + 1) == "·")', plain_width)
+        self.assertIn("i = i + 2;", plain_width)
+
+    def test_half_orc_sync_requires_living_ability_and_good_target(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
         sync = self._function_text(source, "void BOTC_HalfOrcSync () {")
 
-        self.assertIn(
-            "g_seatOn[i] && !BOTC_SeatDead(i) && BOTC_SeatRealRole(i) == 107",
-            sync,
-        )
-        self.assertIn("if (!g_started || !hasLiving) {", sync)
+        # 真身与借来的半兽人能力都可作为来源，但必须存活；失足只放在善良存活玩家身上。
+        self.assertIn("BOTC_HasAbility(i, 107)", sync)
+        self.assertIn("if (!g_started || !hasLiving)", sync)
+        self.assertEqual(sync.count("if (!g_seatOn[i] || BOTC_SeatDead(i))"), 2)
+        self.assertEqual(sync.count("if (BOTC_SeatAlign(i) != 0)"), 2)
+        self.assertNotIn("BOTC_SeatRealRole(i) == 107", sync)
         self.assertNotIn("BOTC_SeatOfRole(107)", sync)
 
     def test_living_corpse_skill_keeps_impaired_target_flow(self) -> None:
@@ -1313,7 +1362,9 @@ class MergeRegressionTests(unittest.TestCase):
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
-        phase_close = self._function_text(source, "void BOTC_PhaseUiForceClose () {")
+        phase_close = self._function_text(
+            source, "void BOTC_PhaseUiForceClose (bool keepPanels) {"
+        )
         juggler_open = self._function_text(source, "void BOTC_JugglerOpen (int p) {")
 
         self.assertIn("int[70]     g_juggRole;", source)
@@ -1690,6 +1741,7 @@ class SetupCompositionTests(unittest.TestCase):
         self.assertIn("BOTC_MarionetteFakeIs(72)", check)
         self.assertIn("BOTC_MarionetteFakeIs(77)", check)
         self.assertIn("g_legacyOn[88]", check)
+        self.assertIn("maxOc = n - mn - demonN;", check)
         self.assertIn("if (!outOk && g_ocTab[n] == 0)", check)
 
     def test_base_zero_roll_is_shared_by_direct_and_manual_random(self) -> None:
