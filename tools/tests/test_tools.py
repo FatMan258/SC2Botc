@@ -28,6 +28,7 @@ from galaxy_check import (
     find_array_capacity_errors,
     find_forward_call_errors,
     find_literal_array_index_errors,
+    find_loop_index_array_errors,
     find_reversed_array_declaration_errors,
     mask_galaxy_comments_and_strings,
     matching_brace,
@@ -224,6 +225,33 @@ class GalaxyCheckTests(unittest.TestCase):
             "}\n"
         )
         self.assertEqual(find_literal_array_index_errors(source), [])
+
+    def test_rejects_loop_index_past_capacity(self) -> None:
+        source = (
+            "int[3] g_roles;\n"
+            "void Test () {\n"
+            "    int i;\n"
+            "    for (i = 0; i <= 3; i += 1) {\n"
+            "        g_roles[i] = 0;\n"
+            "    }\n"
+            "}\n"
+        )
+        errors = find_loop_index_array_errors(source)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("g_roles", errors[0])
+        self.assertIn("容量 3", errors[0])
+
+    def test_accepts_loop_index_within_capacity(self) -> None:
+        source = (
+            "int[4] g_roles;\n"
+            "void Test () {\n"
+            "    int i;\n"
+            "    for (i = 0; i < 4; i += 1) {\n"
+            "        g_roles[i] = 0;\n"
+            "    }\n"
+            "}\n"
+        )
+        self.assertEqual(find_loop_index_array_errors(source), [])
 
     def test_rejects_array_dimension_after_name(self) -> None:
         source = (

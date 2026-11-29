@@ -232,7 +232,7 @@ def build_map(
     output: Path,
     compact: bool = True,
     skip_check: bool = False,
-    split_script: bool = False,
+    split_script: bool = True,
     tracked_assets: Path | None = None,
     local_assets: Path | None = None,
     private_mode: str | None = None,
@@ -405,11 +405,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--name")
     parser.add_argument("--no-compact", action="store_true")
     parser.add_argument("--skip-check", action="store_true")
-    parser.add_argument(
+    script_layout = parser.add_mutually_exclusive_group()
+    script_layout.add_argument(
         "--split-script",
+        dest="split_script",
         action="store_true",
-        help=f"把主逻辑写入 {CUSTOM_SCRIPT_MEMBER}，MapScript 只保留 include",
+        help=f"把主逻辑写入 {CUSTOM_SCRIPT_MEMBER}，MapScript 只保留 include（默认）",
     )
+    script_layout.add_argument(
+        "--inline-script",
+        dest="split_script",
+        action="store_false",
+        help="兼容旧流程：将主逻辑内联到 MapScript.galaxy",
+    )
+    parser.set_defaults(split_script=True)
     parser.add_argument("--local-assets", type=Path, default=LOCAL_ASSETS_DIR)
     parser.add_argument("--no-local-assets", action="store_true")
     parser.add_argument(
