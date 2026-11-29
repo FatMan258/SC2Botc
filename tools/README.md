@@ -9,6 +9,8 @@
 
 - Python：`py -3`、`python`，或通过 `BOTC_PYTHON` 指定解释器
 - StormLib：`tools\vendor\StormLib.dll`
+- Galaxy 检查器：`tools\vendor\galaxy_checker`（galaxy-checker 0.1.0，GPL-3.0）
+- 官方 Galaxy 库：`tools\vendor\galaxy_libs\98370`（Build 98370 精简集）
 - 正式脚本：`scripts\BOTC.galaxy`
 - 基础地图：`base\BOTC.map`
 - 构建输出：默认仓库根目录的 `work/`
@@ -20,7 +22,12 @@ $env:BOTC_MAP = (Join-Path $PWD "base\BOTC.map")
 $env:BOTC_SCRIPT = (Join-Path $PWD "scripts\BOTC.galaxy")
 $env:BOTC_BUILD_DIR = (Join-Path $PWD "work")
 $env:BOTC_SC2_ROOT = "C:\Program Files (x86)\StarCraft II"
+$env:BOTC_GALAXY_LIBS = "D:\tools\galaxy-checker-oss\libraries\blizzard\98370"
 ```
+
+`BOTC_GALAXY_LIBS` 可指向完整官方库目录。内置精简集不含 `packages/`，
+地图检查会回退到包内已保存的 `MapScript.galaxy`；指向完整目录后才会用
+`Triggers` 在内存中重建整图脚本。
 
 如果 Python 不在 `py` 或 `PATH` 中，可设置 `BOTC_PYTHON`，或创建不会提交的
 `tools\python.local.cmd` 并设置该变量。
@@ -36,6 +43,7 @@ StormLib 固定为官方 v9.40 x64 版本，版本、发布包校验值和 DLL �
 tools\botc.cmd doctor
 tools\botc.cmd inspect
 tools\botc.cmd check
+tools\botc.cmd check --fast
 tools\botc.cmd build
 ```
 
@@ -59,6 +67,13 @@ py -3 tools\botc.py build --out work\BOTC_BOTC1.SC2Map --split-script
 工具报告 `ALIVE` 只表示进程存活且没有新的 `ScriptError`，仍需要目视确认地图画面。
 
 `doctor` 会检查 Galaxy 脚本、基础地图、StormLib 和 SC2 启动器。
+
+`check` 分成两层：项目专有规则（BOM/CRLF、板子数组容量、`TriggerCreate`
+回调签名、空格补齐损坏）和内置 galaxy-checker 的语法、类型与语义检查。
+需要只跑项目规则时加 `--fast`。
+
+`inspect` 除了列出包内成员和依赖，还会用 galaxy-checker 按图内依赖检查
+整张地图；有 error 时返回非零退出码。
 
 `build` 会先运行源码检查，再复制基础地图、替换自定义脚本、回读校验并输出新地图。
 公开基线已经内嵌 UI，不需要外部 UI 模块。

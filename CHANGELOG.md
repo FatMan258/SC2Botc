@@ -2,6 +2,20 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-11-29
+
+### 其他
+
+- 【工具链 · Galaxy 检查器替换】`tools\botc.cmd check` 的语法检查改由随仓库内置的
+  galaxy-checker（`tools/vendor/galaxy_checker`，GPL-3.0）完成，新增类型检查、原生函数
+  签名校验和全局/局部内存上限校验；同一份脚本检查耗时由约 3 分钟降到约 16 秒。
+  项目专有规则（BOM/CRLF、板子数组容量、`TriggerCreate` 回调签名、空格补齐损坏、
+  角色扫描上限）保持不变，只跑这批规则可加 `--fast`（约 3 秒）。
+- 【工具链 · 地图检查】`tools\botc.cmd inspect` 在列出包内成员和依赖之后，会用同一套检查器
+  按图内依赖检查整张地图的 `MapScript.galaxy`，有 error 时返回非零退出码。
+- 【工具链 · 官方库】内置 Build 98370 官方库精简集在 `tools/vendor/galaxy_libs/98370`；
+  需要按 `Triggers` 在内存中重建整图脚本时，用 `BOTC_GALAXY_LIBS` 指向完整官方库目录。
+
 ## 2026-11-27
 
 ### 界面与操作

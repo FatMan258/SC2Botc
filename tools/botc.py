@@ -9,6 +9,7 @@ from pathlib import Path
 from botc_config import MAP_PATH, SCRIPT_PATH, TOOL_ROOT
 from build_map import main as build_main
 from env_check import main as doctor_main
+from galaxy_check import check_map
 from galaxy_check import main as check_main
 from game_test import main as game_test_main
 from role_design import main as role_design_main
@@ -59,6 +60,15 @@ def inspect_map(path: Path) -> int:
         ):
             data = archive.read_bytes(name)
             print(f"galaxy  : {name} ({len(data)} bytes)")
+
+    errors, warnings = check_map(path)
+    for warning in warnings:
+        print(f"WARN    : {warning}")
+    for error in errors:
+        print(f"ERROR   : {error}")
+    if errors:
+        return 1
+    print("check   : galaxy-checker 通过")
     return 0
 
 

@@ -25,13 +25,9 @@ from build_map import (
     verify_split_triggers,
 )
 from galaxy_check import (
+    check_compiler,
     find_array_capacity_errors,
-    find_forward_call_errors,
     find_literal_array_index_errors,
-    find_reversed_array_declaration_errors,
-    mask_galaxy_comments_and_strings,
-    matching_brace,
-    scan_galaxy,
 )
 from private_dependency import render_impl
 from role_design import validate_spec
@@ -165,15 +161,19 @@ class BuildMapTests(unittest.TestCase):
 
 
 class GalaxyCheckTests(unittest.TestCase):
-    def test_balanced_scan(self) -> None:
-        result = scan_galaxy('void A () { string s = "}"; } // {')
-        self.assertEqual(result.brace_depth, 0)
-        self.assertFalse(result.in_string)
+    def test_compiler_rejects_array_dimension_after_name(self) -> None:
+        errors, _ = check_compiler(
+            "void Test () {\n    bool g_bad[14];\n}\n",
+            PROJECT_ROOT / "scripts" / "BOTC.galaxy",
+        )
+        self.assertTrue(any("e_oldStyleDimension" in item for item in errors))
 
-    def test_unclosed_scan(self) -> None:
-        result = scan_galaxy('void A () { string s = "unterminated')
-        self.assertEqual(result.brace_depth, 1)
-        self.assertTrue(result.in_string)
+    def test_compiler_rejects_unbalanced_body(self) -> None:
+        errors, _ = check_compiler(
+            "void Test () {\n    if (true) {\n}\n",
+            PROJECT_ROOT / "scripts" / "BOTC.galaxy",
+        )
+        self.assertTrue(errors)
 
     def test_custom_role_visible_is_declared_before_sync_call(self) -> None:
         prototype = "bool   BOTC_CustomRoleVisible (int r);"
@@ -187,20 +187,6 @@ class GalaxyCheckTests(unittest.TestCase):
         self.assertIn("BOTC_CustomRoleVisible(r)", sync_body)
         self.assertLess(source.index(prototype), sync_start)
         self.assertLess(sync_start, source.index(definition))
-
-    def test_rejects_forward_call_without_prototype(self) -> None:
-        source = "void First () {\n    Second();\n}\nvoid Second () {\n}\n"
-        errors = find_forward_call_errors(source)
-        self.assertEqual(len(errors), 1)
-        self.assertIn("Second", errors[0])
-
-    def test_accepts_forward_call_with_prototype(self) -> None:
-        source = (
-            "void Second ();\n"
-            "void First () {\n    Second();\n}\n"
-            "void Second () {\n}\n"
-        )
-        self.assertEqual(find_forward_call_errors(source), [])
 
     def test_rejects_literal_array_index_past_capacity(self) -> None:
         source = (
@@ -224,31 +210,6 @@ class GalaxyCheckTests(unittest.TestCase):
             "}\n"
         )
         self.assertEqual(find_literal_array_index_errors(source), [])
-
-    def test_rejects_array_dimension_after_name(self) -> None:
-        source = (
-            "bool[14] g_ok;\n"
-            "void Test () {\n"
-            "    int[2] g_local;\n"
-            "}\n"
-            "bool g_bad[14];\n"
-        )
-        errors = find_reversed_array_declaration_errors(source)
-        self.assertEqual(len(errors), 1)
-        self.assertIn("g_bad", errors[0])
-        self.assertIn("bool[14] g_bad;", errors[0])
-
-    def test_ignores_array_index_statements(self) -> None:
-        source = (
-            "int[2] g_values;\n"
-            "int Test () {\n"
-            "    // int g_bad[2];\n"
-            '    string s = "int g_bad[2];";\n'
-            "    g_values[1] = 1;\n"
-            "    return g_values[1];\n"
-            "}\n"
-        )
-        self.assertEqual(find_reversed_array_declaration_errors(source), [])
 
     def test_rejects_mismatched_paired_array_capacities(self) -> None:
         source = (

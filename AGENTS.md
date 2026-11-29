@@ -41,6 +41,8 @@
 - 仅本地素材：`data/local_assets/`。
 - 构建输出：由 `BOTC_BUILD_DIR` 指定，默认 `work/`。
 - 工具目录：仓库内的 `tools/`。
+- 脚本检查器：`tools/vendor/galaxy_checker`（galaxy-checker 0.1.0，GPL-3.0）；
+  官方库精简集在 `tools/vendor/galaxy_libs/98370`，可用 `BOTC_GALAXY_LIBS` 覆盖。
 - 私有依赖源与生成目录：`private/`；本地黑名单：
   `data/private/ban_handles.txt`。
 - 已上传私有依赖的完整 `bnet:` ID 写入未跟踪文件
@@ -58,6 +60,7 @@
 ```powershell
 tools\botc.cmd inspect
 tools\botc.cmd check
+tools\botc.cmd check --fast
 tools\botc.cmd build
 tools\botc.cmd test "构建出的地图.SC2Map"
 tools\botc.cmd design prompt "一句话角色描述"
@@ -99,7 +102,9 @@ tools\botc.cmd build --private-mode test
 2. 精确搜索函数名和关键字符串，只读取命中位置附近的必要代码。
 3. 确认本次只处理一个功能或一个 Bug，不顺便恢复已停用功能。
 4. 对正式脚本做最小定向修改，不整份重排或格式化。
-5. 运行 `tools\botc.cmd check`。
+5. 运行 `tools\botc.cmd check`。语法、类型和语义检查由内置 galaxy-checker 完成，
+   项目专有规则（BOM/CRLF、板子数组容量、`TriggerCreate` 回调签名、空格补齐损坏）
+   由 `tools/galaxy_check.py` 保留；只需快速回归时可加 `--fast`。
 6. 涉及角色时，先维护角色规格，再运行 `role audit`。
 7. 运行 `tools\botc.cmd build`。
 8. 再对本次构建地图运行 `botc.cmd inspect "构建出的地图.SC2Map"`，核对：
@@ -107,6 +112,7 @@ tools\botc.cmd build --private-mode test
    - 自定义脚本首尾标记和初始化函数存在。
    - 只保留预期的依赖。
    - 内嵌 UI 文件和资源存在。
+   - galaxy-checker 整图检查没有 error（`inspect` 末尾的 `check` 行）。
 9. 让匹配的智能体结合相关技能复核本次差异及 `check` / `build` / `inspect` 结果；
    主执行者核实发现的问题后，只处理本次任务范围内的缺陷。
 10. 不自动启动游戏：改完代码后只做到 `check` / `build` / `inspect`，
