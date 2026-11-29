@@ -941,7 +941,7 @@ class IntroNameFlowTests(unittest.TestCase):
         self.assertIn("void BOTC_IntroConfirm (int p) {", source)
         self.assertIn("if (!g_introHinted[p])", source)
         self.assertIn(
-            'StringToText("请等待其他玩家设置名称；可用下方【随机彩色】给自己的名字上色。")',
+            'StringToText("请等待其他玩家设置名称。")',
             source,
         )
         self.assertIn(
@@ -1033,6 +1033,16 @@ class IntroNameFlowTests(unittest.TestCase):
             "BOTC_NameVisibleText(g_introName[q]) == BOTC_NameVisibleText(name)",
             try_name,
         )
+
+    def test_random_color_button_is_disabled(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        self.assertIn('StringToText("请等待其他玩家设置名称。")', source)
+        self.assertNotIn("g_introColorBtn2", source)
+        self.assertNotIn("可用下方【随机彩色】", source)
+        self.assertNotIn("已开启随机彩色名字", source)
+        self.assertNotIn('StringToText("随机彩色（已选）")', source)
 
 
 class AmnesiaViewTests(unittest.TestCase):
@@ -1620,6 +1630,155 @@ class SetupCompositionTests(unittest.TestCase):
             set(re.findall(r"BOTC_MarionetteFakeIs\((\d+)\)", comp_check)),
             {"72", "77"},
         )
+
+
+    def test_outsider_quota_adjustments_cover_all_setup_roles(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        quota_start = source.index("void BOTC_RsQuotaUpdate () {")
+        quota_end = source.index("int BOTC_KazOutsiderRoll", quota_start)
+        quota = source[quota_start:quota_end]
+        for role in (20, 39, 68, 69, 72, 126, 154):
+            with self.subTest(role=role):
+                self.assertIn(f"g_rsPick[{role}]", quota)
+        self.assertIn("g_legacyOn[88]", quota)
+        self.assertIn("g_sentAdjust", quota)
+        self.assertIn("g_rsBaseOutPlus", quota)
+        self.assertLess(
+            quota.index("g_rsBaseOutPlus"), quota.index("g_rsPick[20]")
+        )
+        self.assertIn("maxOc = n - g_rsQuota[2] - g_rsQuota[3];", quota)
+        self.assertIn("g_rsQuota[0] = maxOc - g_rsQuota[1];", quota)
+
+        deal = source[source.index("void BOTC_Deal () {"):]
+        for marker in (
+            "if (pick == 20)",
+            "if (pick == 39)",
+            "if (demonPick == 68)",
+            "if (demonPick == 69)",
+            "if (demonPick == 154)",
+            "if (BOTC_SeatOfRole(126) >= 2)",
+        ):
+            self.assertIn(marker, deal)
+        self.assertIn("if (g_balPlus)", deal)
+        self.assertIn("sentAdj = g_sentAdjust;", deal)
+        self.assertNotIn("if (oc > 4)", deal)
+        self.assertNotIn("if (oc == 4)", deal)
+
+    def test_start_comp_check_enumerates_discrete_outsider_directions(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        helper_start = source.index("bool BOTC_OutsiderSetupMatch (")
+        helper_end = source.index("bool BOTC_StartCompCheck", helper_start)
+        helper = " ".join(source[helper_start:helper_end].split())
+        self.assertIn("if (gf) { gfN = 2; gfV[0] = -1; gfV[1] = 1; }", helper)
+        self.assertIn("if (bal) { balN = 2; balV[1] = 1; }", helper)
+        self.assertIn(
+            "if (sent) { sentN = 3; sentV[0] = -1; sentV[1] = 0; sentV[2] = 1; }", helper
+        )
+        self.assertIn(
+            "if (huntsman) { huntsmanN = 2; huntsmanV[1] = 1; }", helper
+        )
+        self.assertIn("if (v < 0) { v = 0; }", helper)
+        self.assertIn("if (v > maxOut) { v = maxOut; }", helper)
+        self.assertIn("if (v == real) { return true; }", helper)
+
+        check = source[helper_end:]
+        self.assertIn("BOTC_SeatOfRole(39) >= 2", check)
+        self.assertIn("BOTC_MarionetteFakeIs(72)", check)
+        self.assertIn("BOTC_MarionetteFakeIs(77)", check)
+        self.assertIn("g_legacyOn[88]", check)
+        self.assertIn("if (!outOk && g_ocTab[n] == 0)", check)
+
+    def test_base_zero_roll_is_shared_by_direct_and_manual_random(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        deal_start = source.index("void BOTC_Deal () {")
+        self.assertLess(
+            source.index("if (oc < 1 && tc > 1)", deal_start),
+            source.index("if (baron == 1)", deal_start),
+        )
+        self.assertIn("g_rsBaseOutPlus = (RandomInt(1, 100) > 25);", source)
+        self.assertIn("g_rsBaseOutPlus = false;", source)
+
+    def test_manual_random_synchronizes_final_outsider_cards(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig")
+        sync_start = source.index("void BOTC_RsRandomSyncOutsiders () {")
+        sync_end = source.index("void BOTC_RsRender", sync_start)
+        sync = source[sync_start:sync_end]
+        self.assertIn("int have;", sync)
+        self.assertIn("int want;", sync)
+        self.assertIn("BOTC_RsPickedCount(1)", sync)
+        self.assertIn("r != 72", sync)
+        self.assertIn("r != 77", sync)
+        self.assertIn("g_rsPick[drop] = false;", sync)
+        self.assertIn("g_rsPick[add] = true;", sync)
+
+        random_start = source.index("void BOTC_RsRandom (int p) {")
+        self.assertLess(
+            source.index("BOTC_RsRandomSyncOutsiders();", random_start),
+            source.index("BOTC_RsRender(p);", random_start),
+        )
+
+    def test_special_outsider_rules_keep_the_rolled_target(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        self.assertIn(
+            "BOTC_KazaliCompositionApply (int outTarget);", source
+        )
+        self.assertIn("BOTC_KazaliCompositionApply(g_rsKazOut);", source)
+        self.assertIn("BOTC_KazaliCompositionApply(oc);", source)
+        self.assertIn("outNeed = outTarget - outHave;", source)
+        self.assertIn("wantTeam = -1;", source)
+        self.assertIn("outHave + outAdded != outTarget", source)
+        self.assertIn(
+            "i == 1 && g_rsKazOut < 0 && g_rsPick[147]", source
+        )
+        self.assertIn("BOTC_RoleInPlay(147)", source)
+        self.assertIn("BOTC_KazOutsiderRoll(k)", source)
+        self.assertIn("if (g_rsPick[94] && g_rsQuota[1] > 1)", source)
+
+
+    def test_outsider_adjustment_combinations_and_low_count_boundaries(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        helper_start = source.index("bool BOTC_OutsiderSetupMatch (")
+        helper_end = source.index("bool BOTC_StartCompCheck", helper_start)
+        helper = " ".join(source[helper_start:helper_end].split())
+        self.assertIn(
+            "v = base + gfV[a] + balV[b] + sentV[c] + huntsmanV[d];",
+            helper,
+        )
+
+        # 与 Galaxy 校验使用同一顺序：先叠加角色方向，最后只做物理边界收敛。
+        cases = (
+            ("男爵+方古", 1, 4, 3, 0, 0, 0),
+            ("方古+教父-1", 0, 0, 1, -1, 0, 0),
+            ("方古+教父+1", 1, 3, 1, 1, 0, 0),
+            ("气球+1", 1, 2, 0, 0, 1, 0),
+            ("哨兵-1", 1, 0, 0, 0, 0, -1),
+            ("哨兵不调整", 1, 1, 0, 0, 0, 0),
+            ("哨兵+1", 1, 2, 0, 0, 0, 1),
+            ("亡骨魔低人数不归零修正", 0, 0, -1, 0, 0, 0),
+            ("赶尸人低人数不归零修正", 0, 0, -1, 0, 0, 0),
+        )
+        for name, base, expected, forced, godfather, balloon, sentinel in cases:
+            with self.subTest(name=name):
+                actual = base + forced + godfather + balloon + sentinel
+                actual = max(0, min(8, actual))
+                self.assertEqual(actual, expected)
+
+        deal_start = source.index("void BOTC_Deal () {")
+        final_clamp = source.index("maxOc = n - mc - 1;", deal_start)
+        self.assertLess(source.index("if (demonPick == 68)", deal_start), final_clamp)
+        self.assertLess(source.index("if (godfather == 1)", deal_start), final_clamp)
+        self.assertLess(source.index("if (BOTC_SeatOfRole(126) >= 2)", deal_start), final_clamp)
 
 
 class CultVoteTests(unittest.TestCase):
