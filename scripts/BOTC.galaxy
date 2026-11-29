@@ -488,6 +488,10 @@ int[24]     g_dawnQ;           // 队列内容 = 座位号
 int[24]     g_dawnKind;        // 1 = 复活 / 2 = 死亡
 int         g_dawnQN;          // 队列长度
 int         g_dawnQI;          // 播报到第几条
+// 【死亡事件魔典分帧】死亡技能同步结算期间只登记刷新，事后每拍最多重绘一名玩家。
+int         g_grimBatchDepth;
+bool[14]    g_grimQueued;
+int         g_grimQueueNext = 1;
 
 // 【临时测试】自动演示提名用（测试完可整段删掉）
 timer       g_tAuto;
@@ -2491,6 +2495,7 @@ void   BOTC_LogTaskStep (int p);                     // 【日志分帧】画一
 void   BOTC_LogRenderNow (int p);                    // 【日志分帧】真正清空列表并按当前页签重读
 void   BOTC_LogStreamStep (int p);                   // 【日志分帧】按来源游标逐条读取并绘制
 bool   BOTC_LogTick_Func (bool testConds, bool runActions);   // 【日志分帧】1/16 秒定时器驱动
+bool   BOTC_GrimQueueStep ();                    // 【死亡事件魔典分帧】每拍最多重绘一名玩家
 void   BOTC_LogItemPush (int p);                     // 【列表项计数】加一项并压回上限
 void   BOTC_LogItemPop (int p);                      // 【列表项计数】删最旧一项并同步计数
 int    BOTC_LogNameExtra (int viewer, string s);   // 说书人日志视图里名字多出的宽度
@@ -3171,6 +3176,15 @@ bool   BOTC_SeatDead (int q);
 bool   BOTC_SeatRegDead (int q);           // 「登记为已死亡」：僵怖假死也算死（投票 / 提名口径）
 bool   BOTC_PublicDead (int q);
 void   BOTC_SyncDeathFromTok (int q, int t);
+// 【死亡事件魔典分帧】原函数保留同步结算，包装层负责合并其中的界面重绘。
+void   BOTC_ExecApplyKillCore (int q);
+void   BOTC_MarkDeadPlainCore (int q);
+void   BOTC_SyncDeathFromTokCore (int q, int t);
+void   BOTC_MarkDeathRowTokCore (int q, int row, int tok, bool pierce);
+void   BOTC_MarkDeathQuietSrcCore (int q, int kind, int byDemon, int srcRole);
+void   BOTC_DeathToggleCore (int q, int kind, int byDemon, int srcRole);
+void   BOTC_DawnResolveCore ();
+void   BOTC_DawnRevealCore (int q, int kind);
 string BOTC_SeatRoleStr (int q);
 void   BOTC_DeclareRender ();
 void   BOTC_DeclareOpen (int p);
@@ -6646,6 +6660,10 @@ bool BOTC_LogTick_Func (bool testConds, bool runActions) {
         if (g_sayCool[i] > 0) {
             g_sayCool[i] = g_sayCool[i] - 1;
         }
+    }
+    // 死亡事件的整本魔典重绘与日志补画不放在同一拍，避免两类重型 UI 工作叠加。
+    if (BOTC_GrimQueueStep()) {
+        return true;
     }
     // 先数这一拍有几个玩家真的有待办（刷新 / 待读），单人时把整份预算都给他。
     nAct = 0;
@@ -35686,6 +35704,60 @@ int BOTC_PickUnused (int r0, int r1) {
 //   死亡 token 现在所有人（含玩家）都能打：10 = 处决，16 = 小恶魔，19 = 猎手。
 
 
+void BOTC_GrimRender (int ob);
+
+// 保留魔典重绘附带的状态同步；死亡事件只延后界面绘制，不延后这些判定。
+void BOTC_GrimStateSync (int ob) {
+    if (g_peekNoTok >= 2 && g_spyP != g_peekNoTok) {
+        g_peekNoTok = 0;
+    }
+    if (ob == g_teller) {
+        BOTC_PhiloDrunkSync();
+        if (!g_grimFakeOn[ob]) {
+            BOTC_CannSync();
+            BOTC_DeadVoteSync();
+        }
+    }
+}
+
+void BOTC_GrimBatchBegin () {
+    g_grimBatchDepth += 1;
+}
+
+void BOTC_GrimBatchEnd () {
+    if (g_grimBatchDepth <= 0) {
+        g_grimBatchDepth = 0;
+        return;
+    }
+    g_grimBatchDepth -= 1;
+}
+
+// 由现有 1/16 秒定时器调用；每拍最多画一名玩家，有魔典补画时本拍跳过日志分帧。
+bool BOTC_GrimQueueStep () {
+    int n;
+    int p;
+    // 定时器不会在同步死亡调用途中插入；若这里仍见到批处理深度，说明上游曾异常中断。
+    if (g_grimBatchDepth > 0) {
+        g_grimBatchDepth = 0;
+    }
+    for (n = 0; n < 13; n += 1) {
+        p = g_grimQueueNext;
+        if (p < 1 || p > 13) {
+            p = 1;
+        }
+        g_grimQueueNext = p + 1;
+        if (g_grimQueueNext > 13) {
+            g_grimQueueNext = 1;
+        }
+        if (g_grimQueued[p]) {
+            g_grimQueued[p] = false;
+            BOTC_GrimRender(p);
+            return true;
+        }
+    }
+    return false;
+}
+
 void BOTC_GrimRender (int ob) {
     int i;
     int q;
@@ -35697,6 +35769,14 @@ void BOTC_GrimRender (int ob) {
     bool snap;
     bool fake;               // 这一份魔典是否在显示说书人的【伪造魔典】
     int src;                 // 【-grim n】这一份魔典要读哪一行（默认 = 自己那一行 ob）
+    // 死亡事件可能嵌套十几次重绘；状态仍同步，界面只登记一次并交由分帧队列补画。
+    if (g_grimBatchDepth > 0) {
+        if (ob >= 1 && ob <= 13) {
+            BOTC_GrimStateSync(ob);
+            g_grimQueued[ob] = true;
+        }
+        return;
+    }
     // 【-grim n】（用户 2026-10-07）：这个玩家正在"看别人那份魔典"时，下面所有"读我自己那一行"的地方
     //   改成读**对方那一行**；数据一个字都不改，所以随时能切回、也不会串到别人身上。
     src = ob;
@@ -35713,23 +35793,7 @@ void BOTC_GrimRender (int ob) {
     else if (g_grimSnapOn[ob]) {
         snap = true;
     }
-    // 【自愈】（用户 2026-09-30）：偷看早就结束了（g_spyP 已经清掉）却还留着「不给 token」的标记 → 立刻清掉。
-    //   正常路径（收回唤醒 / 天亮 / 重新发牌 / 寡妇点完座位）都会走 BOTC_SpyPeekEnd() 清它，这里只是兜底。
-    if (g_peekNoTok >= 2 && g_spyP != g_peekNoTok) {
-        g_peekNoTok = 0;
-    }
-    // 【哲学家的「醉酒（哲学家）」每次重画魔典都同步一次】（用户 2026-09-21）：
-    //   哲学家一中毒 / 酒鬼 / 死亡，那份醉酒立刻从他选的那个角色身上摘掉；他恢复清醒再自动加回来。
-    if (ob == g_teller) {
-        BOTC_PhiloDrunkSync();
-        // 【食人族（74）· 持续检测】（用户 2026-11-10）：每次重画说书人这份真魔典前，
-        //   按「最后一名死于处决的玩家」同步「饱餐 / 中毒（食人族）」；中途转阵营、
-        //   中途被创造出来的食人族都会在下一次重画时自动补上标记。
-        if (!fake) {
-            BOTC_CannSync();
-            BOTC_DeadVoteSync();
-        }
-    }
+    BOTC_GrimStateSync(ob);
     // 【换座位后的说书人也要看得见自己那格的头像】（用户 2026-10-18）：按「现在的」说书人设一次
     DialogControlSetVisible(g_saySeatIcon, PlayerGroupAll(), false);
     DialogControlSetVisible(g_saySeatIcon, PlayerGroupSingle(g_teller), true);
@@ -39864,6 +39928,12 @@ void BOTC_BrewerSubmit (int p) {
 }
 
 void BOTC_ExecApplyKill (int q) {
+    BOTC_GrimBatchBegin();
+    BOTC_ExecApplyKillCore(q);
+    BOTC_GrimBatchEnd();
+}
+
+void BOTC_ExecApplyKillCore (int q) {
     int ob;
     int other;
     int twA;
@@ -40650,6 +40720,12 @@ void BOTC_PublishDeathNow (int q) {
 // 说书人在 token 面板手动点「死亡」那一格：把其它死亡 token 关掉，并把死亡类型同步过来
 //   （守鸦人「今晚死的」、送葬者都读这套类型）
 void BOTC_SyncDeathFromTok (int q, int t) {
+    BOTC_GrimBatchBegin();
+    BOTC_SyncDeathFromTokCore(q, t);
+    BOTC_GrimBatchEnd();
+}
+
+void BOTC_SyncDeathFromTokCore (int q, int t) {
     int k;
     int hook;
     string blk;
@@ -41341,6 +41417,12 @@ bool BOTC_DeathSfxMute (int q) {
 }
 
 void BOTC_MarkDeadPlain (int q) {
+    BOTC_GrimBatchBegin();
+    BOTC_MarkDeadPlainCore(q);
+    BOTC_GrimBatchEnd();
+}
+
+void BOTC_MarkDeadPlainCore (int q) {
     bool deferNightZombuul;
     int hook;
     if (q < 1 || q > 13) {
@@ -41610,6 +41692,12 @@ void BOTC_MarkDeathRow (int q, int row) {
 
 // tok >= 0 时用这一格（角色专属死因，例如「死亡（赌徒）」）；否则用大类那一格
 void BOTC_MarkDeathRowTok (int q, int row, int tok, bool pierce) {
+    BOTC_GrimBatchBegin();
+    BOTC_MarkDeathRowTokCore(q, row, tok, pierce);
+    BOTC_GrimBatchEnd();
+}
+
+void BOTC_MarkDeathRowTokCore (int q, int row, int tok, bool pierce) {
     int t;
     int r2;
     int hook;
@@ -41905,6 +41993,12 @@ void BOTC_LleechRecoverCheck () {
     g_lleechRecover = 0;
 }
 void BOTC_MarkDeathQuietSrc (int q, int kind, int byDemon, int srcRole) {
+    BOTC_GrimBatchBegin();
+    BOTC_MarkDeathQuietSrcCore(q, kind, byDemon, srcRole);
+    BOTC_GrimBatchEnd();
+}
+
+void BOTC_MarkDeathQuietSrcCore (int q, int kind, int byDemon, int srcRole) {
     int row;
     int tok;
     string blk;
@@ -42132,6 +42226,12 @@ bool BOTC_DemonGoneCheck () {
 }
 
 void BOTC_DeathToggle (int q, int kind, int byDemon, int srcRole) {
+    BOTC_GrimBatchBegin();
+    BOTC_DeathToggleCore(q, kind, byDemon, srcRole);
+    BOTC_GrimBatchEnd();
+}
+
+void BOTC_DeathToggleCore (int q, int kind, int byDemon, int srcRole) {
     int ob;
     int hook;
     bool demonHandled;
@@ -71550,6 +71650,12 @@ void BOTC_SkillCancel (int p) {
 
 // 天亮结算：只做「公开」----把昨晚记下的死亡亮出来（红叉 + 播报），再清掉只算一晚的状态
 void BOTC_DawnResolve () {
+    BOTC_GrimBatchBegin();
+    BOTC_DawnResolveCore();
+    BOTC_GrimBatchEnd();
+}
+
+void BOTC_DawnResolveCore () {
     int q;
     int ob;
     int k;
@@ -71771,6 +71877,12 @@ void BOTC_DawnResolve () {
 
 // 天亮播报一条（kind：1 = 复活 / 2 = 死亡）---- 红叉 + 左下角公屏 + 记录，同一瞬间
 void BOTC_DawnReveal (int q, int kind) {
+    BOTC_GrimBatchBegin();
+    BOTC_DawnRevealCore(q, kind);
+    BOTC_GrimBatchEnd();
+}
+
+void BOTC_DawnRevealCore (int q, int kind) {
     int ob;
     if (q < 2 || q > 13) {
         return;
