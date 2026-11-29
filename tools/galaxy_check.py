@@ -124,7 +124,14 @@ ARRAY_DECL = re.compile(
 ARRAY_CAPACITY_GROUPS = (
     ("g_jinxA", "g_jinxB", "g_jinxText", "g_jinxText2", "g_jinxText3"),
 )
-ARRAY_COUNT_CAPACITY = (("g_jinxCount", "g_jinxA"),)
+ARRAY_COUNT_CAPACITY = (
+    ("g_jinxCount", "g_jinxA"),
+    # 死亡类型表：加一行必须同步扩 4 个数组并改 g_deathN，否则运行时数组越界。
+    ("g_deathN", "g_deathTok"),
+    ("g_deathN", "g_deathKind"),
+    ("g_deathN", "g_deathByDemon"),
+    ("g_deathN", "g_deathImp"),
+)
 # 数组维度必须写在类型后：`int[14] g_vote;`。
 #   反过来写成 `int g_vote[14];` 编辑器会报「数组的定义需要在类型后添加维度」，
 #   整份脚本编译失败（地图里所有按钮都不会出现），所以单独查一遍。
@@ -297,6 +304,68 @@ def find_literal_array_index_errors(text: str) -> list[str]:
     return errors
 
 
+LOOP_HEADER = re.compile(
+    r"for\s*\(\s*([A-Za-z_]\w*)\s*=\s*(-?\d+)\s*;\s*\1\s*(<=|<)\s*(\d+)"
+    r"\s*;\s*\1\s*\+=\s*1\s*\)\s*\{"
+)
+
+
+def find_loop_index_array_errors(text: str) -> list[str]:
+    """循环变量直接当数组下标时，循环上限超过容量 → 运行时「访问超过数组边界的元素」。"""
+    clean = mask_galaxy_comments_and_strings(text)
+    declarations: dict[str, list[tuple[int, int]]] = {}
+    for match in ARRAY_DECL.finditer(clean):
+        declarations.setdefault(match.group(2), []).append(
+            (match.start(), int(match.group(1)))
+        )
+
+    def capacity_before(name: str, position: int) -> int | None:
+        capacity = None
+        for start, value in declarations.get(name, []):
+            if start >= position:
+                break
+            capacity = value
+        return capacity
+
+    errors: list[str] = []
+    reported: set[tuple[str, int]] = set()
+    for match in LOOP_HEADER.finditer(clean):
+        variable = match.group(1)
+        limit = int(match.group(4))
+        max_index = limit if match.group(3) == "<=" else limit - 1
+        opening = match.end() - 1
+        closing = matching_brace(clean, opening)
+        if closing < 0:
+            continue
+        body = clean[opening:closing]
+        line = text.count("\n", 0, match.start()) + 1
+        for access in re.finditer(
+            rf"\b([A-Za-z_]\w*)\s*\[\s*{re.escape(variable)}\s*\]",
+            body,
+        ):
+            name = access.group(1)
+            if name == variable:
+                continue
+            capacity = capacity_before(name, opening + access.start())
+            if capacity is None or capacity > max_index:
+                continue
+            # 循环体内已有 if (变量 < k) / if (变量 <= k) 且 k 不超容量 → 访问受保护。
+            guard = re.search(
+                rf"if\s*\(\s*{re.escape(variable)}\s*(?:<|<=)\s*(\d+)\s*\)",
+                body,
+            )
+            if guard is not None and int(guard.group(1)) <= capacity:
+                continue
+            key = (name, line)
+            if key in reported:
+                continue
+            reported.add(key)
+            errors.append(
+                f"{name} 容量 {capacity}，但第 {line} 行的循环把 {variable} 取到 "
+                f"{max_index}：{name}[{variable}] 会越界"
+            )
+    return errors
+
 
 def find_non_ascii_in_code_errors(text: str) -> list[str]:
     """Galaxy 代码区（去掉字符串与 // 注释后）出现中文 = 漏写 // 的注释，编译器必报错。"""
@@ -398,6 +467,21 @@ def find_array_capacity_errors(text: str) -> list[str]:
     return errors
 
 
+def find_reserved_identifier_errors(text: str) -> list[str]:
+    """SC2 编译器把 actor 当保留类型：用它当变量名会报「语法错误」，但静态规则查不出来。"""
+    clean = mask_galaxy_comments_and_strings(text)
+    errors: list[str] = []
+    pattern = re.compile(
+        r"^[ \t]*(?:int|bool|string|text|fixed|unit|point|timer|trigger|region|dialog|"
+        r"bank|playergroup|unitgroup|soundlink)\s+(actor)\s*[;=]",
+        re.MULTILINE,
+    )
+    for match in pattern.finditer(clean):
+        line = text.count("\n", 0, match.start()) + 1
+        errors.append(f"第 {line} 行把保留字 {match.group(1)} 当变量名：SC2 编译器会报语法错误")
+    return errors
+
+
 def find_trigger_callback_errors(text: str) -> list[str]:
     """TriggerCreate uses a string, so normal call checks cannot verify its ABI."""
     clean = mask_galaxy_comments_and_strings(text)
@@ -469,10 +553,12 @@ def check_script(path: Path) -> tuple[list[str], list[str]]:
     errors.extend(find_forward_call_errors(text))
     errors.extend(find_reversed_array_declaration_errors(text))
     errors.extend(find_literal_array_index_errors(text))
+    errors.extend(find_loop_index_array_errors(text))
     errors.extend(find_non_ascii_in_code_errors(text))
     errors.extend(find_padding_corruption_errors(text))
     errors.extend(find_called_undefined_errors(text))
     errors.extend(find_array_capacity_errors(text))
+    errors.extend(find_reserved_identifier_errors(text))
     errors.extend(find_trigger_callback_errors(text))
 
     if "void BOTC_Init (" not in text and "void BOTC_Init()" not in text:
@@ -480,7 +566,11 @@ def check_script(path: Path) -> tuple[list[str], list[str]]:
     if ("for (i = 0; i <= 163; i += 1)" not in text
             and "for (i = 0; i <= 164; i += 1)" not in text
             and "for (i = 0; i <= 165; i += 1)" not in text
-            and "for (i = 0; i <= 166; i += 1)" not in text):
+            and "for (i = 0; i <= 166; i += 1)" not in text
+            and "for (i = 0; i <= 167; i += 1)" not in text
+            and "for (i = 0; i <= 168; i += 1)" not in text
+            and "for (i = 0; i <= 169; i += 1)" not in text
+            and "for (i = 0; i <= 170; i += 1)" not in text):
         warnings.append("没有发现角色上限 163～166 的扫描循环，确认是否已扩展")
 
     return errors, warnings
