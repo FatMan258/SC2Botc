@@ -27,7 +27,13 @@ from build_map import (
 from galaxy_check import (
     check_compiler,
     find_array_capacity_errors,
+    find_forward_call_errors,
     find_literal_array_index_errors,
+    find_loop_index_array_errors,
+    find_reversed_array_declaration_errors,
+    mask_galaxy_comments_and_strings,
+    matching_brace,
+    scan_galaxy,
 )
 from private_dependency import render_impl
 from role_design import validate_spec
@@ -211,6 +217,58 @@ class GalaxyCheckTests(unittest.TestCase):
         )
         self.assertEqual(find_literal_array_index_errors(source), [])
 
+    def test_rejects_loop_index_past_capacity(self) -> None:
+        source = (
+            "int[3] g_roles;\n"
+            "void Test () {\n"
+            "    int i;\n"
+            "    for (i = 0; i <= 3; i += 1) {\n"
+            "        g_roles[i] = 0;\n"
+            "    }\n"
+            "}\n"
+        )
+        errors = find_loop_index_array_errors(source)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("g_roles", errors[0])
+        self.assertIn("容量 3", errors[0])
+
+    def test_accepts_loop_index_within_capacity(self) -> None:
+        source = (
+            "int[4] g_roles;\n"
+            "void Test () {\n"
+            "    int i;\n"
+            "    for (i = 0; i < 4; i += 1) {\n"
+            "        g_roles[i] = 0;\n"
+            "    }\n"
+            "}\n"
+        )
+        self.assertEqual(find_loop_index_array_errors(source), [])
+
+    def test_rejects_array_dimension_after_name(self) -> None:
+        source = (
+            "bool[14] g_ok;\n"
+            "void Test () {\n"
+            "    int[2] g_local;\n"
+            "}\n"
+            "bool g_bad[14];\n"
+        )
+        errors = find_reversed_array_declaration_errors(source)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("g_bad", errors[0])
+        self.assertIn("bool[14] g_bad;", errors[0])
+
+    def test_ignores_array_index_statements(self) -> None:
+        source = (
+            "int[2] g_values;\n"
+            "int Test () {\n"
+            "    // int g_bad[2];\n"
+            '    string s = "int g_bad[2];";\n'
+            "    g_values[1] = 1;\n"
+            "    return g_values[1];\n"
+            "}\n"
+        )
+        self.assertEqual(find_reversed_array_declaration_errors(source), [])
+
     def test_rejects_mismatched_paired_array_capacities(self) -> None:
         source = (
             "int[3] g_jinxA;\n"
@@ -389,7 +447,7 @@ class RoleSpecTests(unittest.TestCase):
             "g_tokName[201]",
             "g_tokName[202]",
             "g_tokName[204]",
-            "g_deathN = 26;",
+            "g_deathN = 28;",
             "g_deathTok[22] = 204;",
             "g_roleDeathTok[163] = 204;",
             "if (r == 163) {",
@@ -575,7 +633,9 @@ class RoleSpecTests(unittest.TestCase):
         hook_end = source.index("void BOTC_SkinChoose (int p, int q) {", hook_start)
         hook = source[hook_start:hook_end]
         self.assertIn("BOTC_LivingCorpseRevive(q);", hook)
-        self.assertIn("BOTC_RestoreOneShot(q);", hook)
+        self.assertIn("BOTC_SkinReviveAfter(q);", hook)
+        self.assertIn("g_skinNoRefresh = true;", source)
+        self.assertNotIn("BOTC_RestoreOneShot(q);", hook)
 
     def test_recent_minion_and_demon_names_are_colored_in_chat(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
@@ -637,7 +697,7 @@ class BoardPaginationTests(unittest.TestCase):
         # 【更多剧本翻页】（2026-11-22）：第 2 页第 1 格 = 各怀鬼胎
         self.assertIn("k = ((g_boardMorePage - 1) * 12) + slot;", source)
         self.assertIn("if (k == 12) {\n            return 16;", source)
-        self.assertIn("g_boardSel > 16", source)
+        self.assertIn("g_boardSel > 17", source)
         # 【2026-11-22】入殓师 × 痢蛭：改成天亮统一公布
         self.assertIn("BOTC_MarkDeathRowTok(q, BOTC_DeathRowOf(1, 0), -1, false);", source)
         # 【2026-11-22】悟道者「以为的外来者」只能来自本剧本
@@ -1108,6 +1168,35 @@ class MergeRegressionTests(unittest.TestCase):
         end = source.find("\nvoid ", start + len(signature))
         return source[start:] if end < 0 else source[start:end]
 
+    def test_upstream_167_and_evil_party_173_coexist(self) -> None:
+        taowu = json.loads(
+            (PROJECT_ROOT / "roles" / "role_167_taowu.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        party = json.loads(
+            (PROJECT_ROOT / "roles" / "role_173_bootlegger_evil_party.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(taowu["index"], 167)
+        self.assertEqual(party["index"], 173)
+        self.assertEqual(validate_spec(taowu)[0], [])
+
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        for marker in (
+            "string[174]  g_roleName;",
+            'g_roleName[167] = "梼杌";',
+            'g_roleName[173] = "私货商人·邪恶茶会";',
+            "g_roleTeam[173] = 5;",
+            "g_tipRoleAt[167] = 21024;",
+            "g_tipRoleAt[173] = 21158;",
+        ):
+            self.assertIn(marker, source)
+        self.assertNotIn("g_legacyOn[167]", source)
+
     def test_half_orc_sync_requires_a_living_real_source(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
@@ -1403,8 +1492,8 @@ class MergeRegressionTests(unittest.TestCase):
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
-        self.assertIn("string[144] g_jinxText;", source)
-        self.assertIn("g_jinxCount = 143;", source)
+        self.assertIn("string[156] g_jinxText;", source)
+        self.assertIn("g_jinxCount = 152;", source)
         pairs = {
             (int(a), int(b))
             for a, b in re.findall(
@@ -1430,6 +1519,15 @@ class MergeRegressionTests(unittest.TestCase):
             (100, 158),
             (100, 157),
             (100, 159),
+            (170, 30),
+            (170, 131),
+            (170, 132),
+            (170, 127),
+            (172, 71),
+            (172, 54),
+            (172, 79),
+            (172, 105),
+            (172, 128),
         ):
             self.assertIn(frozenset(pair), normalized)
 

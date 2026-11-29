@@ -1,4 +1,4 @@
-# BOTC 说书人地图开发指南
+﻿# BOTC 说书人地图开发指南
 
 > 本文件是长期维护的工程约定。开始任何修改前先阅读本文件。
 > 工具使用说明见 `tools/README.md`；角色 DSL 见 `docs/ROLE_DSL.md`。
@@ -17,16 +17,17 @@
 - 公开构建基线为 `base/BOTC.map`；其他构建地图默认不提交。
 - 旧工作图不得作为当前构建基线。
 - 当前地图约有 550 个包内成员。
-- 默认 `tools\botc.cmd build` 把自定义脚本直接内联进包内 `MapScript.galaxy`。
-- 发布流程（`tools/quick_sync.ps1`、CI）额外使用 `--split-script`：包内
-  `MapScript.galaxy` 只保留 `include "BOTC_CustomLogic"`，逻辑写入包内成员
-  `BOTC_CustomLogic.galaxy`。该成员由 `scripts/BOTC.galaxy` 在构建时生成，
-  仓库中没有独立的 `BOTC_CustomLogic.galaxy` 源文件。
+- 默认 `tools/botc.cmd build` 使用分离脚本模式：包内 `MapScript.galaxy` 只保留
+  `include "BOTC_CustomLogic"`，逻辑写入包内成员 `BOTC_CustomLogic.galaxy`。
+  这样不会把新脚本与基础图中残留的旧外部成员混成两份，避免地图载入后整套脚本静默失效。
+- `tools/quick_sync.ps1`、CI 同样使用分离脚本模式；如需兼容旧流程，可显式传入
+  `--inline-script`。分离成员由 `scripts/BOTC.galaxy` 在构建时生成，仓库中没有独立的
+  `BOTC_CustomLogic.galaxy` 源文件。
 - 当前基础地图只依赖虚空之遗战役，UI 文件已经内嵌。
 - 构建产物额外依赖同一个已上传模块 `bnet:BOTC1/1.0/188805`。
   基础地图本身不直接修改依赖表。
-- 当前有 14 张固定板子、动态“自定义剧本”和“全员追忆”板子。
-- 136..142、147 是实验性角色；148..166 是新增自定义角色；143..146 是全员追忆占位身份；167 是奇遇角色【私货商人·邪恶茶会】，所有内置剧本默认关闭，自定义剧本可选。
+- 当前有 16 张固定板子、动态“自定义剧本”和“全员追忆”板子。
+- 136..142、147 是实验性角色；148..166 是新增自定义角色；143..146 是全员追忆占位身份；173 是奇遇角色【私货商人·邪恶茶会】，所有内置剧本默认关闭，自定义剧本可选。
 - 151..154 为“华灯初上”角色，155 为“画皮”，156 为“引路人”，157 为“使节”，158 为“半仙”，159 为“掮客”，160 为“酒保”，161 为“和尚”，162 为“蛊雕”，163 为“典狱长”，164 为“阴阳师”，165 为“钦天监”；均只进入自定义角色池，不加入全员追忆。
 - `BOTC_DevPlayer()` 固定关闭；【赋予能力】和【发送特定信息】是保留的说书人工具。
 
@@ -53,23 +54,24 @@
 - Python：优先使用 `BOTC_PYTHON`，否则使用 `py -3` 或 `python`。
 - MPQ 写入：`tools\vendor\StormLib.dll`，固定 v9.40 x64。
 - 星际 II：由 `BOTC_SC2_ROOT` 指定，默认使用标准安装目录。
+- ModKit：必须通过 `MODKIT_PATH` 明确指定，不得依赖未确认的默认路径。
 - 游戏日志与测试地图目录由 `tools/botc_config.py` 按当前用户目录解析。
 
 ### 3.3 标准命令
 
 ```powershell
-tools\botc.cmd inspect
-tools\botc.cmd check
-tools\botc.cmd check --fast
-tools\botc.cmd build
-tools\botc.cmd test "构建出的地图.SC2Map"
-tools\botc.cmd design prompt "一句话角色描述"
-tools\botc.cmd design validate 角色DSL.json
-tools\botc.cmd design compile 角色DSL.json --out 角色计划.md
-tools\botc.cmd role list
-tools\botc.cmd role audit 角色规格.json
-tools\botc.cmd build --private-mode release
-tools\botc.cmd build --private-mode test
+tools/botc.cmd inspect
+tools/botc.cmd check
+tools/botc.cmd check --fast
+tools/botc.cmd build
+tools/botc.cmd test "构建出的地图.SC2Map"
+tools/botc.cmd design prompt "一句话角色描述"
+tools/botc.cmd design validate 角色DSL.json
+tools/botc.cmd design compile 角色DSL.json --out 角色计划.md
+tools/botc.cmd role list
+tools/botc.cmd role audit 角色规格.json
+tools/botc.cmd build --private-mode release
+tools/botc.cmd build --private-mode test
 ```
 
 ## 4. 标准开发与自检循环
@@ -102,12 +104,12 @@ tools\botc.cmd build --private-mode test
 2. 精确搜索函数名和关键字符串，只读取命中位置附近的必要代码。
 3. 确认本次只处理一个功能或一个 Bug，不顺便恢复已停用功能。
 4. 对正式脚本做最小定向修改，不整份重排或格式化。
-5. 运行 `tools\botc.cmd check`。语法、类型和语义检查由内置 galaxy-checker 完成，
+5. 运行 `tools/botc.cmd check`。语法、类型和语义检查由内置 galaxy-checker 完成，
    项目专有规则（BOM/CRLF、板子数组容量、`TriggerCreate` 回调签名、空格补齐损坏）
    由 `tools/galaxy_check.py` 保留；只需快速回归时可加 `--fast`。
 6. 涉及角色时，先维护角色规格，再运行 `role audit`。
-7. 运行 `tools\botc.cmd build`。
-8. 再对本次构建地图运行 `botc.cmd inspect "构建出的地图.SC2Map"`，核对：
+7. 运行 `tools/botc.cmd build`。
+8. 再检查本次构建地图：运行 `tools/botc.cmd inspect "构建出的地图.SC2Map"`，核对：
    - `MapScript.galaxy` 存在且大小合理。
    - 自定义脚本首尾标记和初始化函数存在。
    - 只保留预期的依赖。
@@ -116,8 +118,8 @@ tools\botc.cmd build --private-mode test
 9. 让匹配的智能体结合相关技能复核本次差异及 `check` / `build` / `inspect` 结果；
    主执行者核实发现的问题后，只处理本次任务范围内的缺陷。
 10. 不自动启动游戏：改完代码后只做到 `check` / `build` / `inspect`，
-    不得自行运行 `botc.cmd test` 或拉起星际 II 客户端；只有在用户明确要求时才启动。
-11. 用户要求验证时运行 `botc.cmd test`，并人工确认实际画面。
+    不得自行运行 `tools/botc.cmd test` 或拉起星际 II 客户端；只有在用户明确要求时才启动。
+11. 用户要求验证时运行 `tools/botc.cmd test`，并人工确认实际画面。
 12. 检查最新 `ScriptError.txt`、`Alerts.txt`、`UI.txt` 和 `Text.txt`。
 13. 确认没有自动创建备份，也没有更新项目记忆。
 14. 确认构建输出 `DocumentInfo` 挂载的是预期私有依赖：
@@ -137,7 +139,7 @@ tools\botc.cmd build --private-mode test
 
 ### 5.1 默认路线
 
-- 默认使用 `tools\botc.cmd build`。
+- 默认使用 `tools/botc.cmd build`（分离脚本模式；不要改回内联模式）。
 - 构建器复制基础地图，定位 `MapScript.galaxy` 中的：
   - `// Custom Script: BOTC_Init()`
   - `// Custom Script Initialization`
@@ -207,8 +209,8 @@ rg -n -F -m 20 'BOTC_函数名' scripts\BOTC.galaxy
 - 正式源脚本保持 UTF-8 BOM 和 CRLF。
 - 包内 `MapScript.galaxy` 写入时必须去除 BOM，并保持 CRLF。
 - 高频逻辑不得在 `BOTC_Tick_Func()` 或每次魔典重绘中遍历全部能力来源。
-- 主脚本角色扫描上限为 167，相关数组长度为 168。
-- 每条板子的角色容量为 256，`g_boardRole` 总长度为 4352（17 张板子 × 256）。
+- 主脚本角色扫描上限为 173，相关数组长度为 174。
+- 每条板子的角色容量为 256，`g_boardRole` 总长度为 4608（18 个槽位 × 256，下标 0..17）。
 
 ## 8. 座位、观察者与真值
 
@@ -291,13 +293,19 @@ rg -n -F -m 20 'BOTC_函数名' scripts\BOTC.galaxy
 | 164 | 阴阳师 |
 | 165 | 钦天监 |
 | 166 | 入殓师 |
-| 167 | 私货商人·邪恶茶会 |
+| 167 | 梼杌 |
+| 168 | 姑获鸟 |
+| 169 | 戏子（改） |
+| 170 | 狸猫 |
+| 171 | 偃师 |
+| 172 | 酿酒师 |
+| 173 | 私货商人·邪恶茶会 |
 
 - 阵营代码：0 镇民、1 外来者、2 爪牙、3 恶魔、4 传奇、5 奇遇。
 - 自定义剧本隐藏未完成的 123/124；赶尸人 126 已取消隐藏。
 - 骑士 122、杂技演员 129 必须可选。
 - 143..146 不进入普通角色池。
-- 新索引一旦超过 167，必须同步数组长度、扫描上限、全部表格和资源。
+- 新索引一旦超过 173，必须同步数组长度、扫描上限、全部表格和资源。
 
 ## 11. 板子与全员追忆
 
@@ -347,10 +355,10 @@ rg -n -F -m 20 'BOTC_函数名' scripts\BOTC.galaxy
 ### 12.2 标准流程
 
 1. 用户提供一句话。
-2. 用 `botc.cmd design prompt "..."` 生成严格提示词。
+2. 用 `tools/botc.cmd design prompt "..."` 生成严格提示词。
 3. 任意大模型只能输出 JSON DSL。
-4. 运行 `botc.cmd design validate`。
-5. 运行 `botc.cmd design compile` 生成接入计划。
+4. 运行 `tools/botc.cmd design validate`。
+5. 运行 `tools/botc.cmd design compile` 生成接入计划。
 6. 新建 v1 角色规格并实现角色数据。
 7. 运行 `role audit`、`check`、`build`。
 8. 覆盖正常、失效、边界和换位测试。
@@ -421,7 +429,8 @@ rg -n -F -m 20 'BOTC_函数名' scripts\BOTC.galaxy
 - 新 token 必须覆盖放置、移除、跨日、死亡、换位、第二局和全观察者行清理。
 - 每个 token 必须在角色 DSL 中登记 id、名称、短名、作用、放置时机、移除时机、
   可见性、图标和清理条件。
-- 专属死亡 token 接入 `g_roleDeathTok`。
+- 新死亡类型必须同步注册 `g_deathTok`、`g_deathKind`、`g_deathByDemon`、`g_deathImp` 并更新 `g_deathN`；
+  专属死亡 token 同时接入 `g_roleDeathTok`。
 - 接入固定板子、自定义池和全员追忆归属。
 - 主动能力接入 `BOTC_SkillOpen()`、`BOTC_SkillRender()`、`BOTC_SkillConfirm()`。
 - 角色选择接入 `BOTC_PickChoose()` 和 `g_pickSlotRole` 快照。
@@ -832,11 +841,11 @@ rg -n -F -m 20 'BOTC_函数名' scripts\BOTC.galaxy
 - 新角色必须附带角色规格、能力文本、测试场景、图标和相克说明。
 - 一句话生成结果只能作为草稿，不能绕过人工规则审查。
 - 发布前至少运行：
-  - `botc.cmd check`
+  - `tools/botc.cmd check`
   - `python -m unittest discover -s tools\tests -v`
-  - `botc.cmd role audit`
-  - `botc.cmd build`
-  - `botc.cmd inspect`
+  - `tools/botc.cmd role audit`
+  - `tools/botc.cmd build`
+  - `tools/botc.cmd inspect`
 - 最终构建文件名和包内地图名分开管理。
 - 每次发布记录版本、主要角色变化、已知问题和实测结果。
 

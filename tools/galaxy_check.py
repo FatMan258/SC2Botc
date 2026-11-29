@@ -5,6 +5,7 @@ import os
 import re
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 from botc_config import SCRIPT_PATH, TOOL_ROOT, require_file
@@ -27,6 +28,85 @@ if str(VENDOR_DIR) not in sys.path:
 from galaxy_checker import check_code  # noqa: E402
 
 
+@dataclass
+class ScanResult:
+    paren_depth: int = 0
+    brace_depth: int = 0
+    bracket_depth: int = 0
+    min_paren: int = 0
+    min_brace: int = 0
+    min_bracket: int = 0
+    in_string: bool = False
+    in_block_comment: bool = False
+
+
+def scan_galaxy(text: str) -> ScanResult:
+    result = ScanResult()
+    in_line_comment = False
+    escaped = False
+    i = 0
+
+    while i < len(text):
+        char = text[i]
+        following = text[i + 1] if i + 1 < len(text) else "\0"
+
+        if in_line_comment:
+            if char in "\r\n":
+                in_line_comment = False
+            i += 1
+            continue
+
+        if result.in_block_comment:
+            if char == "*" and following == "/":
+                result.in_block_comment = False
+                i += 2
+            else:
+                i += 1
+            continue
+
+        if result.in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                result.in_string = False
+            i += 1
+            continue
+
+        if char == "/" and following == "/":
+            in_line_comment = True
+            i += 2
+            continue
+        if char == "/" and following == "*":
+            result.in_block_comment = True
+            i += 2
+            continue
+        if char == '"':
+            result.in_string = True
+            i += 1
+            continue
+
+        if char == "(":
+            result.paren_depth += 1
+        elif char == ")":
+            result.paren_depth -= 1
+            result.min_paren = min(result.min_paren, result.paren_depth)
+        elif char == "{":
+            result.brace_depth += 1
+        elif char == "}":
+            result.brace_depth -= 1
+            result.min_brace = min(result.min_brace, result.brace_depth)
+        elif char == "[":
+            result.bracket_depth += 1
+        elif char == "]":
+            result.bracket_depth -= 1
+            result.min_bracket = min(result.min_bracket, result.bracket_depth)
+        i += 1
+
+    return result
+
+
 RETURN_TYPES = (
     "void",
     "bool",
@@ -45,6 +125,17 @@ RETURN_TYPES = (
     "soundlink",
     "actormsgtype",
 )
+FUNCTION_DEF = re.compile(
+    rf"^(?:{'|'.join(RETURN_TYPES)})\s+([A-Za-z_][A-Za-z0-9_]*)\s*"
+    r"\([^;{}]*\)\s*\{",
+    re.MULTILINE,
+)
+FUNCTION_DECL = re.compile(
+    rf"^(?:{'|'.join(RETURN_TYPES)})\s+([A-Za-z_][A-Za-z0-9_]*)\s*"
+    r"\([^;{}]*\)\s*;",
+    re.MULTILINE,
+)
+FUNCTION_CALL = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 ARRAY_DECL = re.compile(
     rf"^[ \t]*(?:{'|'.join(RETURN_TYPES)})\s*"
     r"\[\s*(\d+)\s*\]\s+([A-Za-z_][A-Za-z0-9_]*)\s*;",
@@ -53,7 +144,41 @@ ARRAY_DECL = re.compile(
 ARRAY_CAPACITY_GROUPS = (
     ("g_jinxA", "g_jinxB", "g_jinxText", "g_jinxText2", "g_jinxText3"),
 )
-ARRAY_COUNT_CAPACITY = (("g_jinxCount", "g_jinxA"),)
+ARRAY_COUNT_CAPACITY = (
+    ("g_jinxCount", "g_jinxA"),
+    # 死亡类型表：加一行必须同步扩 4 个数组并改 g_deathN，否则运行时数组越界。
+    ("g_deathN", "g_deathTok"),
+    ("g_deathN", "g_deathKind"),
+    ("g_deathN", "g_deathByDemon"),
+    ("g_deathN", "g_deathImp"),
+)
+# 数组维度必须写在类型后：`int[14] g_vote;`。
+#   反过来写成 `int g_vote[14];` 编辑器会报「数组的定义需要在类型后添加维度」，
+#   整份脚本编译失败（地图里所有按钮都不会出现），所以单独查一遍。
+REVERSED_ARRAY_DECL = re.compile(
+    r"^[ \t]*([A-Za-z_][A-Za-z0-9_]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*"
+    r"\[\s*(\d+)\s*\]\s*;",
+    re.MULTILINE,
+)
+# 这些关键字后面跟 `名字[数字];` 是普通语句（例如 `return g_x[3];`），不是声明。
+REVERSED_ARRAY_SKIP_WORDS = {
+    "return",
+    "if",
+    "else",
+    "while",
+    "for",
+    "do",
+    "switch",
+    "case",
+    "break",
+    "continue",
+    "true",
+    "false",
+    "null",
+    "and",
+    "or",
+    "not",
+}
 
 
 def mask_galaxy_comments_and_strings(text: str) -> str:
@@ -114,6 +239,59 @@ def mask_galaxy_comments_and_strings(text: str) -> str:
     return "".join(chars)
 
 
+def matching_brace(text: str, opening: int) -> int:
+    depth = 0
+    for index in range(opening, len(text)):
+        if text[index] == "{":
+            depth += 1
+        elif text[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+    return -1
+
+
+def find_forward_call_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
+    definitions: dict[str, list[tuple[int, int, int]]] = {}
+    declarations: dict[str, list[int]] = {}
+    for match in FUNCTION_DEF.finditer(clean):
+        name = match.group(1)
+        opening = match.end() - 1
+        closing = matching_brace(clean, opening)
+        if closing >= 0:
+            definitions.setdefault(name, []).append(
+                (match.start(), opening, closing)
+            )
+    for match in FUNCTION_DECL.finditer(clean):
+        declarations.setdefault(match.group(1), []).append(match.start())
+
+    errors: list[str] = []
+    reported: set[tuple[str, str]] = set()
+    for caller, bodies in definitions.items():
+        for _, opening, closing in bodies:
+            for call in FUNCTION_CALL.finditer(clean, opening + 1, closing):
+                callee = call.group(1)
+                if callee not in definitions:
+                    continue
+                if not any(start > call.start() for start, _, _ in definitions[callee]):
+                    continue
+                if any(pos < call.start() for pos in declarations.get(callee, [])):
+                    continue
+                key = (caller, callee)
+                if key in reported:
+                    continue
+                reported.add(key)
+                line = text.count("\n", 0, call.start()) + 1
+                errors.append(
+                    f"{caller}() 在第 {line} 行调用了后定义函数 {callee}()，"
+                    "但调用前没有前置声明"
+                )
+    return errors
+
+
 def find_literal_array_index_errors(
     text: str, clean: str | None = None
 ) -> list[str]:
@@ -154,6 +332,84 @@ def find_literal_array_index_errors(
     return errors
 
 
+LOOP_HEADER = re.compile(
+    r"for\s*\(\s*([A-Za-z_]\w*)\s*=\s*(-?\d+)\s*;\s*\1\s*(<=|<)\s*(\d+)"
+    r"\s*;\s*\1\s*\+=\s*1\s*\)\s*\{"
+)
+
+
+def find_loop_index_array_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    """循环变量直接当数组下标时，循环上限超过容量 → 运行时「访问超过数组边界的元素」。"""
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
+    declarations: dict[str, list[tuple[int, int]]] = {}
+    for match in ARRAY_DECL.finditer(clean):
+        declarations.setdefault(match.group(2), []).append(
+            (match.start(), int(match.group(1)))
+        )
+
+    def capacity_before(name: str, position: int) -> int | None:
+        capacity = None
+        for start, value in declarations.get(name, []):
+            if start >= position:
+                break
+            capacity = value
+        return capacity
+
+    errors: list[str] = []
+    reported: set[tuple[str, int]] = set()
+    for match in LOOP_HEADER.finditer(clean):
+        variable = match.group(1)
+        limit = int(match.group(4))
+        max_index = limit if match.group(3) == "<=" else limit - 1
+        opening = match.end() - 1
+        closing = matching_brace(clean, opening)
+        if closing < 0:
+            continue
+        body = clean[opening:closing]
+        line = text.count("\n", 0, match.start()) + 1
+        for access in re.finditer(
+            rf"\b([A-Za-z_]\w*)\s*\[\s*{re.escape(variable)}\s*\]",
+            body,
+        ):
+            name = access.group(1)
+            if name == variable:
+                continue
+            capacity = capacity_before(name, opening + access.start())
+            if capacity is None or capacity > max_index:
+                continue
+            # 循环体内已有 if (变量 < k) / if (变量 <= k) 且 k 不超容量 → 访问受保护。
+            guard = re.search(
+                rf"if\s*\(\s*{re.escape(variable)}\s*(?:<|<=)\s*(\d+)\s*\)",
+                body,
+            )
+            if guard is not None and int(guard.group(1)) <= capacity:
+                continue
+            key = (name, line)
+            if key in reported:
+                continue
+            reported.add(key)
+            errors.append(
+                f"{name} 容量 {capacity}，但第 {line} 行的循环把 {variable} 取到 "
+                f"{max_index}：{name}[{variable}] 会越界"
+            )
+    return errors
+
+
+def find_non_ascii_in_code_errors(text: str) -> list[str]:
+    """Galaxy 代码区（去掉字符串与 // 注释后）出现中文 = 漏写 // 的注释，编译器必报错。"""
+    errors: list[str] = []
+    for idx, line in enumerate(text.splitlines(), start=1):
+        s = re.sub(r'"(?:[^"\\]|\\.)*"', '""', line)
+        pos = s.find("//")
+        if pos >= 0:
+            s = s[:pos]
+        if re.search(r"[^\x00-\x7f]", s):
+            errors.append(f"第 {idx} 行：代码里出现中文（注释少了 //？）：{line.strip()[:80]}")
+    return errors
+
+
 def find_padding_corruption_errors(text: str) -> list[str]:
     """连续 20 行以上的「只有空格且很长」的行 = 文件曾被截断后用空格补齐，必须还原。"""
     errors: list[str] = []
@@ -168,6 +424,55 @@ def find_padding_corruption_errors(text: str) -> list[str]:
                 errors.append(f"第 {start + 1}~{i} 行整段被空格填充（{i - start} 行），疑似文件被截断")
         else:
             i += 1
+    return errors
+
+
+def find_called_undefined_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    """前置声明了、但整份脚本里找不到定义、而且还被调用 → 编译期「函数已声明但尚未定义」。"""
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
+    pattern = re.compile(
+        r"(?m)^[ \t]*(?:void|bool|int|fixed|string|text|color|unit|sound|point|region|"
+        r"timer|dialog|playergroup|bank|trigger)\s+([A-Za-z_]\w*)\s*\([^;{)]*\)"
+    )
+    decls = {m.group(1): m.start() for m in pattern.finditer(clean)}
+    defs = {
+        m.group(1)
+        for m in re.finditer(
+            r"(?m)^[ \t]*(?:void|bool|int|fixed|string|text|color|unit|sound|point|region|"
+            r"timer|dialog|playergroup|bank|trigger)\s+([A-Za-z_]\w*)\s*\([^;{)]*\)\s*\{",
+            clean,
+        )
+    }
+    errors: list[str] = []
+    for name in sorted(set(decls) - defs):
+        calls = len(re.findall(r"\b" + re.escape(name) + r"\s*\(", clean))
+        if calls > 1:
+            line = clean.count("\n", 0, decls[name]) + 1
+            errors.append(
+                f"{name} 只声明（第 {line} 行）没有定义，但有调用；"
+                "编译器会报「函数已声明但尚未定义」"
+            )
+    return errors
+
+
+def find_reversed_array_declaration_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
+    errors: list[str] = []
+    for match in REVERSED_ARRAY_DECL.finditer(clean):
+        type_name = match.group(1)
+        var_name = match.group(2)
+        capacity = match.group(3)
+        if type_name in REVERSED_ARRAY_SKIP_WORDS:
+            continue
+        line = text.count("\n", 0, match.start()) + 1
+        errors.append(
+            f"第 {line} 行数组声明把维度写在变量名后：{type_name} {var_name}[{capacity}];，"
+            f"应写成 {type_name}[{capacity}] {var_name};"
+        )
     return errors
 
 
@@ -204,6 +509,23 @@ def find_array_capacity_errors(
                 f"{count_name} = {count} 超出 {array_name} "
                 f"容量 {capacity}（第 {line} 行）"
             )
+    return errors
+
+
+def find_reserved_identifier_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    """SC2 编译器把 actor 当保留类型：用它当变量名会报「语法错误」，但静态规则查不出来。"""
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
+    errors: list[str] = []
+    pattern = re.compile(
+        r"^[ \t]*(?:int|bool|string|text|fixed|unit|point|timer|trigger|region|dialog|"
+        r"bank|playergroup|unitgroup|soundlink)\s+(actor)\s*[;=]",
+        re.MULTILINE,
+    )
+    for match in pattern.finditer(clean):
+        line = text.count("\n", 0, match.start()) + 1
+        errors.append(f"第 {line} 行把保留字 {match.group(1)} 当变量名：SC2 编译器会报语法错误")
     return errors
 
 
@@ -319,9 +641,19 @@ def check_script(
     text = raw.decode("utf-8-sig")
     clean = mask_galaxy_comments_and_strings(text)
 
+    names = FUNCTION_DEF.findall(clean)
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    for name in duplicates:
+        errors.append(f"函数定义重复：{name}")
+    errors.extend(find_forward_call_errors(text, clean))
+    errors.extend(find_reversed_array_declaration_errors(text, clean))
     errors.extend(find_literal_array_index_errors(text, clean))
+    errors.extend(find_loop_index_array_errors(text, clean))
+    errors.extend(find_non_ascii_in_code_errors(text))
     errors.extend(find_padding_corruption_errors(text))
+    errors.extend(find_called_undefined_errors(text, clean))
     errors.extend(find_array_capacity_errors(text, clean))
+    errors.extend(find_reserved_identifier_errors(text, clean))
     errors.extend(find_trigger_callback_errors(text, clean))
 
     if "void BOTC_Init (" not in text and "void BOTC_Init()" not in text:
@@ -329,8 +661,15 @@ def check_script(
     if ("for (i = 0; i <= 163; i += 1)" not in text
             and "for (i = 0; i <= 164; i += 1)" not in text
             and "for (i = 0; i <= 165; i += 1)" not in text
-            and "for (i = 0; i <= 166; i += 1)" not in text):
-        warnings.append("没有发现角色上限 163～166 的扫描循环，确认是否已扩展")
+            and "for (i = 0; i <= 166; i += 1)" not in text
+            and "for (i = 0; i <= 167; i += 1)" not in text
+            and "for (i = 0; i <= 168; i += 1)" not in text
+            and "for (i = 0; i <= 169; i += 1)" not in text
+            and "for (i = 0; i <= 170; i += 1)" not in text
+            and "for (i = 0; i <= 171; i += 1)" not in text
+            and "for (i = 0; i <= 172; i += 1)" not in text
+            and "for (i = 0; i <= 173; i += 1)" not in text):
+        warnings.append("没有发现角色上限 163～173 的扫描循环，确认是否已扩展")
 
     if deep:
         compiler_errors, compiler_warnings = check_compiler(text, path)
