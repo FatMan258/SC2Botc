@@ -1,11 +1,31 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
+import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from botc_config import SCRIPT_PATH, require_file
+from botc_config import SCRIPT_PATH, TOOL_ROOT, require_file
+
+
+# 语法、类型和语义检查全部交给随仓库内置的 galaxy-checker（GPL-3.0，见
+# tools/vendor/galaxy_checker/LICENSE）。本文件只保留编译器检查不到的项目规则：
+# 文件格式、板子数组容量、TriggerCreate 回调签名和空格补齐损坏。
+VENDOR_DIR = TOOL_ROOT / "vendor"
+DEFAULT_GALAXY_LIBS = VENDOR_DIR / "galaxy_libs" / "98370"
+GALAXY_LIBS = Path(os.environ.get("BOTC_GALAXY_LIBS", str(DEFAULT_GALAXY_LIBS)))
+# 源脚本是编辑器生成的 MapScript.galaxy 的中间片段，本身不含 include。
+# 检查时在最前面补一行 natives，才能解析 c_stringCase / c_stringReplaceAll 等常量。
+NATIVES_INCLUDE = 'include "TriggerLibs/natives"'
+PREAMBLE_LINES = 1
+
+if str(VENDOR_DIR) not in sys.path:
+    sys.path.insert(0, str(VENDOR_DIR))
+
+from galaxy_checker import check_code  # noqa: E402
 
 
 @dataclass
@@ -231,8 +251,10 @@ def matching_brace(text: str, opening: int) -> int:
     return -1
 
 
-def find_forward_call_errors(text: str) -> list[str]:
-    clean = mask_galaxy_comments_and_strings(text)
+def find_forward_call_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
     definitions: dict[str, list[tuple[int, int, int]]] = {}
     declarations: dict[str, list[int]] = {}
     for match in FUNCTION_DEF.finditer(clean):
@@ -270,37 +292,43 @@ def find_forward_call_errors(text: str) -> list[str]:
     return errors
 
 
-def find_literal_array_index_errors(text: str) -> list[str]:
-    clean = mask_galaxy_comments_and_strings(text)
+def find_literal_array_index_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
     arrays: dict[str, int] = {
         match.group(2): int(match.group(1))
         for match in ARRAY_DECL.finditer(clean)
     }
     errors: list[str] = []
-    for name, capacity in arrays.items():
-        access = re.compile(
-            rf"\b{re.escape(name)}\s*\[\s*(-?\d+)\s*\]"
+    # 单次扫描 + 表查容量：逐个数组各跑一遍正则在主脚本上要花掉几分钟。
+    access = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*(-?\d+)\s*\]")
+    for match in access.finditer(clean):
+        capacity = arrays.get(match.group(1))
+        if capacity is None:
+            continue
+        index = int(match.group(2))
+        if 0 <= index < capacity:
+            continue
+        line = text.count("\n", 0, match.start()) + 1
+        errors.append(
+            f"{match.group(1)}[{index}] 超出数组容量 {capacity}（第 {line} 行）"
         )
-        for match in access.finditer(clean):
-            index = int(match.group(1))
-            if 0 <= index < capacity:
-                continue
-            line = text.count("\n", 0, match.start()) + 1
-            errors.append(
-                f"{name}[{index}] 超出数组容量 {capacity}（第 {line} 行）"
-            )
-        # 【板子下标】name[(N * 256) + M] / name[N * 256 + M]：2026-11-22 加第 16 张板子时漏扩数组
-        access_expr = re.compile(
-            rf"\b{re.escape(name)}\s*\[\s*\(?\s*(\d+)\s*\*\s*256\s*\)?\s*\+\s*(\d+)\s*\]"
+    # 【板子下标】name[(N * 256) + M] / name[N * 256 + M]：2026-11-22 加第 16 张板子时漏扩数组
+    access_expr = re.compile(
+        r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*\(?\s*(\d+)\s*\*\s*256\s*\)?\s*\+\s*(\d+)\s*\]"
+    )
+    for match in access_expr.finditer(clean):
+        capacity = arrays.get(match.group(1))
+        if capacity is None:
+            continue
+        index = int(match.group(2)) * 256 + int(match.group(3))
+        if 0 <= index < capacity:
+            continue
+        line = text.count("\n", 0, match.start()) + 1
+        errors.append(
+            f"{match.group(1)}[({match.group(2)} * 256) + {match.group(3)}] = {index} 超出数组容量 {capacity}（第 {line} 行）"
         )
-        for match in access_expr.finditer(clean):
-            index = int(match.group(1)) * 256 + int(match.group(2))
-            if 0 <= index < capacity:
-                continue
-            line = text.count("\n", 0, match.start()) + 1
-            errors.append(
-                f"{name}[({match.group(1)} * 256) + {match.group(2)}] = {index} 超出数组容量 {capacity}（第 {line} 行）"
-            )
     return errors
 
 
@@ -310,9 +338,11 @@ LOOP_HEADER = re.compile(
 )
 
 
-def find_loop_index_array_errors(text: str) -> list[str]:
+def find_loop_index_array_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
     """循环变量直接当数组下标时，循环上限超过容量 → 运行时「访问超过数组边界的元素」。"""
-    clean = mask_galaxy_comments_and_strings(text)
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
     declarations: dict[str, list[tuple[int, int]]] = {}
     for match in ARRAY_DECL.finditer(clean):
         declarations.setdefault(match.group(2), []).append(
@@ -397,27 +427,40 @@ def find_padding_corruption_errors(text: str) -> list[str]:
     return errors
 
 
-def find_called_undefined_errors(text: str) -> list[str]:
+def find_called_undefined_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
     """前置声明了、但整份脚本里找不到定义、而且还被调用 → 编译期「函数已声明但尚未定义」。"""
-    clean = mask_galaxy_comments_and_strings(text)
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
     pattern = re.compile(
         r"(?m)^[ \t]*(?:void|bool|int|fixed|string|text|color|unit|sound|point|region|"
         r"timer|dialog|playergroup|bank|trigger)\s+([A-Za-z_]\w*)\s*\([^;{)]*\)"
     )
     decls = {m.group(1): m.start() for m in pattern.finditer(clean)}
-    defs = {m.group(1) for m in re.finditer(
-        r"(?m)^[ \t]*(?:void|bool|int|fixed|string|text|color|unit|sound|point|region|"
-        r"timer|dialog|playergroup|bank|trigger)\s+([A-Za-z_]\w*)\s*\([^;{)]*\)\s*\{", clean)}
+    defs = {
+        m.group(1)
+        for m in re.finditer(
+            r"(?m)^[ \t]*(?:void|bool|int|fixed|string|text|color|unit|sound|point|region|"
+            r"timer|dialog|playergroup|bank|trigger)\s+([A-Za-z_]\w*)\s*\([^;{)]*\)\s*\{",
+            clean,
+        )
+    }
     errors: list[str] = []
     for name in sorted(set(decls) - defs):
         calls = len(re.findall(r"\b" + re.escape(name) + r"\s*\(", clean))
         if calls > 1:
             line = clean.count("\n", 0, decls[name]) + 1
-            errors.append(f"{name} 只声明（第 {line} 行）没有定义，但有调用；编译器会报「函数已声明但尚未定义」")
+            errors.append(
+                f"{name} 只声明（第 {line} 行）没有定义，但有调用；"
+                "编译器会报「函数已声明但尚未定义」"
+            )
     return errors
 
-def find_reversed_array_declaration_errors(text: str) -> list[str]:
-    clean = mask_galaxy_comments_and_strings(text)
+
+def find_reversed_array_declaration_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
     errors: list[str] = []
     for match in REVERSED_ARRAY_DECL.finditer(clean):
         type_name = match.group(1)
@@ -433,8 +476,10 @@ def find_reversed_array_declaration_errors(text: str) -> list[str]:
     return errors
 
 
-def find_array_capacity_errors(text: str) -> list[str]:
-    clean = mask_galaxy_comments_and_strings(text)
+def find_array_capacity_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
     arrays: dict[str, int] = {
         match.group(2): int(match.group(1))
         for match in ARRAY_DECL.finditer(clean)
@@ -467,9 +512,11 @@ def find_array_capacity_errors(text: str) -> list[str]:
     return errors
 
 
-def find_reserved_identifier_errors(text: str) -> list[str]:
+def find_reserved_identifier_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
     """SC2 编译器把 actor 当保留类型：用它当变量名会报「语法错误」，但静态规则查不出来。"""
-    clean = mask_galaxy_comments_and_strings(text)
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
     errors: list[str] = []
     pattern = re.compile(
         r"^[ \t]*(?:int|bool|string|text|fixed|unit|point|timer|trigger|region|dialog|"
@@ -482,9 +529,11 @@ def find_reserved_identifier_errors(text: str) -> list[str]:
     return errors
 
 
-def find_trigger_callback_errors(text: str) -> list[str]:
+def find_trigger_callback_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
     """TriggerCreate uses a string, so normal call checks cannot verify its ABI."""
-    clean = mask_galaxy_comments_and_strings(text)
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
     signatures = {
         match.group(2): (match.group(1), match.group(3).strip())
         for match in re.finditer(
@@ -514,7 +563,63 @@ def find_trigger_callback_errors(text: str) -> list[str]:
     return errors
 
 
-def check_script(path: Path) -> tuple[list[str], list[str]]:
+def describe_diagnostic(diagnostic, source: Path) -> str:
+    line = max(diagnostic.line - PREAMBLE_LINES, 1)
+    detail = f"（{diagnostic.detail}）" if diagnostic.detail else ""
+    hint = f" | {diagnostic.hint_zh}" if diagnostic.hint_zh else ""
+    return (
+        f"{source.name}:{line}:{diagnostic.column} {diagnostic.code} "
+        f"{diagnostic.message}{detail}{hint}"
+    )
+
+
+def check_compiler(text: str, source: Path) -> tuple[list[str], list[str]]:
+    """调用内置 galaxy-checker 做语法、类型和语义检查。"""
+    libs = GALAXY_LIBS
+    if not (libs / "TriggerLibs" / "natives.galaxy").is_file():
+        raise FileNotFoundError(
+            f"galaxy-checker 官方库不完整：{libs}\n"
+            "可用 BOTC_GALAXY_LIBS 指向完整的 Build 98370 库目录。"
+        )
+    result = check_code(
+        NATIVES_INCLUDE + "\r\n" + text,
+        filename=str(source),
+        include_dirs=[str(libs)],
+        allow_unknown_externs=True,
+    )
+    resolved = source.resolve()
+    errors: list[str] = []
+    warnings: list[str] = []
+    for diagnostic, sink in (
+        (result.errors, errors),
+        (result.warnings, warnings),
+    ):
+        for item in diagnostic:
+            owner = Path(str(item.file))
+            if owner.resolve() != resolved:
+                continue  # 官方库自身的告警不属于本次改动
+            sink.append(describe_diagnostic(item, source))
+    return errors, warnings
+
+
+def group_warnings(warnings: list[str]) -> list[str]:
+    """同类告警折叠成一行，避免每次构建刷屏。"""
+    codes = [warning.split()[0].split(":")[-1] for warning in warnings]
+    counts = Counter(codes)
+    grouped: list[str] = []
+    seen: set[str] = set()
+    for warning, code in zip(warnings, codes):
+        if code in seen:
+            continue
+        seen.add(code)
+        extra = counts[code] - 1
+        grouped.append(warning if extra <= 0 else f"{warning}（同类共 {counts[code]} 条）")
+    return grouped
+
+
+def check_script(
+    path: Path, deep: bool = True
+) -> tuple[list[str], list[str]]:
     path = require_file(Path(path), "Galaxy 脚本")
     raw = path.read_bytes()
     errors: list[str] = []
@@ -534,32 +639,22 @@ def check_script(path: Path) -> tuple[list[str], list[str]]:
         errors.append(f"存在 {lone_cr} 个单独的 CR")
 
     text = raw.decode("utf-8-sig")
-    result = scan_galaxy(text)
-    if result.in_string:
-        errors.append("字符串没有闭合")
-    if result.in_block_comment:
-        errors.append("块注释没有闭合")
-    if result.paren_depth or result.min_paren < 0:
-        errors.append(f"圆括号不配平：结束深度 {result.paren_depth}")
-    if result.brace_depth or result.min_brace < 0:
-        errors.append(f"花括号不配平：结束深度 {result.brace_depth}")
-    if result.bracket_depth or result.min_bracket < 0:
-        errors.append(f"方括号不配平：结束深度 {result.bracket_depth}")
+    clean = mask_galaxy_comments_and_strings(text)
 
-    names = FUNCTION_DEF.findall(text)
+    names = FUNCTION_DEF.findall(clean)
     duplicates = sorted({name for name in names if names.count(name) > 1})
     for name in duplicates:
         errors.append(f"函数定义重复：{name}")
-    errors.extend(find_forward_call_errors(text))
-    errors.extend(find_reversed_array_declaration_errors(text))
-    errors.extend(find_literal_array_index_errors(text))
-    errors.extend(find_loop_index_array_errors(text))
+    errors.extend(find_forward_call_errors(text, clean))
+    errors.extend(find_reversed_array_declaration_errors(text, clean))
+    errors.extend(find_literal_array_index_errors(text, clean))
+    errors.extend(find_loop_index_array_errors(text, clean))
     errors.extend(find_non_ascii_in_code_errors(text))
     errors.extend(find_padding_corruption_errors(text))
-    errors.extend(find_called_undefined_errors(text))
-    errors.extend(find_array_capacity_errors(text))
-    errors.extend(find_reserved_identifier_errors(text))
-    errors.extend(find_trigger_callback_errors(text))
+    errors.extend(find_called_undefined_errors(text, clean))
+    errors.extend(find_array_capacity_errors(text, clean))
+    errors.extend(find_reserved_identifier_errors(text, clean))
+    errors.extend(find_trigger_callback_errors(text, clean))
 
     if "void BOTC_Init (" not in text and "void BOTC_Init()" not in text:
         errors.append("找不到 BOTC_Init()")
@@ -570,18 +665,44 @@ def check_script(path: Path) -> tuple[list[str], list[str]]:
             and "for (i = 0; i <= 167; i += 1)" not in text
             and "for (i = 0; i <= 168; i += 1)" not in text
             and "for (i = 0; i <= 169; i += 1)" not in text
-            and "for (i = 0; i <= 170; i += 1)" not in text):
-        warnings.append("没有发现角色上限 163～166 的扫描循环，确认是否已扩展")
+            and "for (i = 0; i <= 170; i += 1)" not in text
+            and "for (i = 0; i <= 171; i += 1)" not in text
+            and "for (i = 0; i <= 172; i += 1)" not in text
+            and "for (i = 0; i <= 173; i += 1)" not in text):
+        warnings.append("没有发现角色上限 163～173 的扫描循环，确认是否已扩展")
 
+    if deep:
+        compiler_errors, compiler_warnings = check_compiler(text, path)
+        errors.extend(compiler_errors)
+        warnings.extend(group_warnings(compiler_warnings))
+
+    return errors, warnings
+
+
+def check_map(path: Path) -> tuple[list[str], list[str]]:
+    """用 galaxy-checker 按图内依赖检查整张地图（包内 MapScript.galaxy）。"""
+    from galaxy_checker import check_file
+
+    path = require_file(Path(path), "地图文件")
+    result = check_file(str(path), official_libs=str(GALAXY_LIBS))
+    errors = [f"{item.code} {item.message}" for item in result.errors]
+    warnings = group_warnings(
+        [f"{item.code} {item.message}" for item in result.warnings]
+    )
     return errors, warnings
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="检查 BOTC Galaxy 源脚本")
     parser.add_argument("script", nargs="?", type=Path, default=SCRIPT_PATH)
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="只跑项目专有规则，跳过 galaxy-checker 语法类型检查",
+    )
     args = parser.parse_args(argv)
 
-    errors, warnings = check_script(args.script)
+    errors, warnings = check_script(args.script, deep=not args.fast)
     for warning in warnings:
         print(f"WARN  {warning}")
     for error in errors:
