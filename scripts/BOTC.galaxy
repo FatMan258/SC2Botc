@@ -437,6 +437,10 @@ int         g_liveCorpseEval;   // 【防死循环】BOTC_LivingCorpseCountsAliv
 int         g_corpseEval;       // 【防死循环】赶尸人活尸求值（BOTC_CorpseWalkerWorks）重入深度（用户 2026-11-22）
 int         g_missEval;         // 【防死循环】BOTC_MissionaryActive 求值重入深度（用户 2026-11-22）
 int         g_lleechRecover;    // 【防重入】BOTC_LleechRecoverCheck 正在结算「恢复清醒后宿主已死」
+int         g_tickSeq;          // 【每拍序号】0.5 秒 tick 每拍 +1：给「同一拍只算一次」的同步去重
+int         g_cannSyncSeq;      // 【食人族】上一次做 BOTC_CannSync 的拍号（同一拍内 13 次重绘只算一次）
+int         g_abilityDepth;     // 【防死循环兜底】能力判定递归深度（超过上限按不生效返回）
+int         g_impairedDepth;    // 【防死循环兜底】中毒 / 醉酒判定递归深度（超过上限按未受影响返回）
 bool        g_fearPending;      // 【恐惧之灵(102)】今晚换了新目标 -> 等白天再播报（用户 2026-10-03）
 int         g_alcGuess;         // 猜中的座位（0 = 没猜中）
 int         g_alcDay;           // 猜过的那一天（用于只强制当晚 / 每天处决后开放）
@@ -458,6 +462,20 @@ int[156]    g_jinxB;
 string[156] g_jinxText;       // 相克规则：标题 = A × B，正文第 1 行（2026-10-10：何方教众那批加到最前面）
 string[156] g_jinxText2;      // 相克规则：正文第 2 行（离线切好，避免运行时对中文串取子串）
 string[156] g_jinxText3;      // 相克规则：正文第 3 行
+// 【静态文本上色缓存】（用户 2026-12-02）：角色能力表 / 名词页 / 相克页的文字是固定的，
+//   BOTC_KeyColor 每次要跑 196 次全文替换；缓存后同一条只上色一次，快速翻页不再堆积开销。
+text[174]   g_tipAbilityC;     // 角色能力表：上色后的能力文本
+bool[174]   g_tipAbilityCDone;
+text[8]     g_glossTitleC;     // 名词页：标题 / 三行正文
+text[8]     g_glossBody1C;
+text[8]     g_glossBody2C;
+text[8]     g_glossBody3C;
+bool[8]     g_glossCDone;
+text[156]   g_jinxTitleC;      // 相克页：标题 / 三行正文
+text[156]   g_jinxBody1C;
+text[156]   g_jinxBody2C;
+text[156]   g_jinxBody3C;
+bool[156]   g_jinxCDone;
 // 说书人的「聊天时段」按钮（自由 / 公聊 / 私聊 循环切换）
 int         g_chatBtnDlg;
 int         g_chatBtn;
@@ -591,9 +609,9 @@ bool[14]    g_abOpen;
 //   写满后按环形缓冲覆盖最旧一格，不再搬移整段记录。
 //   ⚠ 单个数组长度必须 < 65536：超过后运行时按 16 位截断，初始化清空时直接报「数组索引越界」，
 //     整个 BOTC_Init 中断 → 地图里所有自定义按钮都不出现（用户 2026-11-26 实测）。
-const int   c_pubLogCap = 10000;     // 公聊日志容量（string[10000]）
-const int   c_pmLogCap = 4600;       // 每人私聊日志容量（14 × 4600 = string[64400]，不能再往上加）
-const int   c_voteLogCap = 1000;     // 投票日志容量（string[1000]）
+const int   c_pubLogCap = 3000;      // 公聊日志容量（2026-12-02：对象引用数溢出，10000 -> 3000）
+const int   c_pmLogCap = 800;        // 每人私聊日志容量（2026-12-02：对象引用数溢出，4600 -> 800）
+const int   c_voteLogCap = 300;      // 投票日志容量（2026-12-02：对象引用数溢出，1000 -> 300）
 string[10000] g_pubLog;
 int         g_pubLogCount;
 int[10000]  g_pubWho;          // 公聊记录里每一行「是谁说的」（0 = 系统消息）；渲染时按他的颜色给名字上色
@@ -639,6 +657,9 @@ int[14]      g_chatFrameDlg;   // 公聊窗外框（黑手样式边框，单独�
 string[4200] g_chatLines;
 int[14]      g_chatCount;
 int[4200]    g_chatWho;        // 聊天窗每一行「是谁说的」（下标和 g_chatLines 一一对应）
+text[4200]   g_chatText;       // 【上色缓存】（用户 2026-12-02）：每一行聊天已经算好的显示文本
+int          g_chatVer;        // 【上色缓存版本】换座位 / 换名 / 换局时 +1，让所有玩家的缓存失效重建
+int[14]      g_chatVerP;       // 每个玩家自己那份缓存是基于哪个版本算出来的
 // 正在写入的这一行是谁说的：BOTC_PubSay / BOTC_SendPm 在写日志之前把它设成说话人，写完清 0
 int          g_chatWhoNow;
 trigger      g_tEditDone;          // 回车发送：输入框「输入完成」事件（当前没挂，留着备用）
@@ -723,6 +744,7 @@ int         g_actorRecogNight;
 int         g_yanshiSeat;
 int         g_yanshiTargetSeat;
 // 【酿酒师（172）】（用户 2026-11-29）：夜里选镇民角色 + 自己输入信息，私聊发给说书人。
+int         g_brewerOpenSeat;    // 【酿酒师】正在填输入框的座位（0 = 没开）；收回唤醒时按它收框
 int         g_brewerSeat;
 int         g_brewerRole;
 int         g_brewerDlg;
@@ -3020,6 +3042,7 @@ bool   BOTC_ActingIsFirstNight (int q);
 int    BOTC_AbilitySeat (int role);
 bool   BOTC_AbilityInPlay (int role);
 bool   BOTC_AbilityWorks (int q, int role);
+bool   BOTC_AbilityWorksCore (int q, int role);
 void   BOTC_MinstrelCheck (int executed);      // 吟游诗人（31）：爪牙被处决 → 全员醉酒
 bool   BOTC_TeaLadyProtects (int q);           // 茶艺师（32）：两名善良邻居不会死亡
 void   BOTC_TeaLadySync ();                    // 茶艺师：刷新「不会死亡（茶艺师）」标记
@@ -3244,6 +3267,7 @@ bool   BOTC_MonkSafe (int q);          // 【僧侣保护】（用户 2026-11-18
 bool   BOTC_LleechPoisonOn ();
 bool   BOTC_LleechPoisonOnCore ();
 bool   BOTC_SeatImpaired (int q);
+bool   BOTC_SeatImpairedCore (int q);
 bool   BOTC_SeatIsDrunkRaw (int q);
 bool   BOTC_SeatImpairedRaw (int q);
 bool   BOTC_DxeDrunkOn (int q);       // 【店小二（115）】136 醉酒标记此刻是否真的生效（店小二自己中毒 / 醉酒时延迟）
@@ -5824,6 +5848,7 @@ void BOTC_IntroRandomName (int p) {
 //   assignNames = 是否使用随机名库（星际名称模式不分配，座位直接回退到战网名）。
 void BOTC_EnterScript (bool assignNames) {
     int p;
+    g_chatVer = g_chatVer + 1;      // 【上色缓存】重新取名 / 洗座后，聊天窗里的名字要重算
     BOTC_FixedCountdownStop();
     BOTC_ShuffleSeats();
     // 【洗座后立刻重排整圈】（用户 2026-11-21）：洗座会改动 g_who，但 g_seatOn / 围圈位置还是
@@ -5855,6 +5880,8 @@ void BOTC_EnterScript (bool assignNames) {
     BOTC_PanelTitleRenderAll();             // 【自己的座位标题】洗座后按新座位重刷
     // 名字与座位已经应用完毕，阶段结束时第二次清空聊天。
     BOTC_ClearAllLogs();
+    // 【上色缓存】名字 / 座位全部落定后再失效一次，确保聊天窗按最终名字重建。
+    g_chatVer = g_chatVer + 1;
 }
 
 void BOTC_IntroFinish () {
@@ -6312,12 +6339,25 @@ void BOTC_ChatRender (int p) {
     int blank;
     int k;
     int who;
+    int idx;
     start = g_chatCount[p] - 26;
     if (start < 0) {
         start = 0;
     }
     // 最近的一条永远在最下面，上面空着的行留白（这样不会有多余的滚动条）
     blank = 26 - (g_chatCount[p] - start);
+    // 【上色缓存】（用户 2026-12-02）：只有版本变了（换座位 / 换名 / 换局）才把可见的 26 行重算一次；
+    //   平时重画直接用 g_chatText 里存好的文本，不再每行跑一遍 ~196 次关键词替换。
+    if (g_chatVerP[p] != g_chatVer) {
+        for (i = 0; i < 26; i += 1) {
+            if (i >= blank) {
+                k = start + (i - blank);
+                idx = (p * 300) + k;
+                g_chatText[idx] = BOTC_LineText(g_chatLines[idx], g_chatWho[idx]);
+            }
+        }
+        g_chatVerP[p] = g_chatVer;
+    }
     for (i = 0; i < 26; i += 1) {
         if (i < blank) {
             libNtve_gf_SetDialogItemText(g_chatRow[(p * 26) + i], StringToText(""), PlayerGroupSingle(p));
@@ -6325,9 +6365,10 @@ void BOTC_ChatRender (int p) {
         }
         else {
             k = start + (i - blank);
-            who = g_chatWho[(p * 300) + k];
-            // 名字按说话人的游戏内颜色显示
-            libNtve_gf_SetDialogItemText(g_chatRow[(p * 26) + i], BOTC_LineText(g_chatLines[(p * 300) + k], who), PlayerGroupSingle(p));
+            idx = (p * 300) + k;
+            who = g_chatWho[idx];
+            // 名字按说话人的游戏内颜色显示（上色结果已在写入时 / 版本变化时算好）
+            libNtve_gf_SetDialogItemText(g_chatRow[(p * 26) + i], g_chatText[idx], PlayerGroupSingle(p));
             // 【行底色】（用户 2026-11-22）：黑手样式——系统行用高亮蓝底，
             //   玩家发言用两条深底色按消息序号交替（斑马纹），底色跟着消息走、不随滚动跳色。
             // 【底色调暗】（用户 2026-11-22）：原配色在游戏里偏亮，整体压暗约一半。
@@ -6345,30 +6386,46 @@ void BOTC_ChatRender (int p) {
     }
 }
 
-void BOTC_ChatShow (int p, string s) {
+// 【写入一行聊天】（用户 2026-12-02）：上色在写入时算一次并存进 g_chatText，重画直接复用。
+//   原来 BOTC_ChatRender 每画 26 行都要对每行跑一遍关键词上色（~196 次全文替换），
+//   一条公聊要画 13 个玩家 × 26 行，约 6.6 万次替换；现在一条消息只算一次。
+void BOTC_ChatPush (int p, string s, int who, text t) {
     int i;
+    int idx;
+    if (p < 1 || p > 13) {
+        return;
+    }
     if (g_chatCount[p] >= 50) {
         for (i = 0; i < 49; i += 1) {
             g_chatLines[(p * 300) + i] = g_chatLines[(p * 300) + i + 1];
             g_chatWho[(p * 300) + i] = g_chatWho[(p * 300) + i + 1];
+            g_chatText[(p * 300) + i] = g_chatText[(p * 300) + i + 1];
         }
-        g_chatLines[(p * 300) + 49] = s;
-        g_chatWho[(p * 300) + 49] = g_chatWhoNow;
+        idx = (p * 300) + 49;
     }
     else {
-        g_chatLines[(p * 300) + g_chatCount[p]] = s;
-        g_chatWho[(p * 300) + g_chatCount[p]] = g_chatWhoNow;
+        idx = (p * 300) + g_chatCount[p];
         g_chatCount[p] = g_chatCount[p] + 1;
     }
+    g_chatLines[idx] = s;
+    g_chatWho[idx] = who;
+    g_chatText[idx] = t;
     if (!g_chatBatch) {
         BOTC_ChatRender(p);
     }
 }
 
+void BOTC_ChatShow (int p, string s) {
+    BOTC_ChatPush(p, s, g_chatWhoNow, BOTC_LineText(s, g_chatWhoNow));
+}
+
 void BOTC_ChatShowAll (string s) {
     int i;
+    text t;
+    // 同一条公聊给 13 个玩家各存一份，上色结果只算一次（以前是每人各算一遍）。
+    t = BOTC_LineText(s, g_chatWhoNow);
     for (i = 1; i <= 13; i += 1) {
-        BOTC_ChatShow(i, s);
+        BOTC_ChatPush(i, s, g_chatWhoNow, t);
     }
 }
 
@@ -11363,6 +11420,21 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         }
     }
     // （心上人已改成「说书人面板 + 确认」的统一模板 ---- 用户 2026-09-21，这里不再走点头像模式）
+    // 【酿酒师（172）输入框】（用户 2026-12-02）：确定 / 取消。
+    //   ⚠ 必须放在「提名阶段锁」外面：酿酒师是**夜间**角色，夜里 g_phase == 0。
+    //   这两个分支原来写在 if (g_phase != 0) 里面，夜里点【确定】/【取消】永远不会触发，
+    //   表现就是按钮点了没反应、输入框也关不掉。
+    if (c == g_brewerOk) {
+        BOTC_BrewerSubmit(p);
+        return true;
+    }
+    if (c == g_brewerCancel) {
+        DialogSetVisible(g_brewerDlg, PlayerGroupSingle(p), false);
+        g_brewerOpenSeat = 0;
+        g_brewerRole = -1;
+        BOTC_Notice(p, "已取消。");
+        return true;
+    }
     // 提名阶段锁：除了提名相关的控件，其它操作一律不响应
     if (g_phase != 0) {
         if (BOTC_TokClick(p, c)) {
@@ -12112,16 +12184,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         if (c == g_gossipCancel) {
             DialogSetVisible(g_gossipDlg, PlayerGroupSingle(p), false);
             BOTC_DeclareRender();          // 取消后按钮文字还原成【声称/猜测】
-            return true;
-        }
-        // 【酿酒师】（172）输入信息：确定 / 取消（用户 2026-11-29）
-        if (c == g_brewerOk) {
-            BOTC_BrewerSubmit(p);
-            return true;
-        }
-        if (c == g_brewerCancel) {
-            DialogSetVisible(g_brewerDlg, PlayerGroupSingle(p), false);
-            BOTC_Notice(p, "已取消。");
             return true;
         }
         // 【杂耍艺人】5 组「座位号 + 身份」面板：确定 / 取消 / 5 个小按钮（用户 2026-09-21）
@@ -16695,7 +16757,13 @@ void BOTC_AbNewEntry (int p, int slot, int r, int x, int y, int w) {
     DialogControlSetSize(g_abNewName[idx], PlayerGroupSingle(p), w, 26);
     DialogControlSetSize(g_abNewAb[idx], PlayerGroupSingle(p), w, 96);
     libNtve_gf_SetDialogItemText(g_abNewName[idx], TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
-    libNtve_gf_SetDialogItemText(g_abNewAb[idx], BOTC_KeyColor(g_tipAbility[r]), PlayerGroupSingle(p));
+    // 【上色缓存】（用户 2026-12-02）：角色能力文本是静态的，只上色一次；
+    //   以前每次重画 26 条长文本各跑 196 次替换，快速翻页会把脚本线程压垮。
+    if (!g_tipAbilityCDone[r]) {
+        g_tipAbilityC[r] = BOTC_KeyColor(g_tipAbility[r]);
+        g_tipAbilityCDone[r] = true;
+    }
+    libNtve_gf_SetDialogItemText(g_abNewAb[idx], g_tipAbilityC[r], PlayerGroupSingle(p));
     DialogControlSetVisible(g_abNewHit[idx], PlayerGroupSingle(p), true);
     DialogControlSetVisible(g_abNewIcon[idx], PlayerGroupSingle(p), true);
     DialogControlSetVisible(g_abNewName[idx], PlayerGroupSingle(p), true);
@@ -16994,13 +17062,21 @@ void BOTC_GlossRender (int p) {
         if (n >= 6) {
             break;
         }
-        libNtve_gf_SetDialogItemText(g_glossTitleCtl[tb + n], BOTC_KeyColor(g_glossTitle[i]), PlayerGroupSingle(p));
+        // 【上色缓存】（用户 2026-12-02）：名词词条是静态的，同一词条只上色一次。
+        if (!g_glossCDone[i]) {
+            g_glossTitleC[i] = BOTC_KeyColor(g_glossTitle[i]);
+            g_glossBody1C[i] = BOTC_KeyColor(g_glossBody1[i]);
+            g_glossBody2C[i] = BOTC_KeyColor(g_glossBody2[i]);
+            g_glossBody3C[i] = BOTC_KeyColor(g_glossBody3[i]);
+            g_glossCDone[i] = true;
+        }
+        libNtve_gf_SetDialogItemText(g_glossTitleCtl[tb + n], g_glossTitleC[i], PlayerGroupSingle(p));
         DialogControlSetVisible(g_glossTitleCtl[tb + n], PlayerGroupSingle(p), true);
-        libNtve_gf_SetDialogItemText(g_glossBodyCtl[bb + (n * 3) + 0], BOTC_KeyColor(g_glossBody1[i]), PlayerGroupSingle(p));
+        libNtve_gf_SetDialogItemText(g_glossBodyCtl[bb + (n * 3) + 0], g_glossBody1C[i], PlayerGroupSingle(p));
         DialogControlSetVisible(g_glossBodyCtl[bb + (n * 3) + 0], PlayerGroupSingle(p), true);
-        libNtve_gf_SetDialogItemText(g_glossBodyCtl[bb + (n * 3) + 1], BOTC_KeyColor(g_glossBody2[i]), PlayerGroupSingle(p));
+        libNtve_gf_SetDialogItemText(g_glossBodyCtl[bb + (n * 3) + 1], g_glossBody2C[i], PlayerGroupSingle(p));
         DialogControlSetVisible(g_glossBodyCtl[bb + (n * 3) + 1], PlayerGroupSingle(p), true);
-        libNtve_gf_SetDialogItemText(g_glossBodyCtl[bb + (n * 3) + 2], BOTC_KeyColor(g_glossBody3[i]), PlayerGroupSingle(p));
+        libNtve_gf_SetDialogItemText(g_glossBodyCtl[bb + (n * 3) + 2], g_glossBody3C[i], PlayerGroupSingle(p));
         DialogControlSetVisible(g_glossBodyCtl[bb + (n * 3) + 2], PlayerGroupSingle(p), true);
         n = n + 1;
         seen = seen + 1;
@@ -17147,9 +17223,17 @@ void BOTC_JinxRender (int p) {
         if (n >= 6) {
             break;
         }
-        libNtve_gf_SetDialogItemText(g_glossTitleCtl[tb + n], BOTC_KeyColor(StringToText(g_roleName[g_jinxA[i]] + " × " + g_roleName[g_jinxB[i]])), PlayerGroupSingle(p));
+        // 【上色缓存】（用户 2026-12-02）：相克词条是静态的，同一条只上色一次。
+        if (!g_jinxCDone[i]) {
+            g_jinxTitleC[i] = BOTC_KeyColor(StringToText(g_roleName[g_jinxA[i]] + " × " + g_roleName[g_jinxB[i]]));
+            g_jinxBody1C[i] = BOTC_KeyColor(StringToText(g_jinxText[i]));
+            g_jinxBody2C[i] = BOTC_KeyColor(StringToText(g_jinxText2[i]));
+            g_jinxBody3C[i] = BOTC_KeyColor(StringToText(g_jinxText3[i]));
+            g_jinxCDone[i] = true;
+        }
+        libNtve_gf_SetDialogItemText(g_glossTitleCtl[tb + n], g_jinxTitleC[i], PlayerGroupSingle(p));
         DialogControlSetVisible(g_glossTitleCtl[tb + n], PlayerGroupSingle(p), true);
-        libNtve_gf_SetDialogItemText(g_glossBodyCtl[bb + (n * 3) + 0], BOTC_KeyColor(StringToText(g_jinxText[i])), PlayerGroupSingle(p));
+        libNtve_gf_SetDialogItemText(g_glossBodyCtl[bb + (n * 3) + 0], g_jinxBody1C[i], PlayerGroupSingle(p));
         DialogControlSetVisible(g_glossBodyCtl[bb + (n * 3) + 0], PlayerGroupSingle(p), true);
         for (f = 1; f < 3; f += 1) {
             jx = g_jinxText2[i];
@@ -17157,7 +17241,12 @@ void BOTC_JinxRender (int p) {
                 jx = g_jinxText3[i];
             }
             if (StringLength(jx) > 0) {
-                libNtve_gf_SetDialogItemText(g_glossBodyCtl[bb + (n * 3) + f], BOTC_KeyColor(StringToText(jx)), PlayerGroupSingle(p));
+                if (f == 1) {
+                    libNtve_gf_SetDialogItemText(g_glossBodyCtl[bb + (n * 3) + f], g_jinxBody2C[i], PlayerGroupSingle(p));
+                }
+                else {
+                    libNtve_gf_SetDialogItemText(g_glossBodyCtl[bb + (n * 3) + f], g_jinxBody3C[i], PlayerGroupSingle(p));
+                }
                 DialogControlSetVisible(g_glossBodyCtl[bb + (n * 3) + f], PlayerGroupSingle(p), true);
             }
             else {
@@ -19540,7 +19629,10 @@ void BOTC_ClearAllLogs () {
     for (i = 0; i < 4200; i += 1) {
         g_chatLines[i] = "";
         g_chatWho[i] = 0;
+        // ⚠ 不要在这里写 g_chatText[i] = StringToText("")：每次都会新建一个 text 对象，
+        //   4200 个会把 Galaxy 对象引用数直接顶爆（"目标引用数溢出"），所有触发器一起失效。
     }
+    g_chatVer = g_chatVer + 1;      // 【上色缓存】换局让所有玩家的缓存失效
     for (i = 0; i < c_voteLogCap; i += 1) {
         g_voteLog[i] = "";
     }
@@ -20074,6 +20166,10 @@ void BOTC_ResetGameVars () {
     g_corpseEval = 0;              // 【防死循环】赶尸人活尸求值重入标记：换局清零
     g_missEval = 0;                // 【防死循环】传教士是否在场的求值重入标记：换局清零
     g_liveCorpseEval = 0;          // 【防死循环】活尸来源求值重入标记：换局清零
+    g_tickSeq = 0;                 // 【每拍序号】换局清零
+    g_cannSyncSeq = 0;             // 【食人族】每拍去重序号：换局清零
+    g_abilityDepth = 0;            // 【防死循环兜底】递归深度：换局清零
+    g_impairedDepth = 0;           // 【防死循环兜底】递归深度：换局清零
     g_lleechHost = 0;              // 【痢蛭】换局清零：宿主记录（用户 2026-11-11）
     g_morticianLeechPending = 0;
     g_morticianLeechNoAttack = 0;
@@ -35714,7 +35810,12 @@ void BOTC_GrimStateSync (int ob) {
     if (ob == g_teller) {
         BOTC_PhiloDrunkSync();
         if (!g_grimFakeOn[ob]) {
-            BOTC_CannSync();
+            // 【每拍只算一次】（用户 2026-12-02）：一次行动会给 13 个观察者各重画一次，
+            //   食人族的状态同步按同一拍去重，不再重复算 13 遍；其余调用点（处决钩子等）照常。
+            if (g_cannSyncSeq != g_tickSeq) {
+                g_cannSyncSeq = g_tickSeq;
+                BOTC_CannSync();
+            }
             BOTC_DeadVoteSync();
         }
     }
@@ -39901,6 +40002,7 @@ void BOTC_BrewerOpen (int seat, int role) {
         return;
     }
     g_brewerRole = role;
+    g_brewerOpenSeat = seat;
     libNtve_gf_SetDialogItemText(g_brewerTitle, StringToText("输入让「" + g_roleName[role] + "」得知的信息"), PlayerGroupSingle(p));
     libNtve_gf_SetDialogItemText(g_brewerEdit, StringToText(""), PlayerGroupSingle(p));
     DialogSetVisible(g_brewerDlg, PlayerGroupSingle(p), true);
@@ -39920,6 +40022,7 @@ void BOTC_BrewerSubmit (int p) {
         return;
     }
     DialogSetVisible(g_brewerDlg, PlayerGroupSingle(p), false);
+    g_brewerOpenSeat = 0;
     seat = BOTC_PosOf(p);
     role = g_brewerRole;
     g_brewerRole = -1;
@@ -43289,7 +43392,19 @@ bool BOTC_SeatIsPoisoned (int q) {
     return false;
 }
 
+// 【防死循环兜底】（用户 2026-12-02）：中毒 / 醉酒判定的递归深度上限；超过按「未受影响」返回。
 bool BOTC_SeatImpaired (int q) {
+    bool r;
+    if (g_impairedDepth >= 64) {
+        return false;
+    }
+    g_impairedDepth = g_impairedDepth + 1;
+    r = BOTC_SeatImpairedCore(q);
+    g_impairedDepth = g_impairedDepth - 1;
+    return r;
+}
+
+bool BOTC_SeatImpairedCore (int q) {
     if (q < 1 || q > 13) {
         return false;                     // 允许 1：说书人自己那一格
     }
@@ -44704,8 +44819,45 @@ bool BOTC_VizierMissionaryProtected (int q) {
     return (g_tokOn[(((g_teller * 14) + q) * 256) + 125] && BOTC_MissionaryActive());
 }
 
+// 【降耗】（用户 2026-12-02）：这一局到底有没有「维齐尔」相关内容。以前 BOTC_VizierSync 每拍
+//   固定对 12 个座位各做 4 类重型判定（座死 / 能力生效 / 传教士保护 / 公开扫描），板子里没有
+//   维齐尔也照跑，是每拍最大的空转开销之一。先用一次廉价扫描判断，没有就整段跳过。
+bool BOTC_VizierLooseState () {
+    int i;
+    for (i = 1; i <= 13; i += 1) {
+        if (g_vizierClaimed[i] || g_vizierAnnounced[i]) {
+            return true;
+        }
+        if (g_tokOn[(((g_teller * 14) + i) * 256) + 166]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 12 个座位里有没有人「拥有维齐尔能力」（真身 / 借来 / 赋予都算，不看是否中毒醉酒）。
+bool BOTC_VizierHasAny () {
+    int i;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        if (BOTC_HasAbility(i, 141)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void BOTC_VizierSync () {
     int i;
+    bool has;
+    has = BOTC_VizierHasAny();
+    if (!has) {
+        if (!BOTC_VizierLooseState()) {
+            return;
+        }
+    }
     for (i = 2; i <= 13; i += 1) {
         g_tokOn[(((g_teller * 14) + i) * 256) + 166] = false;
         if (!g_seatOn[i]) {
@@ -44716,7 +44868,7 @@ void BOTC_VizierSync () {
         }
     }
     // 第一夜之后才出现的新维齐尔立即公开；初始维齐尔由第一个白天统一公开。
-    if (g_started && g_dayNum >= 1) {
+    if (g_started && g_dayNum >= 1 && has) {
         BOTC_VizierAnnounce();
     }
 }
@@ -57386,7 +57538,21 @@ int BOTC_GrantWakeSeat () {
     return best;
 }
 
+// 【防死循环兜底】（用户 2026-12-02）：能力判定递归深度上限。已知的六个环都有专门闸门，
+//   这里再兜一层：以后新加角色 / 同步如果绕出没有闸门的环，超过 64 层就按「能力不生效」返回，
+//   只截断递归，不会把整条脚本线程卡死（卡死的表现就是全场按钮和打字都没反应）。
 bool BOTC_AbilityWorks (int q, int role) {
+    bool r;
+    if (g_abilityDepth >= 64) {
+        return false;
+    }
+    g_abilityDepth = g_abilityDepth + 1;
+    r = BOTC_AbilityWorksCore(q, role);
+    g_abilityDepth = g_abilityDepth - 1;
+    return r;
+}
+
+bool BOTC_AbilityWorksCore (int q, int role) {
     int tr;
     if (q >= 2 && q <= 13 && g_liveCorpse[q]) {
         return false;
@@ -62682,6 +62848,16 @@ void BOTC_WakeActionPanelsClose (int q) {
         // 【教父 · 首夜外来者】收回唤醒 = 确认框直接作废，什么都不发
         g_gfAskSeat = 0;
         DialogSetVisible(g_gfAskDlg, PlayerGroupSingle(g_teller), false);
+    }
+    // 【酿酒师输入框】（用户 2026-12-02）：收回唤醒时把他正在填的输入框一起收掉，
+    //   否则窗口会留在他屏幕上（以前只能靠自己点取消，而取消按钮又是坏的）。
+    if (g_brewerOpenSeat == q) {
+        if (g_who[q] >= 1 && g_who[q] <= 13) {
+            DialogSetVisible(g_brewerDlg, PlayerGroupSingle(g_who[q]), false);
+        }
+        g_brewerOpenSeat = 0;
+        g_brewerRole = -1;
+        g_brewerSeat = 0;
     }
     if (g_nobleDlg > 0 && g_nobleSeat == q) {
         DialogSetVisible(g_nobleDlg, PlayerGroupSingle(g_teller), false);
@@ -70074,11 +70250,41 @@ bool BOTC_CannFedBad () {
 //   「中毒（食人族）」跟着「饱餐」持有人的当前阵营走：邪恶 → 食人族中毒；变善良 → 摘掉。
 //   因为每次都按当前状态重算，食人族中途被创造（麻脸巫婆 / 理发师 / 舞蛇人 / 说书人改身份 /
 //   借用能力）时会自动补放这两枚标记，不依赖当时有没有提前放好标记。
+// 【降耗】（用户 2026-12-02）：这一拍有没有任何「跟食人族有关」的状态。
+//   以前 BOTC_CannSync 挂在每次说书人魔典重绘上，固定 12 座 × 2 轮能力判定；板子里没有
+//   食人族也照跑。这里先用纯数组读取做一次廉价判断，没有就整段跳过。
+bool BOTC_CannAnyState () {
+    int i;
+    if (g_cannFedSeat >= 2 && g_cannFedSeat <= 13) {
+        return true;
+    }
+    if (g_cannPoisonSeat >= 2) {
+        return true;
+    }
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        if (g_tokOn[(((g_teller * 14) + i) * 256) + 97]) { return true; }
+        if (g_tokOn[(((g_teller * 14) + i) * 256) + 178]) { return true; }
+        if (g_tokOn[(((g_teller * 14) + i) * 256) + 206]) { return true; }
+        if (BOTC_SeatTrueRole(i) == 74) { return true; }
+        if (g_philoRoleBy[i] == 75) { return true; }
+        if (g_alcBorrowBy[i] == 75) { return true; }
+        if (g_grantRoleBy[i] == 75) { return true; }
+        if (g_boffinRoleBy[i] == 75) { return true; }
+    }
+    return false;
+}
+
 void BOTC_CannSync () {
     int i;
     int cs;
     int bearer;
     bool bad;
+    if (!BOTC_CannAnyState()) {
+        return;
+    }
     bearer = g_cannFedSeat;
     if (bearer < 2 || bearer > 13) {
         bearer = 0;
@@ -75922,6 +76128,7 @@ void BOTC_AfterSeatChange (int who) {
     int p;
     int q;
     int t;
+    g_chatVer = g_chatVer + 1;      // 【上色缓存】换座位后名字跟着格子走，聊天窗缓存作废重建
     BOTC_BuildSeatList();
     // 说书人格是唯一真相：任何换位收尾都从 g_who[1] 反推当前说书人的物理座位。
     //   两个入口本来都会写 g_teller；这里再兜底一次，防止连续换人后事件仍按旧行
@@ -76055,6 +76262,8 @@ void BOTC_AfterSeatChange (int who) {
     if (who >= 1 && who <= 13) {
         BOTC_Notice(who, "【换位完成】界面已全部重刷。");
     }
+    // 【上色缓存】换位收尾全部完成后再次失效，确保聊天窗按最终名字重建。
+    g_chatVer = g_chatVer + 1;
 }
 
 // 【测试·换座位】（用户 2026-10-07）：说书人点按钮 → 点两个玩家格 → 互换这两格。
@@ -100539,6 +100748,13 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
     if (!runActions) {
         return true;
     }
+    // 【每拍序号】（用户 2026-12-02）：给「同一拍只算一次」的同步去重；顺便把递归深度兜底清零。
+    g_tickSeq = g_tickSeq + 1;
+    if (g_tickSeq > 1000000000) {
+        g_tickSeq = 1;
+    }
+    g_abilityDepth = 0;
+    g_impairedDepth = 0;
     nomUiRefresh = false;
     // 【界面兜底】（用户 2026-11-20）：选板页 / 取名页以外，任何一名真人的功能按钮栏
     //   都应该看得见。若不可见，说明某条「隐藏 → 恢复」被错误中断了（初始化或某次切界面
