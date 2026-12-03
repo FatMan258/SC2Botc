@@ -1614,7 +1614,7 @@ class MergeRegressionTests(unittest.TestCase):
         lines = {
             int(index): value
             for index, value in re.findall(
-                r'g_tipLine\[(\d+)\]\s*=\s*StringToText\("([^"]*)"\);',
+                r'g_tipLine\[(\d+)\]\s*=\s*"((?:[^"\\]|\\.)*)";',
                 source,
             )
         }
