@@ -209,6 +209,7 @@ rg -n -F -m 20 'BOTC_函数名' scripts\BOTC.galaxy
 - 正式源脚本保持 UTF-8 BOM 和 CRLF。
 - 包内 `MapScript.galaxy` 写入时必须去除 BOM，并保持 CRLF。
 - 高频逻辑不得在 `BOTC_Tick_Func()` 或每次魔典重绘中遍历全部能力来源。
+- 大段静态文本表（角色详情 `g_tipLine`、名词 `g_wikiLine`、传奇 `g_artLine` 等）一律用 `string[]` 常量数组保存，颜色直接写 `<c val="RRGGBB">…</c>`；禁止在初始化时用 `StringToText("...")` 批量填充 `text[]`——每一条都会在运行时创建一个 text 对象，占满引擎的 Galaxy 对象引用名额，日志一多就整脚本溢出卡死（2026-12-02 实机事故）。只有需要传 `text` 参数时才在使用处 `StringToText(...)` 转换一次。新增角色文案同样遵守。
 - 主脚本角色扫描上限为 173，相关数组长度为 174。
 - 每条板子的角色容量为 256，`g_boardRole` 总长度为 4608（18 个槽位 × 256，下标 0..17）。
 
