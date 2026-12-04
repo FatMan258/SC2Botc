@@ -1,4 +1,4 @@
-//==================================================================================================
+﻿//==================================================================================================
 //  血染钟楼（Blood on the Clocktower）- 说书人地图
 //  玩家1 = 说书人，玩家2..13 = 参与者
 //  公屏：直接用星际自带聊天（回车键）打字，脚本监听后同步到面板记录区
@@ -394,6 +394,7 @@ bool        g_customBankOk;      // 当前自定义槽位是否已经从 bank �
 string      g_bootText;          // 【私货商人（130）】自定义规则文本（跟自定义剧本一起存 bank）
 bool        g_bootSavePending;   // 点保存后，下一拍补写输入框里刚提交的规则
 int         g_bootSaveSlot;      // 待补写的槽位
+string      g_cScriptName;       // 【自定义剧本名】（用户 2026-12-05）：每个自定义槽位 1..6 可设置一个剧本名称（跟自定义剧本一起存 bank）
 // ---- 【换说书人 · 方案 A 地基】（用户 2026-10-06）----
 //   `g_teller` = **当前说书人的座位**（默认 1）。以前脚本里到处写死「1 号位 = 说书人」，
 //   现在所有"给说书人的日志 / 提示"都改成发给 `g_teller` —— 以后换人说书时，直接改这个变量就行。
@@ -459,14 +460,18 @@ int         g_cSaveBtn;
 int         g_cStartBtn;
 int         g_cBootLbl;          // 【私货商人】自定义规则输入框标题
 int         g_cBootEdit;         // 【私货商人】长输入框
+int         g_cNameLbl;          // 【自定义剧本名】标签（用户 2026-12-05）
+int         g_cNameEdit;         // 【自定义剧本名】输入框（槽位按钮左侧）
 int         g_cClearBtn;
 int         g_cBackBtn;
 // ---- 【自定义角色编辑器】（用户 2026-12-04）：1000..1199 共 200 个槽位 ----
 //   独立于自定义剧本槽位，跨账号 / 跨场次持久化到 bank；只参与说书人拼装自定义剧本。
 //   · 不具备任何代码级自动唤醒 / 结算逻辑，全部由说书人手工裁决。
-//   · 缺省图标 = 失忆者（130）的 botc_night130.dds。
+//   · 缺省图标 = 失忆者（73）的 botc_night73.dds。
 string[1200] g_cRoleTip;         // 自定义角色的能力文本（1000..1199 非空 = 这个槽位被占用）
-int[1200]    g_cRoleIcon;        // 自定义角色的图标基底角色 ID（0..175；<0 或缺省 = 用 130 失忆者）
+string[1200] g_cRoleTip2;        // 【自定义角色·第 2 条能力】（用户 2026-12-05）：一个角色可有多个能力，剧本角色表只显示第 1 条 g_cRoleTip
+string[1200] g_cRoleTip3;        // 【自定义角色·第 3 条能力】（用户 2026-12-05）
+int[1200]    g_cRoleIcon;        // 自定义角色的图标基底角色 ID（0..175；<0 或缺省 = 用 73 失忆者）
 bool         g_cMgrOpen;         // 自定义角色管理面板是否开着
 int          g_cMgrDlg;          // 管理面板对话框
 int          g_cMgrTitle;        // 标题
@@ -474,10 +479,15 @@ int          g_cMgrNewBtn;        // 新建
 int          g_cMgrCloseBtn;    // 关闭
 int          g_cMgrDelBtn;       // 删除当前
 int          g_cMgrSaveBtn;      // 保存当前
-int          g_cMgrIconBtn;     // 选择图标（预览）
+int          g_cMgrIconBtn;     // 选择图标（预览·点击热区，不再贴图标）
+int          g_cMgrIconImg;     // 预览框上叠的真实图标图（与预览框同尺寸，修「尺寸不匹配」）
+int          g_cMgrSelMark;     // 预览框上的「√ 已选中」角标（修「分类选中没有打勾」）
 int          g_cMgrNameEdit;     // 角色名输入
-int          g_cMgrTipEdit;      // 能力文本输入
+int          g_cMgrTipEdit;      // 能力文本输入（第 1 条）
+int          g_cMgrTipEdit2;     // 【自定义角色·第 2 条能力输入框】（用户 2026-12-05）
+int          g_cMgrTipEdit3;     // 【自定义角色·第 3 条能力输入框】（用户 2026-12-05）
 int[4]       g_cMgrTeamBtn;      // 4 个阵营切换按钮（镇民/外来者/爪牙/恶魔）
+int[4]       g_cMgrTeamMark;     // 每个阵营按钮右上角的「√」选中角标
 int[54]      g_cMgrListBtn;       // 自定义角色列表（每页 54 个槽）
 int[54]      g_cMgrListIcon;      // 列表图标图
 int[54]      g_cMgrListName;      // 列表名字
@@ -489,13 +499,17 @@ int          g_cMgrPage;          // 列表页码（0 起）
 bool         g_cIconPickOpen;    // 图标选择弹窗是否开着
 int          g_cIconPickDlg;
 int          g_cIconPickTitle;
-int[64]      g_cIconPickBtn;     // 64 个图标候选
-int[64]      g_cIconPickImg;
+int[64]      g_cIconPickBtn;     // 64 个图标候选（热区）
+int[64]      g_cIconPickImg;     // 候选图标图
+int[64]      g_cIconPickMark;    // 每个候选的「√」选中角标
 int          g_cIconPickPageLbl;
 int          g_cIconPickPrevBtn;
 int          g_cIconPickNextBtn;
 int          g_cIconPickCancelBtn;
-int         g_cIconPickPage;    // 图标候选页码（每页 64 个，0..175 共 3 页）
+int[4]       g_cIconCatBtn;      // 顶部 4 个分类按钮（镇民/外来者/爪牙/恶魔）
+int[4]       g_cIconCatSec;      // 每个分块的彩色类别标题
+int          g_cIconPickPage;    // 当前分类内的页码（0 起）
+int          g_cIconCat;         // 当前分类（0..3 = 镇民/外来者/爪牙/恶魔）
 int         g_cMgrOpenBtn;       // 【自定义剧本】页顶部第 7 个按钮：打开自定义角色编辑器
 int         g_jinxCount;
 int[156]    g_jinxA;
@@ -1833,6 +1847,8 @@ int         g_villRoll;        // 【村夫（105）】[+0~2 村夫]：这一局
 bool        g_villRollSeeded;  // 村夫那颗骰子掷过没有
 bool        g_hermitMinus;     // 【隐士（174）】[-0~1外来者]：true = 外来者 -1 / 镇民 +1（50/50，换局重掷）
 bool        g_hermitSeeded;    // 隐士那颗 50/50 掷过没有
+int         g_hermitSeat;      // 【隐士（174）】：本局隐士实际所在座位（0 = 未设置）
+int[14]     g_hermitBelieveRole;  // 【隐士（174）】：座位上「以为的角色」（-1 = 未分配）
 int         g_pacifistUsed;   // 和平主义者（33）成功发动过几次：每成功一次概率 -10%（用户 2026-09-20）
 // 【黯月初升 · 第 8 批】四个恶魔：僵怖（43）/ 普卡（44）/ 沙巴洛斯（45）/ 珀（46）
 bool[14]    g_zombUsed;       // 僵怖：这个座位的「第一次不会死」用过没有
@@ -2155,7 +2171,7 @@ int         g_boardPgNext;       // 更多剧本：下一页
 int         g_boardPgInfo;       // 更多剧本：页码文字
 bool        g_boardOpen;
 int         g_boardSel;           // 选板页当前打钩的剧本；0 = 尚未选择
-bool        g_boardStarting;      // 点开始后的 10 秒准备倒计时（逐秒更新）
+bool        g_boardStarting;      // 点开始后的 15 秒准备倒计时（逐秒更新）
 int         g_boardStartBtn;      // 选板页右下角【开始说书 / 取消说书】
 bool        g_countsAnnounced;    // 【全员场次播报】（用户 2026-11-04）：只在首次进入游戏时发一次
 bool        g_statSnapOk;         // 【局内场次统计快照】（用户 2026-11-11）：本次进图是否已经取过快照
@@ -2286,7 +2302,7 @@ string[14]   g_introName;        // 【入场取名】：物理座位 → 玩家
 bool[14]     g_introChosen;      // 该物理座位是否已经成功取名
 bool[14]     g_introAnnounced;   // 该物理座位是否已播报过「进入了小镇」；改名只播报改名，不再重复进入
 bool[14]     g_introHinted;      // 「不能发言」提示只发一次，避免取名阶段刷屏
-bool         g_introOn;          // 选板后的 20 秒入场阶段
+bool         g_introOn;          // 选板后的 30 秒入场阶段
 int          g_introShownSec;    // 倒计时标签当前显示过的秒数
 int          g_introDlg;         // 居中取名提示（纯文本，不用提名倒计时素材）
 int          g_introTitleLbl;
@@ -2341,7 +2357,7 @@ int         g_pickPagePrev;        // 左下角：上一页
 int         g_pickPageNext;        // 左下角：下一页
 int         g_pickPageLbl;         // 左下角：页码文字
 // 【手动配板】面板（用户 2026-09-19）：说书人自己挑本局出场的角色，再一键发给座位
-bool[175]    g_rsPick;             // 每个身份有没有被选中（下标 = 身份索引；长度必须 ≥ 角色上限 +1）
+bool[1200]    g_rsPick;             // 每个身份有没有被选中（下标 = 身份索引；长度必须 ≥ 角色上限 +1，1000..1199 = 自定义角色）
 int[4]      g_rsQuota;            // 当前名额：0 镇民 / 1 外来者 / 2 爪牙 / 3 恶魔
 int         g_rsKazOut;           // 【卡扎力（135）/ 堤丰之首（111）】（用户 2026-11-14）：随机发放掷到的外来者数量（-1 = 不启用）
 bool        g_rsBaseOutPlus;      // 基础外来者为 0 时，本次手动随机是否掷到 75% 的 +1
@@ -2373,7 +2389,7 @@ int         g_pickCogSeat;      // 上面那次点击对应的座位，选到符
 // 【手动改认知偏差】（用户 2026-12-04）：说书人手动把座位改成酒鬼/疯子/悟道者/提线木偶时，
 //   弹出二次选择框让说书人选「他以为自己是」的角色；取消 = 回退到修改前的旧身份。
 int         g_cogManualSeat;    // 当前正在二次选择的座位（0 = 无）
-int         g_cogManualKind;     // 0=酒鬼 / 1=疯子 / 2=悟道者 / 3=提线木偶
+int         g_cogManualKind;     // 0=酒鬼 / 1=疯子 / 2=悟道者 / 3=提线木偶 / 4=隐士(酒鬼认知) / 5=隐士(疯子认知)
 int         g_cogManualOldRole;  // 取消时回退到的旧身份（-1 = 原本为空）
 // 【认知偏差】（用户 2026-11-09）：阵营勾选下面的 酒鬼 / 疯子 / 悟道者 / 提线木偶，互斥，只打 token
 int         g_pickCogLbl;
@@ -2444,8 +2460,8 @@ int[175]     g_avail;
 int         g_availN;
 // 给恶魔 / 疯子 / 告密者抽 3 个不在场身份时的候选池：
 //   A = 候选角色（1 基索引，0 = 已取走）；B = 对应优先级（0 持续信息位、1 夜间 / 白天能力、2 一次性信息 / 死亡能力 / 无主动能力、3 外来者兜底）
-int[175]     g_bfA;
-int[175]     g_bfB;
+int[1200]     g_bfA;
+int[1200]     g_bfB;
 
 int[200]    g_mark;
 bool[50176] g_tokOn;          // 14 观察者 × 14 座位 × 256 个 token 槽（2026-10-10：128 -> 256，何方教众要加标记）
@@ -2461,7 +2477,7 @@ string[256]  g_tokIcon;         // 这个 token 用哪张图（空 = 没有图�
 int[256]     g_tokOrder;        // 【token 面板排序】（用户 2026-11-18）：善良/邪恶 → 是X → 按来源的死亡/无敌 → 其余名称升序
 bool         g_tokOrderOk;      // g_tokOrder 是否已经生成过
 int[175]     g_roleDeathTok;    // 【角色 → 专属死亡 token】-1 = 这个角色没有专属死因，用大类 token（用户 2026-09-20；长度必须 ≥ 角色上限 +1）
-bool[175]    g_scrUsed;          // 随机发牌用过的身份（下标 = 身份索引；长度必须 ≥ 角色上限 +1）
+bool[1200]    g_scrUsed;          // 随机发牌用过的身份（下标 = 身份索引；1000..1199 = 自定义角色）
 int[16]     g_scrSeat;
 int[16]     g_scrRole;
 int[16]     g_tcTab;
@@ -5176,6 +5192,15 @@ text BOTC_LineText (string line, int who) {
 
 // 身份图标文件名（打包在依赖的 Mod 里）
 string BOTC_IconName (int idx) {
+    // 【自定义角色（1000..1199）】（用户 2026-12-05）：说书人在管理面板选的基底角色编号存在 g_cRoleIcon[idx]，
+    //   魔典 / 座位头像等用 role 图标的地方要递归转回基底编号取 botc_roleXX.dds；
+    //   旧逻辑直接拼 "botc_role1000.dds" → 文件不存在 → 自定义角色在魔典里图标空白。
+    if (idx >= 1000 && idx <= 1199) {
+        idx = g_cRoleIcon[idx];
+        if (idx < 0 || idx > 175) {
+            idx = 73;      // 回退失忆者
+        }
+    }
     // 【私货商人·邪恶茶会 / 疯子助手】复用私货商人的现有图标，不新增重复素材
     if (idx == 173 || idx == 175) {
         idx = 130;
@@ -5216,11 +5241,11 @@ string BOTC_NightIconName (int idx) {
     int base;
     base = 0;
     // 【自定义角色】（用户 2026-12-04）：1000..1199 用说书人在管理面板里选的基底角色图标；
-    //   没选或非法时退回 130（失忆者）。
+    //   没选或非法时退回 73（失忆者）。
     if (idx >= 1000 && idx <= 1199) {
         base = g_cRoleIcon[idx];
         if (base < 0 || base > 175) {
-            base = 130;
+            base = 73;
         }
         idx = base;
     }
@@ -5341,8 +5366,8 @@ void BOTC_IntroRender () {
     if (sec < 0) {
         sec = 0;
     }
-    if (sec > 20) {
-        sec = 20;
+    if (sec > 30) {
+        sec = 30;
     }
     if (sec == g_introShownSec) {
         return;
@@ -5386,7 +5411,7 @@ void BOTC_IntroBegin () {
         DialogSetImageVisible(g_chatDlg[p], false);
         DialogSetVisible(g_chatDlg[p], PlayerGroupSingle(p), true);
     }
-    // 【进入 20 秒时先清一次】选板页及 10 秒准备阶段的聊天记录不再带进取名阶段。
+    // 【进入 30 秒时先清一次】选板页及 15 秒准备阶段的聊天记录不再带进取名阶段。
     BOTC_ClearAllLogs();
     libNtve_gf_SetDialogItemText(g_introTitleLbl, TextWithColor(StringToText("请为你的角色取名"), Color(255, 215, 0)), PlayerGroupAll());
     libNtve_gf_SetDialogItemText(g_introPromptLbl, StringToText("输入名字后点击【确认】（最多 7 个字，不能包含空格）；留空确认则使用随机名字。取名阶段禁止聊天。"), PlayerGroupAll());
@@ -5406,7 +5431,7 @@ void BOTC_IntroBegin () {
     libNtve_gf_SetDialogItemStyle(g_tmLbl, g_bigStyle, PlayerGroupAll());
     DialogSetVisible(g_tmShowDlg, PlayerGroupAll(), true);
     DialogSetVisible(g_introDlg, PlayerGroupAll(), true);
-    TimerStart(g_tIntro, 20.0, false, c_timeGame);
+    TimerStart(g_tIntro, 30.0, false, c_timeGame);
     BOTC_IntroRender();
 }
 
@@ -9659,6 +9684,28 @@ void BOTC_InviteAt (int q) {
         BOTC_NoticeSub(who, BOTC_NameStr(BOTC_PosOf(p)) + " 邀请你加入私聊，但你已在其他私聊中，无法加入。");
         return;
     }
+    // 【冷却先检查】（用户 2026-12-04）：必须在清旧请求之前先判冷却，
+    //   否则「冷却还在 → 清了对方旧框 → 冷却拦下邀请」会把 C 的旧框清掉但邀请没发出去，
+    //   C 屏幕上的框消失了、A 也没发出新邀请，两边都卡死。
+    if (g_pmCool[(p * 14) + who] > 0) {
+        // 【不暴露拒绝】（用户 2026-11-27）：冷却提示不写「被拒绝」，跟发起冷却同一口径。
+        BOTC_NoticeSub(p, "请 " + IntToString((g_pmCool[(p * 14) + who] + 1) / 2) + " 秒后再试。");
+        return;
+    }
+    // 【清掉来自对方本人的旧一对一请求】（用户 2026-12-04 报 bug）：A 之前可能曾向 C 发起过
+    //   一对一私聊请求（g_reqFrom[C] = A），C 一直没点；后来 A 加入了某个房间，现在想把 C
+    //   也拉进来。必须在下面的忙状态检查之前清理：如果不清，忙状态检查会因为 g_reqFrom[C] != 0
+    //   而直接拦下邀请，A 看到统一等待提示以为邀请发出去了，但 C 屏幕上还是旧的「A 请求与你私聊」框；
+    //   C 点同意会走进「A 已经进入其他私聊」死路（A 此时在房间里），C 永远加入不了房间。
+    //   只清「来自对方本人」的旧请求，第三方发给 C 的请求不能动（那是 C 和第三方的事）。
+    if (g_reqFrom[who] == p) {
+        g_reqFrom[who] = 0;
+        BOTC_ClearReq(who);
+    }
+    if (g_reqFrom[p] == who) {
+        g_reqFrom[p] = 0;
+        BOTC_ClearReq(p);
+    }
     // 对方正在处理别的私聊请求 / 邀请：不能顶掉他的弹窗
     if (g_reqFrom[who] != 0 || g_reqJoinSess[who] != 0 || g_reqSec[who] > 0 || g_invSess[who] != 0 || g_joinAskFrom[who] != 0) {
         BOTC_PmCoolShort(p, who);    // 【发起即冷却】（用户 2026-11-29）
@@ -9670,11 +9717,6 @@ void BOTC_InviteAt (int q) {
         BOTC_PmCoolShort(p, who);    // 【发起即冷却】（用户 2026-11-29）
         BOTC_NoticeSub(p, BOTC_PmWaitMsg(who));
         BOTC_PmFailNotice(p, 30, who);
-        return;
-    }
-    if (g_pmCool[(p * 14) + who] > 0) {
-        // 【不暴露拒绝】（用户 2026-11-27）：冷却提示不写「被拒绝」，跟发起冷却同一口径。
-        BOTC_NoticeSub(p, "请 " + IntToString((g_pmCool[(p * 14) + who] + 1) / 2) + " 秒后再试。");
         return;
     }
     g_invSess[who] = s;
@@ -9720,10 +9762,19 @@ void BOTC_AcceptInvite (int p) {
         return;
     }
     // 【邀请人已离开房间】（用户 2026-11-10）：邀请方不在这个私聊里了，接受也没有意义。
-    if (from >= 1 && from <= 13 && !BOTC_SessIn(s, from)) {
-        BOTC_PmRequestTimeoutNotice(from, sec);
-        BOTC_NoticeSub(p, "邀请方已离开该私聊，邀请已失效。");
-        return;
+    //   【自愈 g_mySess】（用户 2026-12-04）：邀请方还在成员表里（g_member 为真），但 g_mySess 因
+    //   瞬间抖动不等于 s 时，先自愈再继续走加入流程，避免把本来有效的邀请误判为「邀请方已离开」。
+    if (from >= 1 && from <= 13) {
+        if (g_member[(s * 14) + from]) {
+            if (g_mySess[from] != s) {
+                g_mySess[from] = s;
+            }
+        }
+        else {
+            BOTC_PmRequestTimeoutNotice(from, sec);
+            BOTC_NoticeSub(p, "邀请方已离开该私聊，邀请已失效。");
+            return;
+        }
     }
     // 【屏蔽】（用户 2026-11-06）：邀请方与接受方存在屏蔽关系时自动拒绝。
     if (from >= 1 && from <= 13 && BOTC_BlockEither(p, from)) {
@@ -11352,6 +11403,15 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             BOTC_Notice(p, "看自己那一格不用切视图：直接点【我的私聊】就行。");
             return true;
         }
+    }
+    // 【自定义角色编辑器 + 图标选择弹窗】（用户 2026-12-04）：它开着时**优先**吃掉所有点击，
+    //   不走下面的「选板子 / 自定义剧本」分支（否则 BOTC_CustomClick / g_boardOpen 那段会把点击全吞掉，
+    //   导致编辑器上的 4 个阵营按钮、新建/保存/删除/关闭、翻页、列表、图标预览全部失效）。
+    if (g_cMgrOpen || g_cIconPickOpen) {
+        if (BOTC_CMgrClick(p, c)) {
+            return true;
+        }
+        return true;
     }
     // 选板子期间：只认分类按钮、板子按钮和「本局设置」那几个按钮，其它点击一律忽略
     if (g_boardOpen) {
@@ -16064,9 +16124,16 @@ void BOTC_TipRender (int p) {
         DialogControlSetVisible(g_tipIcon, PlayerGroupSingle(p), true);
         libNtve_gf_SetDialogItemText(g_tipName, TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
         // 【自定义角色】（用户 2026-12-04）：1000..1199 没有百科九章节，只把说书人在管理面板里写的能力文本铺出来。
+        // 【3 条能力全显示】（用户 2026-12-05）：一个角色可有多个能力，帮助里把 3 个输入框的文字都铺出来（空的跳过）。
         if (r >= 1000) {
             DialogControlAddItem(g_tipList, PlayerGroupSingle(p), StringToText("【角色能力】"));
             DialogControlAddItem(g_tipList, PlayerGroupSingle(p), StringToText(g_cRoleTip[r]));
+            if (StringLength(g_cRoleTip2[r]) > 0) {
+                DialogControlAddItem(g_tipList, PlayerGroupSingle(p), StringToText(g_cRoleTip2[r]));
+            }
+            if (StringLength(g_cRoleTip3[r]) > 0) {
+                DialogControlAddItem(g_tipList, PlayerGroupSingle(p), StringToText(g_cRoleTip3[r]));
+            }
             DialogControlAddItem(g_tipList, PlayerGroupSingle(p), StringToText("（该角色为说书人自建，无代码级自动逻辑，全部由说书人手工裁决）"));
         }
         else {
@@ -16857,13 +16924,22 @@ void BOTC_AbNewEntry (int p, int slot, int r, int x, int y, int w) {
     DialogControlSetSize(g_abNewName[idx], PlayerGroupSingle(p), w, 26);
     DialogControlSetSize(g_abNewAb[idx], PlayerGroupSingle(p), w, 96);
     libNtve_gf_SetDialogItemText(g_abNewName[idx], TextWithColor(StringToText(g_roleName[r]), BOTC_RoleTeamColor(r)), PlayerGroupSingle(p));
-    // 【上色缓存】（用户 2026-12-02）：角色能力文本是静态的，只上色一次；
-    //   以前每次重画 26 条长文本各跑 196 次替换，快速翻页会把脚本线程压垮。
-    if (!g_tipAbilityCDone[r]) {
-        g_tipAbilityC[r] = BOTC_KeyColor(g_tipAbility[r]);
-        g_tipAbilityCDone[r] = true;
+    // 【自定义角色（1000..1199）单独走分支】（用户 2026-12-05 反馈「自定义角色在剧本角色表里不显示」）：
+    //   g_tipAbilityC / g_tipAbilityCDone / g_tipAbility 都是按内置角色 0..174 设计的数组（[175] 大小），
+    //   用 r=1000+ 当下标会数组越界（Galaxy 按 16 位截断索引）→ 整个条目渲染错乱，自定义角色画不出来。
+    //   自定义角色的能力文本存在 g_cRoleTip[r]（string），直接 StringToText 上色，跳过越界的缓存数组。
+    if (r >= 1000 && r <= 1199) {
+        libNtve_gf_SetDialogItemText(g_abNewAb[idx], BOTC_KeyColor(StringToText(g_cRoleTip[r])), PlayerGroupSingle(p));
     }
-    libNtve_gf_SetDialogItemText(g_abNewAb[idx], g_tipAbilityC[r], PlayerGroupSingle(p));
+    else {
+        // 【上色缓存】（用户 2026-12-02）：角色能力文本是静态的，只上色一次；
+        //   以前每次重画 26 条长文本各跑 196 次替换，快速翻页会把脚本线程压垮。
+        if (!g_tipAbilityCDone[r]) {
+            g_tipAbilityC[r] = BOTC_KeyColor(g_tipAbility[r]);
+            g_tipAbilityCDone[r] = true;
+        }
+        libNtve_gf_SetDialogItemText(g_abNewAb[idx], g_tipAbilityC[r], PlayerGroupSingle(p));
+    }
     DialogControlSetVisible(g_abNewHit[idx], PlayerGroupSingle(p), true);
     DialogControlSetVisible(g_abNewIcon[idx], PlayerGroupSingle(p), true);
     DialogControlSetVisible(g_abNewName[idx], PlayerGroupSingle(p), true);
@@ -17235,20 +17311,23 @@ void BOTC_LegacyAnnounce () {
     int r;
     int n;
     string s;
-    // 独立公告：命中互斥条件时不向全场播报，只私聊告诉说书人原因，并跳过本局建群。
+    // 【私货商人·邪恶茶会（173）/ 疯子助手（175）】（用户 2026-12-04）：
+    //   自定义剧本（7）下说书人自行选中这两条规则，开局不再做全场系统公告，
+    //   由说书人自行把握是否向全场说明；内置剧本仍照常公屏播报。
+    //   173 的互斥判定与首夜建群逻辑不受影响。
     if (g_legacyOn[173]) {
         s = BOTC_EvilPartyBlockReason();
         if (s != "") {
             g_evilPartyDone = true;
             BOTC_PmStore(g_teller, "【私货商人·邪恶茶会】开局不发送全场公告，也不建立茶会：" + s + "。");
         }
-        else {
+        else if (g_board != 7) {
             BOTC_PubAnnounceWrap("【私货商人·邪恶茶会】", "首个夜晚所有爪牙和恶魔将会加入邪恶茶会进行私聊。");
         }
     }
-    // 【私货商人·疯子助手（175）】（用户 2026-12-04）：无论疯子是否在场都单独播报；
+    // 【私货商人·疯子助手（175）】（用户 2026-12-04）：
     //   功能是「疯子获得的爪牙 / 提线木偶信息同步发给全场真恶魔 + 真爪牙」。
-    if (g_legacyOn[175]) {
+    if (g_legacyOn[175] && g_board != 7) {
         BOTC_PubAnnounceWrap("【私货商人·疯子助手】", "疯子获得的爪牙 / 提线木偶信息，所有真恶魔和真爪牙也会同时得知。");
     }
     s = "";
@@ -17490,7 +17569,7 @@ void BOTC_LegacyRowToggle (int i) {
     }
     wasOn = g_legacyOn[r];
     g_legacyOn[r] = !g_legacyOn[r];
-    if (r == 167 && !wasOn) {
+    if (r == 173 && !wasOn) {
         BOTC_Notice(g_teller, "【私货商人·邪恶茶会】首个夜晚在书生的恶魔信息步骤之后、戏子之前，将建立除提线木偶外所有爪牙和恶魔的茶会私聊；点击【唤醒下一个】或【已行动完毕】时自动解散。若当前为小怪宝规则、当前恶魔包含小怪宝，或场上存在罂粟种植者能力者、魔术师能力者或疯子，则不建立，且以上情况开局不发送全场公告，仅私聊提醒说书人原因。");
     }
     // 【私货商人·疯子助手（175）】（用户 2026-12-04）：首次开启时弹一次说明，关闭后不再重复提示。
@@ -29443,12 +29522,12 @@ void BOTC_GrimInitData () {
     g_roleName[170] = "狸猫";         g_roleTeam[170] = 0; g_roleAlign[170] = 0;
     g_roleName[171] = "偃师";         g_roleTeam[171] = 0; g_roleAlign[171] = 0;
     g_roleName[172] = "酿酒师";       g_roleTeam[172] = 2; g_roleAlign[172] = 1;
-    // 【私货商人·邪恶茶会】规则型奇遇，不进入发牌池或普通夜序
-    g_roleName[173] = "私货商人·邪恶茶会"; g_roleTeam[173] = 5; g_roleAlign[173] = 0; g_roleTag[173] = 0;
+    // 【邪恶茶会（173）】规则型奇遇，不进入发牌池或普通夜序（原名「私货商人·邪恶茶会」，因自定义面板按钮文字过长被截断为省略号，简化为「邪恶茶会」）
+    g_roleName[173] = "邪恶茶会"; g_roleTeam[173] = 5; g_roleAlign[173] = 0; g_roleTag[173] = 0;
     // 【隐士（174）】实验性角色：拥有所有外来者能力 [-0~1外来者]
     g_roleName[174] = "隐士";         g_roleTeam[174] = 1; g_roleAlign[174] = 0;
-    // 【私货商人·疯子助手（175）】规则型奇遇：疯子获得的爪牙 / 提线木偶信息同步发给全场真恶魔 + 真爪牙
-    g_roleName[175] = "私货商人·疯子助手"; g_roleTeam[175] = 5; g_roleAlign[175] = 0; g_roleTag[175] = 0;
+    // 【疯子助手（175）】规则型奇遇：疯子获得的爪牙 / 提线木偶信息同步发给全场真恶魔 + 真爪牙（原名「私货商人·疯子助手」，因自定义面板按钮文字过长被截断为省略号，简化为「疯子助手」）
+    g_roleName[175] = "疯子助手"; g_roleTeam[175] = 5; g_roleAlign[175] = 0; g_roleTag[175] = 0;
     // ---- 【全员追忆】玩家视角占位身份（只发给玩家自己看，不进入随机角色池 / 自定义剧本）----
     g_roleName[143] = "失忆的镇民";    g_roleTeam[143] = 0; g_roleAlign[143] = 0;
     g_roleName[144] = "失忆的外来者";  g_roleTeam[144] = 1; g_roleAlign[144] = 0;
@@ -31168,6 +31247,7 @@ g_tokName[119] = "即将被处决（军团）"; g_tokShort[119] = "即将被处�
     g_cMgrOpen = false;
     g_cIconPickOpen = false;
     g_cIconPickPage = 0;
+    g_cIconCat = 0;
     // 人数配比表（暗流涌动）：n = 参与者人数
     g_tcTab[2] = 1;   g_ocTab[2] = 0;   g_mcTab[2] = 0;
     g_tcTab[3] = 2;   g_ocTab[3] = 0;   g_mcTab[3] = 0;
@@ -31221,7 +31301,7 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
         g_wokeTonight[i] = false;
         g_seatFirstNight[i] = 1;       // 换局：每个座位的首夜都从第 1 夜重新算
     }
-    for (i = 0; i < 173; i += 1) {
+    for (i = 0; i < 1200; i += 1) {
         g_scrUsed[i] = false;
     }
     for (i = 0; i <= 13; i += 1) {
@@ -33022,7 +33102,7 @@ void BOTC_FakeRandomMarks () {
             else {
                 r = RandomInt(0, 165);
             }
-            if ((r < 0 || r > 174)) {
+            if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
                 continue;
             }
             if (r >= 143 && r <= 146) {
@@ -34401,10 +34481,11 @@ void BOTC_FacePickOpen (int q) {
 // 【手动改认知偏差】（用户 2026-12-04）：说书人手动把座位改成酒鬼/疯子/悟道者/提线木偶后，
 //   弹出二次选择框让说书人选「他以为自己是」的角色。
 //   候选池与随机配板规则一致：酒鬼=镇民 / 疯子=恶魔 / 悟道者=外来者（排除酒鬼/疯子）/ 提线木偶=镇民或外来者。
+//   隐士（174）· 认知偏差（用户 2026-12-04）：cogKind=4=隐士(酒鬼认知) 选镇民 / cogKind=5=隐士(疯子认知) 选恶魔。
 //   取消 = 回退到修改前的旧身份。
 void BOTC_CogPickOpen (int q, int cogKind) {
     int cp;
-    if (q < 2 || q > 13 || cogKind < 0 || cogKind > 3) {
+    if (q < 2 || q > 13 || cogKind < 0 || cogKind > 5) {
         return;
     }
     cp = g_teller;
@@ -34412,10 +34493,11 @@ void BOTC_CogPickOpen (int q, int cogKind) {
     g_pickAttachSeat[cp] = q;
     // 按认知偏差类型设置候选池类别过滤：
     //   酒鬼(0) → 镇民(0) / 疯子(1) → 恶魔(3) / 悟道者(2) → 外来者(1) / 提线木偶(3) → 镇民或外来者(不按类别过滤)
-    if (cogKind == 0) {
+    //   隐士(酒鬼认知)(4) → 镇民(0) / 隐士(疯子认知)(5) → 恶魔(3)
+    if (cogKind == 0 || cogKind == 4) {
         g_pickTeam = 0;
     }
-    else if (cogKind == 1) {
+    else if (cogKind == 1 || cogKind == 5) {
         g_pickTeam = 3;
     }
     else if (cogKind == 2) {
@@ -35430,7 +35512,9 @@ void BOTC_GridPlan () {
         n = 0;
         for (i = 0; i < g_boardRoleN[b]; i += 1) {
             r = g_boardRole[(b * 256) + i];
-            if ((r < 0 || r > 174)) {
+            // 【自定义角色放行】（用户 2026-12-05）：板子第 7 张含 1000..1199 自定义角色，
+            //   旧过滤 r>174 会把它们挡在剧本角色表网格外。现在放行 0..1199。
+            if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
                 continue;
             }
             if (BOTC_RoleTeam(r) != t) {
@@ -35571,7 +35655,9 @@ void BOTC_GridBuildCat () {
     }
     for (i = 0; i < g_boardRoleN[b]; i += 1) {
         r = g_boardRole[(b * 256) + i];
-        if ((r < 0 || r > 174)) {
+        // 【自定义角色放行】（用户 2026-12-05）：板子第 7 张（自定义剧本）里可能有 1000..1199 的说书人自建角色，
+        //   旧过滤 r>174 会把它们全挡在剧本角色表目录外。现在放行 0..1199。
+        if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
             continue;
         }
         t = BOTC_RoleTeam(r);
@@ -35604,7 +35690,10 @@ int BOTC_GridBlockY (int t) {
 //   排版和过滤必须用同一套判定，否则会出现「这一页全是过滤掉的空位」。
 bool BOTC_PickRoleShowNow (int p, int r) {
     bool show;
-    if (p < 1 || p > 13 || (r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-05 反馈「点别人座位没有标记对应的自定义角色」）：
+    //   旧守卫 r>174 直接 return false，把 1000..1199 自定义角色在身份选择网格里全拒掉。
+    //   现在放行 0..1199。
+    if (p < 1 || p > 13 || r < 0 || (r > 174 && r < 1000) || r > 1199) {
         return false;
     }
     show = true;
@@ -36489,6 +36578,13 @@ int BOTC_PickCogTok (int k) {
     if (k == 3) {
         return 118;             // 是提线木偶
     }
+    // 【隐士（174）· 认知偏差】（用户 2026-12-04）：隐士真身 174，认知偏差 token 与酒鬼/疯子共用
+    if (k == 4) {
+        return 8;               // 隐士·酒鬼认知 = 是酒鬼
+    }
+    if (k == 5) {
+        return 49;              // 隐士·疯子认知 = 是疯子
+    }
     return -1;
 }
 
@@ -36503,7 +36599,11 @@ int BOTC_PickCogRole (int k) {
         return 118;             // 悟道者
     }
     if (k == 3) {
-        return 93;              // 提线木偶
+        return 93;             // 提线木偶
+    }
+    // 【隐士（174）· 认知偏差】（用户 2026-12-04）：真身统一为 174
+    if (k == 4 || k == 5) {
+        return 174;             // 隐士
     }
     return -1;
 }
@@ -36547,6 +36647,13 @@ string BOTC_PickCogName (int k) {
     }
     if (k == 3) {
         return "提线木偶";
+    }
+    // 【隐士（174）· 认知偏差】（用户 2026-12-04）
+    if (k == 4) {
+        return "隐士（酒鬼认知）";
+    }
+    if (k == 5) {
+        return "隐士（疯子认知）";
     }
     return "";
 }
@@ -37167,7 +37274,7 @@ void BOTC_RsRandom (int p) {
     // 【清空上一次的随机提示】（用户 2026-11-04 / 2026-11-06）：反复随机不再堆满说书人私聊窗
     BOTC_PmDealClear(g_teller);
     BOTC_RsLayout();
-    for (i = 0; i < 173; i += 1) {
+    for (i = 0; i < 1200; i += 1) {
         g_rsPick[i] = false;
     }
     g_rsKazOut = -1;               // 【卡扎力 / 堤丰之首】（用户 2026-11-14）：每次随机重新掷外来者数量
@@ -37196,7 +37303,9 @@ void BOTC_RsRandom (int p) {
             n = 0;
             pick = -1;
             for (k = 0; k < g_gridCatN[t]; k += 1) {      // 从这一类的完整角色池抽，不受当前页限制
-                if (g_gridCatRole[(t * 128) + k] < 0 || g_gridCatRole[(t * 128) + k] > 172) {
+                // 【自定义角色放行】（用户 2026-12-05）：g_gridCatRole 里已含 1000..1199 自定义角色，
+                //   旧过滤 >172 会把它们排除在随机配板之外。现在放行 0..1199。
+                if (g_gridCatRole[(t * 128) + k] < 0 || (g_gridCatRole[(t * 128) + k] > 172 && g_gridCatRole[(t * 128) + k] < 1000) || g_gridCatRole[(t * 128) + k] > 1199) {
                     continue;
                 }
                 if (g_rsPick[g_gridCatRole[(t * 128) + k]]) {
@@ -37700,8 +37809,10 @@ void BOTC_PickChoose (int ob, int idx) {
     if (idx >= 0 && idx < 64) {
         idx = g_pickSlotRole[(ob * 64) + idx];
     }
-    // 【手动改认知偏差】（用户 2026-12-04）：模式 62，说书人手动把座位改成酒鬼/疯子/悟道者/提线木偶后的二次选择。
+    // 【手动改认知偏差】（用户 2026-12-04）：模式 62，说书人手动把座位改成酒鬼/疯子/悟道者/提线木偶/隐士后的二次选择。
     //   选角色 = 把座位魔典改成「他以为自己是」的角色 + 打对应认知 token；取消 = 回退到修改前的旧身份。
+    //   隐士（174）· 认知偏差（用户 2026-12-04）：cogKind=4=隐士(酒鬼认知) / cogKind=5=隐士(疯子认知)，
+    //   真身写 174，额外打「是隐士」token(179)，并同步 g_hermitSeat 与 g_hermitBelieveRole[座位]。
     if (g_pickMode[ob] == 62) {
         cogSeat = g_cogManualSeat;
         cogKind = g_cogManualKind;
@@ -37713,11 +37824,20 @@ void BOTC_PickChoose (int ob, int idx) {
         g_pickTeam = -1;
         g_pickAlign = -1;
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(ob), false);
-        if (cogSeat < 2 || cogSeat > 13 || cogKind < 0 || cogKind > 3) {
+        if (cogSeat < 2 || cogSeat > 13 || cogKind < 0 || cogKind > 5) {
             return;
         }
         // 取消 = 回退到修改前的旧身份（不打认知 token）
         if (idx < 0) {
+            if (cogKind == 4 || cogKind == 5) {
+                // 隐士认知偏差取消：同时清掉可能残留的「是隐士」token 和 g_hermitSeat 引用
+                base = (((g_teller * 14) + cogSeat) * 256);
+                g_tokOn[base + 179] = false;
+                if (g_hermitSeat == cogSeat) {
+                    g_hermitSeat = 0;
+                }
+                g_hermitBelieveRole[cogSeat] = -1;
+            }
             if (oldRole >= 0) {
                 BOTC_SetSeatRole(g_teller, cogSeat, oldRole);
                 BOTC_PmStore(g_teller, "【认知偏差】" + BOTC_NameStr(cogSeat) + " 取消了认知偏差设置，回退为原来的「" + g_roleName[oldRole] + "」。");
@@ -37735,13 +37855,29 @@ void BOTC_PickChoose (int ob, int idx) {
         // BOTC_SetSeatRole 会清掉旧认知 token；现在按选中的「以为的角色」重写魔典显示并打 token
         g_mark[(g_teller * 14) + cogSeat] = idx + 1;
         base = (((g_teller * 14) + cogSeat) * 256);
-        for (i = 0; i < 4; i += 1) {
+        for (i = 0; i < 6; i += 1) {
             if (i == cogKind) { continue; }
+            if (BOTC_PickCogTok(i) < 0) { continue; }
             if (g_tokOn[base + BOTC_PickCogTok(i)]) {
                 g_tokOn[base + BOTC_PickCogTok(i)] = false;
             }
         }
-        g_tokOn[base + cogTok] = true;
+        // 【隐士（174）· 认知偏差】（用户 2026-12-04）：隐士只打「是隐士」token(179)，
+        //   不打「是酒鬼」(8) /「是疯子」(49) token，与随机发牌的自动发放逻辑一致；
+        //   同步 g_hermitSeat 与 g_hermitBelieveRole[座位]。
+        if (cogKind == 4 || cogKind == 5) {
+            g_tokOn[base + 179] = true;
+            g_hermitSeat = cogSeat;
+            g_hermitBelieveRole[cogSeat] = idx;
+        }
+        else {
+            g_tokOn[base + cogTok] = true;
+            // 非隐士认知偏差：如果该座位之前被当作隐士过，清掉隐士引用避免残留
+            if (g_hermitSeat == cogSeat) {
+                g_hermitSeat = 0;
+            }
+            g_hermitBelieveRole[cogSeat] = -1;
+        }
         // 同步玩家本人那份魔典（与 BOTC_SetSeatRole 的已下发分支一致）
         if (g_started || g_dealConfirmed) {
             g_mark[(g_who[cogSeat] * 14) + cogSeat] = BOTC_PlayerRoleView(cogSeat, idx) + 1;
@@ -37751,7 +37887,12 @@ void BOTC_PickChoose (int ob, int idx) {
             }
         }
         BOTC_GrimRender(g_teller);
-        BOTC_PmStore(g_teller, "【" + BOTC_PickCogName(cogKind) + "】" + BOTC_NameStr(cogSeat) + " 真身是" + BOTC_PickCogName(cogKind) + "，以为自己是「" + g_roleName[idx] + "」。");
+        if (cogKind == 4 || cogKind == 5) {
+            BOTC_PmStore(g_teller, "【隐士】" + BOTC_NameStr(cogSeat) + " 真身是隐士，以为自己是「" + g_roleName[idx] + "」（" + BOTC_PickCogName(cogKind) + "）。");
+        }
+        else {
+            BOTC_PmStore(g_teller, "【" + BOTC_PickCogName(cogKind) + "】" + BOTC_NameStr(cogSeat) + " 真身是" + BOTC_PickCogName(cogKind) + "，以为自己是「" + g_roleName[idx] + "」。");
+        }
         if (g_started) {
             BOTC_ChangeRoleMsg(cogSeat, idx);
         }
@@ -38013,7 +38154,6 @@ void BOTC_PickChoose (int ob, int idx) {
         g_pickAlign = -1;
         BOTC_BrewerOpen(g_brewerSeat, idx);
         g_brewerSeat = 0;
-        return;
         return;
     }
     if (g_pickMode[ob] == 35 || g_pickMode[ob] == 36) {
@@ -38734,12 +38874,26 @@ void BOTC_PickChoose (int ob, int idx) {
     // 【手动改认知偏差】（用户 2026-12-04）：说书人手动把座位改成酒鬼(14)/疯子(38)/悟道者(118)/提线木偶(93)时，
     //   先保存旧身份，弹出二次选择框让说书人选「他以为自己是」的角色；取消 = 回退到旧身份。
     //   真身仍按认知偏差角色记录，魔典显示为选中的「以为的角色」+ 打对应认知 token。
+    // 【隐士（174）· 手动改标记】（用户 2026-12-04）：说书人手动把座位改成隐士时，
+    //   如果剧本中同时有酒鬼(14)或疯子(38)，则使用同样的认知偏差角色选择面板，而不是直接改为隐士。
+    //   认知偏差优先级与随机发牌一致：酒鬼优先 → 隐士走酒鬼认知（cogKind=4）；无酒鬼但有疯子 → 隐士走疯子认知（cogKind=5）。
+    //   剧本中两者都不存在时，直接改成普通隐士（无认知偏差）。
     if (ob == g_teller && g_pickWho[ob] >= 2 && g_pickWho[ob] <= 13 && idx >= 0) {
         cogKind = -1;
         if (idx == 14) { cogKind = 0; }
         else if (idx == 38) { cogKind = 1; }
         else if (idx == 118) { cogKind = 2; }
         else if (idx == 93) { cogKind = 3; }
+        else if (idx == 174) {
+            // 【隐士（174）· 手动改标记】（用户 2026-12-04）：根据剧本中存在的酒鬼/疯子决定认知偏差类型
+            if (BOTC_BoardHasRole(14)) {
+                cogKind = 4;          // 剧本有酒鬼 → 隐士走酒鬼认知
+            }
+            else if (BOTC_BoardHasRole(38)) {
+                cogKind = 5;          // 剧本无酒鬼但有疯子 → 隐士走疯子认知
+            }
+            // 两者都没有 → cogKind 保持 -1，走原路径直接改成普通隐士
+        }
         if (cogKind >= 0) {
             g_cogManualSeat = g_pickWho[ob];
             g_cogManualKind = cogKind;
@@ -39185,6 +39339,7 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
         // 【换身份就清掉旧的认知标记】（用户 2026-09-21）：是酒鬼(8) / 是恶魔(13) / 是疯子(49) / 是哲学家(70) / 是悟道者(140)
         //   【炼金术士也清】（用户 2026-10-19）：是炼金术士(123) 不清的话，他换身份之后真身还挂在炼金术士上，
         //   对面那个「变成炼金术士」的人反而读不出 95 ---- 换完两边都不对。
+        //   【隐士（174）也清】（用户 2026-12-04）：是隐士(179) 不清的话，他换身份后真身仍被 BOTC_SeatTrueRole 读回 174。
         g_tokOn[(((g_teller * 14) + seat) * 256) + 8] = false;
         g_tokOn[(((g_teller * 14) + seat) * 256) + 13] = false;
         g_tokOn[(((g_teller * 14) + seat) * 256) + 49] = false;
@@ -39193,6 +39348,14 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
         g_tokOn[(((g_teller * 14) + seat) * 256) + 118] = false;
         g_tokOn[(((g_teller * 14) + seat) * 256) + 123] = false;
         g_tokOn[(((g_teller * 14) + seat) * 256) + 140] = false;
+        g_tokOn[(((g_teller * 14) + seat) * 256) + 179] = false;
+        // 【隐士（174）· 离场即清】（用户 2026-12-04）：真身离场时同步清掉隐士座位引用和「以为的角色」记录。
+        if (oldR == 174 && roleIdx != 174) {
+            if (g_hermitSeat == seat) {
+                g_hermitSeat = 0;
+            }
+            g_hermitBelieveRole[seat] = -1;
+        }
         // 【魔像(81)离场】（用户 2026-11-03）：理发师等把魔像换成别的角色后，
         //   他身上的「无法提名」token 也跟着旧角色一起收掉，不再继续限制新身份提名。
         //   借来的魔像能力（哲学家 / 食人族等）换身份时也一并清掉，避免新身份被旧限制卡住。
@@ -42956,14 +43119,17 @@ void BOTC_RedHerringSync () {
 //   酒鬼在魔典上放的是他「以为自己是」的镇民，真实身份靠「是酒鬼」token（索引 8）判断
 //==================================================================================================
 int BOTC_RoleTeam (int idx) {
-    if (idx < 0 || idx > 173) {
+    // 【自定义角色放行】（用户 2026-12-05 反馈「自定义角色进不了剧本角色表 / 手动分配 / 随机配板」）：
+    //   数组本就是 1200 大小，1000..1199 是说书人自建角色。旧守卫只认 0..173，把自定义角色全拒成 -1，
+    //   下游按阵营分组 / 显示时直接跳过。现在放行到 1199。
+    if (idx < 0 || idx > 1199) {
         return -1;
     }
     return g_roleTeam[idx];
 }
 
 int BOTC_RoleAlign (int idx) {
-    if (idx < 0 || idx > 173) {
+    if (idx < 0 || idx > 1199) {
         return -1;
     }
     return g_roleAlign[idx];
@@ -46446,18 +46612,6 @@ void BOTC_ClaimOpen (int ob, int who) {
     }
     // 【真人说书不开放伪装身份】（用户 2026-09-20）：那个按钮本来只给邪恶玩家，但真人说书时伪装由说书人自己安排
     BOTC_Notice(ob, "真人说书：伪装身份由说书人自己安排，不需要你选。");
-    return;
-    g_pickMode[ob] = 2;
-    g_pickWho[ob] = who;
-    if (ob == g_teller) {
-    libNtve_gf_SetDialogItemText(g_pickTitle, BOTC_PlayerNameText(who) + StringToText(" 自称的身份（伪装）"), PlayerGroupSingle(ob));
-        BOTC_PickFilter(ob, false);
-    }
-    else {
-        libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("我自称的身份（只能挑善良身份）"), PlayerGroupSingle(ob));
-        BOTC_PickFilter(ob, true);
-    }
-    DialogSetVisible(g_pickDlg, PlayerGroupSingle(ob), true);
 }
 
 
@@ -46568,7 +46722,10 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     int i;
     int cnt;
     int want;
-    if (p < 1 || p > 13 || (r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-05）：说书人点座位标记身份（mode 0）时，
+    //   旧守卫 r>174 把 1000..1199 自定义角色拒掉。技能专用模式（57/59/60/61 等）
+    //   本来就只在内置角色里选，自定义角色不会进那些网格；这里放行 1000..1199。
+    if (p < 1 || p > 13 || r < 0 || (r > 174 && r < 1000) || r > 1199) {
         return false;
     }
     mode = g_pickMode[p];
@@ -46584,7 +46741,6 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     }
     if (mode == 61) {
         return BOTC_BrewerRoleAllowed(r);
-        return (BOTC_RoleTeam(r) == 2 || r == 15);
     }
     // 【获得能力的技能不能获得自身能力】（用户 2026-11-24 / 2026-11-26）：
     //   哲学家 / 失忆者 / 食人族 / 变脸师 / 炼金术士 / 瘟疫医生 / 小精灵都不能选回自己；
@@ -47687,7 +47843,7 @@ void BOTC_WakeListHint () {
         }
         // 邪恶茶会作为独立夜序项列在书生的恶魔信息之后、戏子之前。
         if (o == BOTC_NightOrder(152) && g_legacyOn[173] && !g_evilPartyDone && BOTC_EvilPartyBlockReason() == "") {
-            base = "私货商人·邪恶茶会";
+            base = "邪恶茶会";
             item = base;
             if (n > 0) {
                 item = "、" + item;
@@ -49516,36 +49672,6 @@ void BOTC_DeclareSlay (int p, int q) {
     //   这样「当场就出无事发生」这条信息渠道就没了，谁都没法靠节奏猜自己失效、也没法靠节奏分辨自称真假。
     //   （点【是】= 走击杀那套过场，点【否】= 无事发生）
     BOTC_SlayAsk(p, q);
-    return;
-    // 以下都是【智能说书】的自动判定（电脑说书人一律当场判，不存在「被酒鬼看出破绽」的问题）
-    // 不是真猎手（含酒鬼）：只是声称，无事发生
-    if (BOTC_SeatTrueRole(p) != 10) {
-        BOTC_PubAnnounce("【说书人】：无事发生。");
-        return;
-    }
-    // 中毒 / 酒鬼 / 提线木偶：能力失效（本人不当场知道），这一次也算用掉了
-    if (!BOTC_SkillWorks(p)) {
-        BOTC_PubAnnounce("【说书人】：无事发生。");
-        BOTC_LoseAbility(p, 12);
-        return;
-    }
-    // 已经放过一次了
-    if (g_tokOn[(((g_teller * 14) + p) * 256) + 12]) {
-        BOTC_PubAnnounce("【说书人】：无事发生。");
-        return;
-    }
-    // 真的在射：目标是恶魔就死，其它人无事发生（能力都用掉）
-    //   ⚠ 这里看的是**猎手眼里的登记**，不是真身：陌客有概率被登记成「恶魔」（`g_pairTeam == 3`），
-    //     那时猎手打他也会真的打死他（陌客的能力就是「可能被看成恶魔」）。
-    //     占卜师专用的那条「假干扰项」不算进来（那是占卜师的东西，猎手不吃）。
-    //   【相克 · 猎手 × 痢蛭】（用户 2026-11-11）：目标是痢蛭的宿主时也照打。
-    if ((BOTC_PairTeam(p, q) == 3) || BOTC_SlayLeechHost(q)) {
-        // 「命中了恶魔」这句**不在这里播** ---- 要等枪声响起、恶魔真的死了再播（见 BOTC_SnipeFunc）
-        BOTC_SlayKill(p, q);
-        return;
-    }
-    BOTC_PubAnnounce("【说书人】：无事发生。");
-    BOTC_LoseAbility(p, 12);
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -49927,12 +50053,6 @@ void BOTC_PsyPick (int p, int q) {
     BOTC_PubAnnounce(BOTC_NameStr(p) + " 声称自己是【精神病患者】，并公开选择 " + BOTC_NameStr(q) + "。");
     BOTC_DeclareCdSet(g_who[p]);
     BOTC_PsyAsk(p, q);
-    return;
-    if (BOTC_AbilityWorks(p, 84)) {
-        BOTC_PsyKill(q);
-        return;
-    }
-    BOTC_PubAnnounce("【说书人】：无事发生。");
 }
 
 void BOTC_PsyAsk (int p, int q) {
@@ -69330,11 +69450,20 @@ bool BOTC_ZombuulFake (int q) {
     g_tokOn[(((g_teller * 14) + q) * 256) + 58] = true;   // 已假死（僵怖）
     if (g_isNight) {
         g_deadPending[q] = true;            // 夜里：等天亮统一公开「X 死亡」（全桌都当他死了）
+        g_deadDay[q] = 0;                   // 夜里假死不算「今天有人死」（按死亡发生时间记 0）
     }
     else {
         g_deadShown[q] = true;              // 白天：当场公开红叉（播报由调用方负责）
         BOTC_PlaySfx("Marine_Death");      // 【红叉音效】（用户 2026-09-22）：有人被打上红叉（含自动打）就放一声
         g_deadPending[q] = false;
+        // 【僵怖白天假死 = 白天有人死】（用户 2026-12-04）：BOTC_MarkDeath 在假短路后直接 return，
+        //   不会走到通用段里的 g_deadDay 赋值 / token 57 打标。这里自己补上：
+        //   否则 BOTC_SomeoneDiedToday() 找不到任何「今天死的人」，当晚僵怖会被错误唤醒出刀。
+        //   与官方口径一致：「如果有任何玩家标有『死于今日』，不要唤醒僵怖」——僵怖本人白天被处决即算有人死。
+        g_deadDay[q] = g_dayNum;
+        if (BOTC_RoleEffInPlay(43)) {
+            g_tokOn[(((g_teller * 14) + q) * 256) + 57] = true;   // 死于今日（僵怖）
+        }
     }
     BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【僵怖】" + BOTC_NameStr(q) + " 第一次死亡 → 不会真的死：全桌照常看到「死亡」，但他其实还活着。");
@@ -70149,9 +70278,23 @@ void BOTC_HagApplyReal (int who, int role) {
     // 【认知覆盖先不落地】（用户 2026-10-19）：酒鬼 / 疯子 / 悟道者只是麻脸巫婆这次能力的「认知外壳」。
     //   第一层选完后先不要改真身、不要给目标发身份提示，只打开第二层让他「以为是谁」的面板。
     //   等 BOTC_HagBelieve() 选完再一次性提交，避免目标先看到酒鬼 / 疯子本身。
+    // 【隐士（174）· 认知偏差】（用户 2026-12-04）：麻脸巫婆创造隐士时，若剧本包含酒鬼(14)或疯子(38)，
+    //   同样转交认知偏差面板，让说书人选「他以为自己是」的角色；隐士只打「是隐士」token(179)。
+    //   认知偏差优先级与随机发牌一致：酒鬼优先 → kind=174（隐士·酒鬼认知）；无酒鬼但有疯子 → kind=175（隐士·疯子认知）。
     if (role == 14 || role == 38 || role == 118) {
         BOTC_HagBelieveOpen(who, role);
         return;
+    }
+    if (role == 174) {
+        if (BOTC_BoardHasRole(14)) {
+            BOTC_HagBelieveOpen(who, 174);
+            return;
+        }
+        else if (BOTC_BoardHasRole(38)) {
+            BOTC_HagBelieveOpen(who, 175);
+            return;
+        }
+        // 剧本既无酒鬼也无疯子 → 直接变成普通隐士（无认知偏差），走下方常规路径
     }
     // 转变当晚算他的「首个夜晚」：排在麻脸巫婆之后的「你的首个夜晚」角色当晚就能行动（用户 2026-09-21）
     //   必须先写在 SetSeatRole 之前，否则那里的「本夜夜序是否已过」判断读不到正确顺序（用户 2026-11-09）
@@ -70258,18 +70401,18 @@ void BOTC_HagKill (int p, int a, int b) {
 void BOTC_HagBelieveOpen (int who, int kind) {
     int q;
     g_hagWho = who;
-    g_cerenRole = kind;                 // 借用这个全局记一下：14 = 酒鬼 / 38 = 疯子 / 118 = 悟道者
+    g_cerenRole = kind;                 // 借用这个全局记一下：14 = 酒鬼 / 38 = 疯子 / 118 = 悟道者 / 174 = 隐士(酒鬼认知) / 175 = 隐士(疯子认知)
     g_pickMode[g_teller] = 16;
     g_pickWho[g_teller] = who;
-    g_pickTeam = 0;                     // 酒鬼只列镇民
-    if (kind == 38) {
-        g_pickTeam = 3;                 // 疯子只列恶魔
+    g_pickTeam = 0;                     // 酒鬼 / 隐士(酒鬼认知) 只列镇民
+    if (kind == 38 || kind == 175) {
+        g_pickTeam = 3;                 // 疯子 / 隐士(疯子认知) 只列恶魔
     }
     if (kind == 118) {
         g_pickTeam = 1;                 // 【悟道者（118）】（用户 2026-10-16）：只列外来者
     }
     BOTC_PickFilter(g_teller, false);
-    if (kind == 14) {
+    if (kind == 14 || kind == 174) {
         libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("麻脸巫婆：他以为自己是哪个镇民？"), PlayerGroupSingle(g_teller));
     }
     else {
@@ -70316,8 +70459,14 @@ void BOTC_HagBelieve (int role) {
     // 【认知身份与原身份相同也要让旧身份离场】（用户 2026-10-19）：表面上不改格子里的卡，
     //   但真身已经从原来的角色变成酒鬼 / 疯子 / 悟道者。先走一次旧角色离场，再写回说书人选中的认知身份；
     //   中间不刷新玩家魔典，所以目标不会看到认知覆盖角色本身。
+    //   【隐士（174）】（用户 2026-12-04）：kind=174/175 是「隐士认知偏差标记」不是合法角色索引，旧身份离场要写成 174（隐士真身）。
     if (role == g_hagOldRole) {
-        BOTC_SetSeatRole(g_teller, who, kind);
+        if (kind == 174 || kind == 175) {
+            BOTC_SetSeatRole(g_teller, who, 174);
+        }
+        else {
+            BOTC_SetSeatRole(g_teller, who, kind);
+        }
     }
     g_pickMode[g_teller] = 0;
     g_pickTeam = -1;
@@ -70334,6 +70483,21 @@ void BOTC_HagBelieve (int role) {
         g_tokOn[(((g_teller * 14) + who) * 256) + 140] = true;
         BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成悟道者（认知自己是" + g_roleName[role] + "）。");
     }
+    else if (kind == 174 || kind == 175) {
+        // 【隐士（174）· 认知偏差】（用户 2026-12-04）：真身是隐士，说书人魔典 g_mark 写「他以为自己是那个镇民/恶魔」，
+        //   与随机发牌和手动改标记的隐士认知偏差保持一致；隐士只打「是隐士」token(179)，
+        //   不打「是酒鬼」(8) /「是疯子」(49) token；同步 g_hermitSeat 与 g_hermitBelieveRole[座位]。
+        BOTC_SetSeatRole(g_teller, who, role);
+        g_tokOn[(((g_teller * 14) + who) * 256) + 179] = true;
+        g_hermitSeat = who;
+        g_hermitBelieveRole[who] = role;
+        if (kind == 174) {
+            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成隐士（酒鬼认知：认知自己是" + g_roleName[role] + "）。");
+        }
+        else {
+            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(who) + " 变成隐士（疯子认知：认知自己是" + g_roleName[role] + "）。");
+        }
+    }
     else {
         // 酒鬼：真身是酒鬼，魔典上按「他以为自己是那个镇民」显示
         BOTC_SetSeatRole(g_teller, who, role);
@@ -70342,7 +70506,8 @@ void BOTC_HagBelieve (int role) {
     }
     // 【选完才提交身份变化的配套状态】（用户 2026-10-19）：阵营固定、首个夜晚、官方角色变化标记，
     //   原来在 BOTC_HagApply() 第一层就提前写了；现在只能在第二层选完后补上。
-    if (kind == 14 || kind == 38 || BOTC_RoleAlign(role) != oldA) {
+    //   【隐士（174）认知偏差】（用户 2026-12-04）：与酒鬼/疯子同一套，真身阵营固定按 oldA。
+    if (kind == 14 || kind == 38 || kind == 174 || kind == 175 || BOTC_RoleAlign(role) != oldA) {
         if (oldA == 1) {
             g_tokOn[(((g_teller * 14) + who) * 256) + 15] = true;
         }
@@ -74903,6 +75068,11 @@ string BOTC_BoardName (int b) {
         return "罂粟花开";
     }
     if (b == 7) {
+        // 【自定义剧本名】（用户 2026-12-05）：如果当前自定义槽位设了名称，优先显示用户设的名称；
+        //   否则回退到默认「自定义剧本」。只在已选槽位（1..6）且名称非空时使用。
+        if (g_customSlot >= 1 && g_customSlot <= 6 && g_cScriptName != "") {
+            return g_cScriptName;
+        }
         return "自定义剧本";         // 玩家自己拼的（用户 2026-10-03）
     }
     if (b == 8) {
@@ -75439,7 +75609,7 @@ void BOTC_BuildBoard () {
     libNtve_gf_SetDialogItemStyle(g_seatInfoLbl, "ModLeftSize20", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_seatInfoLbl, false, PlayerGroupAll());
     DialogControlSetVisible(g_seatInfoLbl, PlayerGroupAll(), false);
-    // 【选板页右下角开始按钮】：先选剧本打钩，再点开始走 10 秒准备倒计时。
+    // 【选板页右下角开始按钮】：先选剧本打钩，再点开始走 15 秒准备倒计时。
     g_boardStartBtn = BOTC_NewButton(g_boardDlg, 280, 50, 1600, 930, "开始说书");
     libNtve_gf_SetDialogItemStyle(g_boardStartBtn, "CustomMenuBarButton", PlayerGroupAll());
     DialogControlSetVisible(g_boardStartBtn, PlayerGroupAll(), false);
@@ -77188,10 +77358,17 @@ void BOTC_ReqTick () {
             }
         }
         // 【邀请同理】（用户 2026-11-10）：邀请人离开房间，或被邀请人进了别的私聊，邀请立即失效。
+        //   【放宽判定】（用户 2026-12-04）：只要房间还活着、邀请方还在成员表里，就算邀请方的
+        //   g_mySess 因瞬间抖动暂时不等于 s，也不应作废邀请 —— 真正离开房间会在 g_member 上反映。
         if (g_invSess[p] != 0) {
             s = g_invSess[p];
             from = g_invFrom[p];
-            ok = BOTC_SessIn(s, from);
+            ok = false;
+            if (s >= 1 && s <= 13 && g_sessAlive[s] && from >= 1 && from <= 13) {
+                if (g_member[(s * 14) + from]) {
+                    ok = true;
+                }
+            }
             if (ok && g_mySess[p] != 0) {
                 ok = false;
             }
@@ -78124,16 +78301,7 @@ void BOTC_BoardRender () {
 
 // 每半秒只更新倒计时那一行，而且只在秒数变化时才写（写太勤会闪）
 void BOTC_BoardTick () {
-    int sec;
-    return;                        // 真人说书：不限时间，不写倒计时（用户 2026-09-21）
-    sec = FixedToInt(TimerGetRemaining(g_tBoard));
-    if (sec < 0) {
-        sec = 0;
-    }
-    if (sec != g_boardLastSec) {
-        g_boardLastSec = sec;
-        libNtve_gf_SetDialogItemText(g_boardTime, StringToText("剩余 " + IntToString(sec) + " 秒"), PlayerGroupAll());
-    }
+    // 真人说书：不限时间，不写倒计时（用户 2026-09-21）
 }
 
 void BOTC_BoardStartBtnRender () {
@@ -78180,7 +78348,7 @@ void BOTC_BoardStart () {
         return;
     }
     g_boardStarting = true;
-    g_startCdSec = 10;
+    g_startCdSec = 15;
     g_startCdOn = true;
     BOTC_PlaySfx(g_sfxStartName);
     DialogSetPosition(g_tmShowDlg, c_anchorTopLeft, 1600, 990);
@@ -78188,7 +78356,7 @@ void BOTC_BoardStart () {
     DialogSetVisible(g_tmShowDlg, PlayerGroupAll(), true);
     BOTC_BoardStartCdRender();
     BOTC_BoardStartBtnRender();
-    BOTC_Notice(g_teller, "已选择「" + BOTC_BoardName(g_boardSel) + "」：10 秒后进入取名阶段，期间可点【取消说书】。");
+    BOTC_Notice(g_teller, "已选择「" + BOTC_BoardName(g_boardSel) + "」：15 秒后进入取名阶段，期间可点【取消说书】。");
     TimerStart(g_tStartCd, 1.0, true, c_timeGame);
 }
 
@@ -78238,23 +78406,6 @@ void BOTC_BoardPick (int p, int b) {
     // 【玩家 2 帮玩家 1 选板的测试旁路已关闭】（用户 2026-10-21）：
     //   非说书人点板子不再参与定板；正式说书人自己点板不受影响。
     // 真人说书：其他玩家点板子一律不算（用户 2026-09-25：删掉「没人点板子就自动切【智能说书】」那段）
-    return;
-    // 【智能说书不支持的板子】（用户 2026-09-20）：点了不算票、不计入，直接提示他改投暗流涌动。
-    //   否则智能说书会拿着黯月初升的板子跑：身份抽错 / 中途卡住。
-    if (false) {
-        BOTC_BoardRender();
-        return;
-    }
-    g_boardVote[p] = b;
-    BOTC_BoardRender();
-    // 用户 2026-09-17：不用等所有玩家都投 ---- **票最多的板子票数超过本局玩家的一半**就直接进入；
-    //   没超过就继续等，30 秒到点由 BOTC_BoardTimeout 按票数最高的定。
-    BOTC_BuildSeatList();
-    all = BOTC_BoardTopVotes();
-    k = g_seatN / 2;
-    if (all > k) {
-        BOTC_BoardFinish(BOTC_BoardWinner());
-    }
 }
 
 // 票数最高的板子（平票取编号小的）
@@ -78310,7 +78461,7 @@ void BOTC_BoardFinish (int b) {
     BOTC_SeatColorShuffle();
     g_bootSavePending = false;
     g_bootSaveSlot = 0;
-    // 入场取名阶段继续保持黑幕；20 秒后才撤掉并分配座位 / 名字。
+    // 入场取名阶段继续保持黑幕；30 秒后才撤掉并分配座位 / 名字。
     g_boardFade = 4;
     BOTC_BoardFadeRender();
     DialogSetVisible(g_boardDlg, PlayerGroupAll(), false);
@@ -92048,6 +92199,28 @@ void BOTC_BootleggerEditRefresh () {
     }
 }
 
+// 【自定义剧本名】（用户 2026-12-05）：捕获输入框内容 / 回显到输入框，口径与私货商人规则完全一致。
+//   未选槽位（g_customSlot == 0）时输入框被隐藏，不参与捕获与回显。
+void BOTC_ScriptNameCapture () {
+    string s;
+    if (g_cNameEdit >= 1) {
+        s = libNtve_gf_DialogItemEditValue(g_cNameEdit, g_teller);
+        // 点击其他控件时，EditBox 可能短暂返回空串；不能用它覆盖已经读到的名称。
+        if (StringLength(s) > 0 || StringLength(g_cScriptName) == 0) {
+            g_cScriptName = s;
+        }
+    }
+}
+
+void BOTC_ScriptNameRefresh () {
+    if (g_cNameEdit >= 1) {
+        libNtve_gf_SetDialogItemEditorValue(g_cNameEdit, g_cScriptName, PlayerGroupAll());
+    }
+    if (g_cNameLbl >= 1) {
+        libNtve_gf_SetDialogItemText(g_cNameLbl, StringToText("自定义剧本名（槽位 " + IntToString(g_customSlot) + "）"), PlayerGroupAll());
+    }
+}
+
 void BOTC_BootleggerAnnounce () {
     int len;
     int pos;
@@ -92089,8 +92262,12 @@ bool BOTC_CustomRoleVisible (int r) {
         return false;
     }
     // 【自定义角色】（用户 2026-12-04）：1000..1199 只有当槽位真的被建出来（角色名非空）时才进池。
+    //   【判空修复】（用户 2026-12-05 反馈「BOTC_Click_Func：无法从 StringLength 的参数中获取 'str'(值：0)」）：
+    //     g_roleName 是 string[1200]，1000..1199 在干净存档（无自定义 bank）下从未被赋值，仍是 null(0)，
+    //     而 StringLength(0) 会直接抛错。改用直接比较 g_roleName[r] != ""（与 16106 行同一写法），
+    //     null 与 "" 都判为「空槽」，不触发 StringLength。
     if (r >= 1000 && r <= 1199) {
-        if (StringLength(g_roleName[r]) <= 0) {
+        if (g_roleName[r] == "") {
             return false;
         }
     }
@@ -92182,7 +92359,9 @@ int BOTC_CatRoleN (int cat) {
         if (g_roleTeam[r] != cat) {
             continue;
         }
-        if (StringLength(g_roleName[r]) <= 0) {
+        // 【判空修复 2026-12-05】：g_roleName[r] 在 1000..1199 空槽下是 null(0)，StringLength(0) 会抛错；
+        //   直接比较 == "" 同时兜住 null 与空串，避免「无法从 StringLength 的参数中获取 'str'(值：0)」。
+        if (g_roleName[r] == "") {
             continue;
         }
         n = n + 1;
@@ -92202,7 +92381,8 @@ int BOTC_CatRoleAt (int cat, int i) {
         if (g_roleTeam[r] != cat) {
             continue;
         }
-        if (StringLength(g_roleName[r]) <= 0) {
+        // 【判空修复 2026-12-05】：同 BOTC_CatRoleN，空槽 null 不能直接喂给 StringLength。
+        if (g_roleName[r] == "") {
             continue;
         }
         if (n == i) {
@@ -92258,13 +92438,15 @@ void BOTC_CustomRender () {
     int cx;
     int cy;
     string s;
-    // 6 个分类按钮 + 计数，当前分类前面加 ▶
+    // 6 个分类按钮 + 计数，当前分类用金色高亮（不再加 ▶ 前缀：按钮文字居中，加前缀会让文字重心右移「往后跳一点」）
     for (i = 0; i < 6; i += 1) {
         s = BOTC_CustomCatName(i) + " " + IntToString(BOTC_CatPicked(i)) + "/" + IntToString(BOTC_CatCap(i));
         if (i == g_cat) {
-            s = "▶ " + s;
+            libNtve_gf_SetDialogItemText(g_cCatBtn[i], TextWithColor(StringToText(s), Color(255, 215, 0)), PlayerGroupAll());
         }
-        libNtve_gf_SetDialogItemText(g_cCatBtn[i], StringToText(s), PlayerGroupAll());
+        else {
+            libNtve_gf_SetDialogItemText(g_cCatBtn[i], StringToText(s), PlayerGroupAll());
+        }
     }
     // 左盘块
     n = BOTC_CatRoleN(g_cat);
@@ -92364,7 +92546,13 @@ void BOTC_CustomRender () {
         }
     }
     if (g_customSlot >= 1 && g_customSlot <= 6) {
-        s = "自定义板 " + IntToString(g_customSlot) + "　已选 " + IntToString(used) + " / 35　";
+        // 【自定义剧本名】（用户 2026-12-05）：标题行带上用户设的剧本名，便于说书人确认当前编辑的是哪一个。
+        if (g_cScriptName != "") {
+            s = "自定义板 " + IntToString(g_customSlot) + "「" + g_cScriptName + "」　已选 " + IntToString(used) + " / 35　";
+        }
+        else {
+            s = "自定义板 " + IntToString(g_customSlot) + "　已选 " + IntToString(used) + " / 35　";
+        }
     }
     else {
         s = "请选择下方自定义板 1..6　已选 0 / 35　";
@@ -92533,9 +92721,17 @@ void BOTC_BuildCustom () {
     DialogSetVisible(g_cDlg, PlayerGroupAll(), false);
     // 自定义编辑器最底部：6 个窄槽位按钮。
     for (i = 0; i < 6; i += 1) {
-        g_customSlotBtn[i] = BOTC_NewButton(g_cDlg, 64, 44, 1260 + (i * 76), 1120, IntToString(i + 1));
+        g_customSlotBtn[i] = BOTC_NewButton(g_cDlg, 64, 44, 1260 + (i * 76), 1000, IntToString(i + 1));
         DialogControlSetVisible(g_customSlotBtn[i], PlayerGroupAll(), false);
     }
+    // 【自定义剧本名输入框】（用户 2026-12-05）：放在 6 个槽位按钮左侧，每个槽位可设置一个名称。
+    //   标签 + 输入框同一行（y≈960），避开 y=1000 的「清空/返回选板子/上一页/下一页」按钮行，
+    //   也避开右侧 x=1260 起的槽位按钮（输入框 x=230..1230）。
+    g_cNameLbl = BOTC_NewLabel(g_cDlg, 200, 28, 20, 958, StringToText("自定义剧本名"));
+    libNtve_gf_SetDialogItemStyle(g_cNameLbl, "ModLeftSize16", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_cNameLbl, false, PlayerGroupAll());
+    g_cNameEdit = BOTC_NewEdit(g_cDlg, 1000, 44, 230, 950);
+    libNtve_gf_SetDialogItemEditorValue(g_cNameEdit, "", PlayerGroupAll());
     // 顶部 6 个分类按钮
     for (i = 0; i < 6; i += 1) {
         g_cCatBtn[i] = BOTC_NewButton(g_cDlg, 190, 50, 25 + (i * 240), 70, BOTC_CustomCatName(i));
@@ -92558,9 +92754,9 @@ void BOTC_BuildCustom () {
         DialogControlSetVisible(g_cIconImg[i], PlayerGroupAll(), false);
     }
     // 左盘块下面：上一页 / 下一页 + 页码
-    g_cPrevBtn = BOTC_NewButton(g_cDlg, 130, 44, 450, 1120, "上一页");
-    g_cNextBtn = BOTC_NewButton(g_cDlg, 130, 44, 600, 1120, "下一页");
-    g_cPageLbl = BOTC_NewLabelC(g_cDlg, 460, 26, 760, 1126, StringToText(""));
+    g_cPrevBtn = BOTC_NewButton(g_cDlg, 130, 44, 450, 1000, "上一页");
+    g_cNextBtn = BOTC_NewButton(g_cDlg, 130, 44, 600, 1000, "下一页");
+    g_cPageLbl = BOTC_NewLabelC(g_cDlg, 460, 26, 760, 1006, StringToText(""));
     libNtve_gf_SetDialogItemStyle(g_cPageLbl, "ModLeftSize16", PlayerGroupAll());
     // 右盘块：像身份网格那样「阵营标题 + 图标（名字在图下面）」，位置在渲染时按分组动态排
     g_cSelTitle = BOTC_NewLabelC(g_cDlg, 1120, 30, 1140, 108, StringToText(""));
@@ -92592,10 +92788,10 @@ void BOTC_BuildCustom () {
     DialogControlSetVisible(g_cBootLbl, PlayerGroupAll(), false);
     DialogControlSetVisible(g_cBootEdit, PlayerGroupAll(), false);
     // 左下：清空 / 返回；右下：保存（上）/ 选用此剧本（下）。按 16:10 的 1920 内部宽度右对齐，避免按钮越界。
-    g_cClearBtn = BOTC_NewButton(g_cDlg, 150, 44, 20, 1120, "清空");
-    g_cBackBtn = BOTC_NewButton(g_cDlg, 170, 44, 180, 1120, "返回选板子");
-    g_cSaveBtn = BOTC_NewButton(g_cDlg, 150, 48, 1760, 1056, "保存");
-    g_cStartBtn = BOTC_NewButton(g_cDlg, 170, 48, 1740, 1116, "选用此剧本");
+    g_cClearBtn = BOTC_NewButton(g_cDlg, 150, 44, 20, 1000, "清空");
+    g_cBackBtn = BOTC_NewButton(g_cDlg, 170, 44, 180, 1000, "返回选板子");
+    g_cSaveBtn = BOTC_NewButton(g_cDlg, 150, 48, 1760, 940, "保存");
+    g_cStartBtn = BOTC_NewButton(g_cDlg, 170, 48, 1740, 1000, "选用此剧本");
 }
 
 void BOTC_CustomShowEditor () {
@@ -92616,6 +92812,15 @@ void BOTC_CustomShowEditor () {
     DialogControlSetVisible(g_seatInfoLbl, PlayerGroupAll(), false);
     for (i = 0; i < 6; i += 1) {
         DialogControlSetVisible(g_customSlotBtn[i], PlayerGroupAll(), true);
+    }
+    // 【自定义剧本名输入框】（用户 2026-12-05）：只在已选槽位（1..6）时显示，未选槽位时隐藏，避免无意义输入。
+    if (g_customSlot >= 1 && g_customSlot <= 6) {
+        DialogControlSetVisible(g_cNameLbl, PlayerGroupAll(), true);
+        DialogControlSetVisible(g_cNameEdit, PlayerGroupAll(), true);
+    }
+    else {
+        DialogControlSetVisible(g_cNameLbl, PlayerGroupAll(), false);
+        DialogControlSetVisible(g_cNameEdit, PlayerGroupAll(), false);
     }
     for (i = 0; i < 13; i += 1) {
         DialogControlSetVisible(g_boardBtn[i], PlayerGroupAll(), false);
@@ -92639,6 +92844,7 @@ void BOTC_CustomOpenSlot (int slot) {
         g_csel[i] = false;
     }
     g_bootText = "";
+    g_cScriptName = "";             // 【自定义剧本名】（用户 2026-12-05）：跟 g_bootText 同口径重置，读档时再覆盖。
     g_cStormPick = false;
     g_cStormRole = 106;
     g_stormRole = 106;
@@ -92646,6 +92852,7 @@ void BOTC_CustomOpenSlot (int slot) {
     g_bankTry = 0;
     BOTC_CustomLoadBank(true);
     BOTC_BootleggerEditRefresh();
+    BOTC_ScriptNameRefresh();       // 【自定义剧本名】（用户 2026-12-05）：读档后回显名称到输入框。
     g_cOpen = true;
     BOTC_BoardStartBtnRender();
     g_cat = 0;
@@ -92664,12 +92871,14 @@ void BOTC_CustomOpen () {
         g_csel[i] = false;
     }
     g_bootText = "";
+    g_cScriptName = "";             // 【自定义剧本名】（用户 2026-12-05）：未选槽位时清空名称。
     g_cStormPick = false;
     g_cStormRole = 106;
     g_stormRole = 106;
     g_customBankOk = true;           // 未选槽位前不做 bank 重试。
     g_bankTry = 0;
     BOTC_BootleggerEditRefresh();
+    BOTC_ScriptNameRefresh();       // 【自定义剧本名】（用户 2026-12-05）：未选槽位时回显空名称。
     g_cOpen = true;
     BOTC_BoardStartBtnRender();
     g_cat = 0;
@@ -92706,7 +92915,8 @@ int BOTC_CRoleAt (int i) {
     int n;
     n = 0;
     for (r = 1000; r <= 1199; r += 1) {
-        if (StringLength(g_roleName[r]) <= 0) {
+        // 【判空修复 2026-12-05】：空槽 null 不能喂 StringLength；直接判 ""。
+        if (g_roleName[r] == "") {
             continue;
         }
         if (n == i) {
@@ -92722,7 +92932,8 @@ int BOTC_CRoleCount () {
     int n;
     n = 0;
     for (r = 1000; r <= 1199; r += 1) {
-        if (StringLength(g_roleName[r]) > 0) {
+        // 【判空修复 2026-12-05】：空槽 null 不能喂 StringLength；直接判 != ""。
+        if (g_roleName[r] != "") {
             n = n + 1;
         }
     }
@@ -92733,7 +92944,8 @@ int BOTC_CRoleCount () {
 int BOTC_CRoleFirstFree () {
     int r;
     for (r = 1000; r <= 1199; r += 1) {
-        if (StringLength(g_roleName[r]) <= 0) {
+        // 【判空修复 2026-12-05】：空槽 null 不能喂 StringLength；直接判 ""。
+        if (g_roleName[r] == "") {
             return r;
         }
     }
@@ -92758,18 +92970,45 @@ void BOTC_CMgrCaptureEdits () {
             g_cRoleTip[g_cMgrSel] = s;
         }
     }
+    // 【第 2、3 条能力】（用户 2026-12-05）：编辑器多给 2 个输入框，存进 g_cRoleTip2 / g_cRoleTip3。
+    if (g_cMgrTipEdit2 >= 1) {
+        s = libNtve_gf_DialogItemEditValue(g_cMgrTipEdit2, g_teller);
+        if (StringLength(s) > 0 || StringLength(g_cRoleTip2[g_cMgrSel]) == 0) {
+            g_cRoleTip2[g_cMgrSel] = s;
+        }
+    }
+    if (g_cMgrTipEdit3 >= 1) {
+        s = libNtve_gf_DialogItemEditValue(g_cMgrTipEdit3, g_teller);
+        if (StringLength(s) > 0 || StringLength(g_cRoleTip3[g_cMgrSel]) == 0) {
+            g_cRoleTip3[g_cMgrSel] = s;
+        }
+    }
 }
 
 void BOTC_CMgrEditRefresh () {
+    // 【EditBox 必须写 EditText 属性】（用户 2026-12-04 反馈「角色名称输入框不会自动清除/刷新内容」）：
+    //   根因 —— EditBox 的读值走 c_triggerControlPropertyEditText（property 21），
+    //   而 libNtve_gf_SetDialogItemText 写的是 Text 属性，对 EditBox 无效 → 输入框永远不刷新。
+    //   正确写法是 libNtve_gf_SetDialogItemEditorValue（写同一个 EditText 属性）。
     if (g_cMgrSel < 1000 || g_cMgrSel > 1199) {
-        libNtve_gf_SetDialogItemText(g_cMgrNameEdit, StringToText(""), PlayerGroupAll());
-        libNtve_gf_SetDialogItemText(g_cMgrTipEdit, StringToText(""), PlayerGroupAll());
-        libNtve_gf_SetDialogItemImage(g_cMgrIconBtn, "botc_night130.dds", PlayerGroupAll());
+        libNtve_gf_SetDialogItemEditorValue(g_cMgrNameEdit, "", PlayerGroupAll());
+        libNtve_gf_SetDialogItemEditorValue(g_cMgrTipEdit, "", PlayerGroupAll());
+        // 【第 2、3 条能力输入框】同步清空（用户 2026-12-05）
+        libNtve_gf_SetDialogItemEditorValue(g_cMgrTipEdit2, "", PlayerGroupAll());
+        libNtve_gf_SetDialogItemEditorValue(g_cMgrTipEdit3, "", PlayerGroupAll());
+        libNtve_gf_SetDialogItemImage(g_cMgrIconImg, "botc_night73.dds", PlayerGroupAll());
+        DialogControlSetVisible(g_cMgrSelMark, PlayerGroupAll(), false);
         return;
     }
-    libNtve_gf_SetDialogItemText(g_cMgrNameEdit, StringToText(g_roleName[g_cMgrSel]), PlayerGroupAll());
-    libNtve_gf_SetDialogItemText(g_cMgrTipEdit, StringToText(g_cRoleTip[g_cMgrSel]), PlayerGroupAll());
-    libNtve_gf_SetDialogItemImage(g_cMgrIconBtn, BOTC_NightIconName(g_cMgrSel), PlayerGroupAll());
+    libNtve_gf_SetDialogItemEditorValue(g_cMgrNameEdit, g_roleName[g_cMgrSel], PlayerGroupAll());
+    libNtve_gf_SetDialogItemEditorValue(g_cMgrTipEdit, g_cRoleTip[g_cMgrSel], PlayerGroupAll());
+    // 【第 2、3 条能力输入框】回填（用户 2026-12-05）
+    libNtve_gf_SetDialogItemEditorValue(g_cMgrTipEdit2, g_cRoleTip2[g_cMgrSel], PlayerGroupAll());
+    libNtve_gf_SetDialogItemEditorValue(g_cMgrTipEdit3, g_cRoleTip3[g_cMgrSel], PlayerGroupAll());
+    libNtve_gf_SetDialogItemImage(g_cMgrIconImg, BOTC_NightIconName(g_cMgrSel), PlayerGroupAll());
+    // 【预览框不打勾】（用户 2026-12-05 反馈「选择完角色后，图标右上角那个 √ 不应该出现」）：
+    //   红框圈的就是这个预览框角标 g_cMgrSelMark，不是候选网格。永久隐藏。
+    DialogControlSetVisible(g_cMgrSelMark, PlayerGroupAll(), false);
 }
 
 void BOTC_CMgrRender () {
@@ -92780,13 +93019,17 @@ void BOTC_CMgrRender () {
     int cx;
     int cy;
     string s;
-    // 4 个阵营按钮的高亮
+    // 4 个阵营按钮：选中的阵营在**文字最前面**打绿色「√」（用户 2026-12-04 反馈
+    // 「打勾错位了，并不在按钮文字的前面」——按钮文字居中，独立右上角角标对不齐，
+    // 直接把 √ 拼进按钮文字串头部，位置自然紧贴文字左侧）
     for (i = 0; i < 4; i += 1) {
         s = BOTC_CustomCatName(i);
         if (g_cMgrSel >= 1000 && g_cMgrSel <= 1199 && g_roleTeam[g_cMgrSel] == i) {
-            s = "▶ " + s;
+            libNtve_gf_SetDialogItemText(g_cMgrTeamBtn[i], TextWithColor(StringToText("√ " + s), Color(120, 255, 120)), PlayerGroupAll());
         }
-        libNtve_gf_SetDialogItemText(g_cMgrTeamBtn[i], StringToText(s), PlayerGroupAll());
+        else {
+            libNtve_gf_SetDialogItemText(g_cMgrTeamBtn[i], StringToText(s), PlayerGroupAll());
+        }
     }
     // 标题
     if (g_cMgrSel >= 1000) {
@@ -92861,19 +93104,44 @@ void BOTC_CMgrBuild () {
     g_cMgrPageLbl = BOTC_NewLabelC(g_cMgrDlg, 460, 26, 760, 1126, StringToText(""));
     libNtve_gf_SetDialogItemStyle(g_cMgrPageLbl, "ModLeftSize16", PlayerGroupAll());
     // 右盘块：编辑区
-    // 4 个阵营按钮
+    // 4 个阵营按钮（每个按钮右上角叠一个「√」角标，选中的阵营才显示）
     for (i = 0; i < 4; i += 1) {
         g_cMgrTeamBtn[i] = BOTC_NewButton(g_cMgrDlg, 150, 44, 1140 + (i * 170), 130, BOTC_CustomCatName(i));
+        g_cMgrTeamMark[i] = BOTC_NewLabelC(g_cMgrDlg, 30, 30, (1140 + (i * 170)) + 118, 128, StringToText(""));
+        DialogControlSetVisible(g_cMgrTeamMark[i], PlayerGroupAll(), false);
     }
     // 角色名输入
     BOTC_NewLabel(g_cMgrDlg, 200, 26, 1140, 200, StringToText("角色名："));
     g_cMgrNameEdit = BOTC_NewEdit(g_cMgrDlg, 900, 40, 1140, 230);
-    // 能力文本输入
-    BOTC_NewLabel(g_cMgrDlg, 200, 26, 1140, 290, StringToText("能力文本（玩家在游戏帮助中能看到这段文字）："));
-    g_cMgrTipEdit = BOTC_NewEdit(g_cMgrDlg, 900, 240, 1140, 320);
+    // 能力文本输入（3 条，对应一个角色可能有多个能力；剧本角色表只显示第 1 条 g_cRoleTip）
+    // 【缩成单行高度】（用户 2026-12-05）：SC2 银河 EditBox 引擎只支持单行，画 240px 高像能写多行却只能写一行，
+    //   误导。改成和角色名输入框一样的 40px 单行高度。长文本照写（横向滚动），显示时标签自动换行。
+    BOTC_NewLabel(g_cMgrDlg, 200, 26, 1140, 290, StringToText("能力文本1（长文本可直接输入，显示时自动换行）："));
+    g_cMgrTipEdit = BOTC_NewEdit(g_cMgrDlg, 900, 40, 1140, 320);
+    // 【第 2、3 条能力输入框】（用户 2026-12-05）：一个角色可能拥有多个能力；编辑器多给 2 个输入框。
+    //   剧本角色表条目只显示第 1 条（g_cRoleTip）。
+    BOTC_NewLabel(g_cMgrDlg, 200, 26, 1140, 370, StringToText("能力文本2（可选）："));
+    g_cMgrTipEdit2 = BOTC_NewEdit(g_cMgrDlg, 900, 40, 1140, 400);
+    BOTC_NewLabel(g_cMgrDlg, 200, 26, 1140, 450, StringToText("能力文本3（可选）："));
+    g_cMgrTipEdit3 = BOTC_NewEdit(g_cMgrDlg, 900, 40, 1140, 480);
     // 图标预览 + 选择图标
-    BOTC_NewLabel(g_cMgrDlg, 200, 26, 1140, 590, StringToText("图标（默认失忆者 130）："));
-    g_cMgrIconBtn = BOTC_NewImageItem(g_cMgrDlg, 100, 100, 1140, 620, "botc_night130.dds");
+    BOTC_NewLabel(g_cMgrDlg, 200, 26, 1140, 590, StringToText("图标（默认失忆者 73）："));
+    // 【图标预览框】（用户 2026-12-04 反馈「图标选完后尺寸跟预览框不匹配」）：
+    //   之前直接 SetDialogItemImage 往按钮上贴图，按钮贴图按自身纹理框裁切 / 拉伸，
+    //   渲染出来的图标和 100×100 的预览框对不上。现在拆成三层：
+    //     ① 热区按钮（g_cMgrIconBtn，纯点击用，不贴图）= 100×100 预览框
+    //     ② 叠层图片（g_cMgrIconImg）= 与预览框同尺寸的真实图标图，铺满预览框
+    //     ③ 「√ 已选中」角标（g_cMgrSelMark）= 预览框右上角打勾
+    g_cMgrIconBtn = BOTC_NewButton(g_cMgrDlg, 100, 100, 1140, 620, "");
+    libNtve_gf_CreateDialogItemImage(g_cMgrDlg, 100, 100, c_anchorCenter, 0, 0, StringToText(""), null, c_triggerImageTypeNormal, true, Color(255, 255, 255), c_triggerBlendModeNormal);
+    g_cMgrIconImg = DialogControlLastCreated();
+    DialogControlSetSize(g_cMgrIconImg, PlayerGroupAll(), 100, 100);
+    DialogControlSetPosition(g_cMgrIconImg, PlayerGroupAll(), c_anchorTopLeft, 1140, 620);
+    libNtve_gf_SetDialogItemAcceptMouse(g_cMgrIconImg, false, PlayerGroupAll());
+    libNtve_gf_SetDialogItemImage(g_cMgrIconImg, "botc_night73.dds", PlayerGroupAll());
+    g_cMgrSelMark = BOTC_NewLabelC(g_cMgrDlg, 36, 36, 1210, 612, StringToText("√"));
+    libNtve_gf_SetDialogItemText(g_cMgrSelMark, TextWithColor(StringToText("√"), Color(120, 255, 120)), PlayerGroupAll());
+    DialogControlSetVisible(g_cMgrSelMark, PlayerGroupAll(), false);
     // 底部按钮：新建 / 保存当前 / 删除当前 / 关闭
     g_cMgrNewBtn = BOTC_NewButton(g_cMgrDlg, 150, 48, 1140, 1056, "新建");
     g_cMgrSaveBtn = BOTC_NewButton(g_cMgrDlg, 150, 48, 1310, 1056, "保存当前");
@@ -92914,7 +93182,7 @@ void BOTC_CMgrNew () {
     g_roleTeam[r] = 0;       // 默认镇民
     g_roleAlign[r] = 0;
     g_cRoleTip[r] = "（请说书人填写此角色的能力文本）";
-    g_cRoleIcon[r] = 130;     // 默认失忆者图标
+    g_cRoleIcon[r] = 73;     // 默认失忆者图标
     BOTC_CMgrEditRefresh();
     BOTC_CMgrRender();
 }
@@ -92950,7 +93218,22 @@ void BOTC_CRolesSaveBank () {
     sec = BOTC_CRoleSection();
     n = 0;
     for (r = 1000; r <= 1199; r += 1) {
-        if (StringLength(g_roleName[r]) <= 0) {
+        // 【清除空槽残留 key】（用户 2026-12-05 反馈「删到剩一个角色时，点它反而新建了一个」）：
+        //   旧逻辑只「跳过」空槽，从不清除已删角色在 bank 里的旧 key（n idx/t idx/i idx/tip idx），
+        //   下次 LoadBank 把这些残留 key 又读回来 → 幽灵角色复活，列表被挤乱，点真实角色时错位 / 误判成空槽而新建。
+        //   现在对每个空槽位主动删除 bank 里 4 类 key，保证 bank 与内存完全一致。
+        // 【判空修复 2026-12-05】：干净存档下这些槽位还是 null(0)，StringLength(0) 会抛错；直接判 ""。
+        if (g_roleName[r] == "") {
+            BankKeyRemove(bk, sec, "n" + IntToString(r - 1000));
+            BankKeyRemove(bk, sec, "t" + IntToString(r - 1000));
+            BankKeyRemove(bk, sec, "i" + IntToString(r - 1000));
+            BankKeyRemove(bk, sec, "tip" + IntToString(r - 1000));
+            // 【第 2、3 条能力 key 一并清除】（用户 2026-12-05）
+            // 【key 命名冲突修复】（2026-12-05 反馈「能力文本2/3 读取失败」）：旧 key "tip2"+idx 在 idx=0 时拼成
+            //   "tip20"，与第 1 条 "tip"+idx 在 idx=20 时拼成的 "tip20" 撞车，后存覆盖先存 → 第 1 个角色的
+            //   第 2/3 条能力被第 21/31 个角色的第 1 条能力覆盖。改用不撞车前缀 tipb/tipc。
+            BankKeyRemove(bk, sec, "tipb" + IntToString(r - 1000));
+            BankKeyRemove(bk, sec, "tipc" + IntToString(r - 1000));
             continue;
         }
         k = "n" + IntToString(r - 1000);
@@ -92961,6 +93244,11 @@ void BOTC_CRolesSaveBank () {
         BankValueSetFromInt(bk, sec, k, g_cRoleIcon[r]);
         k = "tip" + IntToString(r - 1000);
         BankValueSetFromString(bk, sec, k, g_cRoleTip[r]);
+        // 【第 2、3 条能力持久化】（用户 2026-12-05）：key 前缀 tipb/tipc（避开 tipN 撞车）
+        k = "tipb" + IntToString(r - 1000);
+        BankValueSetFromString(bk, sec, k, g_cRoleTip2[r]);
+        k = "tipc" + IntToString(r - 1000);
+        BankValueSetFromString(bk, sec, k, g_cRoleTip3[r]);
         n = n + 1;
     }
     BankValueSetFromInt(bk, sec, "n", n);
@@ -92985,6 +93273,8 @@ void BOTC_CRolesLoadBank () {
         g_roleTeam[r] = 0;
         g_roleAlign[r] = 0;
         g_cRoleTip[r] = "";
+        g_cRoleTip2[r] = "";
+        g_cRoleTip3[r] = "";
         g_cRoleIcon[r] = 130;
     }
     if (!BankKeyExists(bk, sec, "n")) {
@@ -92995,10 +93285,10 @@ void BOTC_CRolesLoadBank () {
         if (!BankKeyExists(bk, sec, k)) {
             continue;
         }
+        // 【string 直接读、不判空】（与仓库里能正常工作的 boot 文本写法对齐）：
+        //   旧写法「StringLength(nm)<=0 就整条跳过」会在 bank 键存在但读值为空时把整条记录丢弃，
+        //   表现为「名字/能力读不回来，只剩图标」。现在只要名字键在就读，空名交给后续判空兜底。
         nm = BankValueGetAsString(bk, sec, k);
-        if (StringLength(nm) <= 0) {
-            continue;
-        }
         r = 1000 + idx;
         g_roleName[r] = nm;
         k = "t" + IntToString(idx);
@@ -93017,12 +93307,12 @@ void BOTC_CRolesLoadBank () {
             g_roleAlign[r] = 0;
         }
         k = "i" + IntToString(idx);
-        icon = 130;
+        icon = 73;
         if (BankKeyExists(bk, sec, k)) {
             icon = BankValueGetAsInt(bk, sec, k);
         }
         if (icon < 0 || icon > 175) {
-            icon = 130;
+            icon = 73;
         }
         g_cRoleIcon[r] = icon;
         k = "tip" + IntToString(idx);
@@ -93031,75 +93321,224 @@ void BOTC_CRolesLoadBank () {
             tip = BankValueGetAsString(bk, sec, k);
         }
         g_cRoleTip[r] = tip;
+        // 【第 2、3 条能力回读】（用户 2026-12-05）：老存档无 tipb/tipc key，判空回退 ""。
+        //   key 前缀 tipb/tipc（避开 tipN 撞车）。
+        k = "tipb" + IntToString(idx);
+        tip = "";
+        if (BankKeyExists(bk, sec, k)) {
+            tip = BankValueGetAsString(bk, sec, k);
+        }
+        g_cRoleTip2[r] = tip;
+        k = "tipc" + IntToString(idx);
+        tip = "";
+        if (BankKeyExists(bk, sec, k)) {
+            tip = BankValueGetAsString(bk, sec, k);
+        }
+        g_cRoleTip3[r] = tip;
     }
 }
 
-// 【图标选择弹窗】：列出 0..175 全部 botc_night*.dds，每页 64 个
+// 【图标选择弹窗候选池】（用户 2026-12-04）：参考「全员失忆者」角色标记分类面板，
+//   把图标候选按 镇民 / 外来者 / 爪牙 / 恶魔 四类分块列出，而不是 0..175 一锅乱排。
+//   排除失忆占位 143..147、传奇（team=4）、奇遇（team=5，含 130 私货商人）。
+//   复用 g_gridCatRole / g_gridCatN 这套目录（与失忆者首夜、失忆角色表同结构）。
+void BOTC_CIconCatalogBuild () {
+    int r;
+    int t;
+    BOTC_GridCatalogClear();
+    for (r = 0; r <= 175; r += 1) {
+        if (r >= 143 && r <= 147) {
+            continue;
+        }
+        t = BOTC_RoleTeam(r);
+        if (t < 0 || t > 3) {
+            continue;
+        }
+        if (g_gridCatN[t] >= 128) {
+            continue;
+        }
+        g_gridCatRole[(t * 128) + g_gridCatN[t]] = r;
+        g_gridCatN[t] = g_gridCatN[t] + 1;
+    }
+}
+
+// 当前分类 t 下一页能摆几个（网格为 8 列 × N 行）
+//   【翻页按钮被裁出屏幕】（用户 2026-12-04 反馈「图标多时底部上一页/下一页看不到」）：
+//   超宽屏 / 低高度分辨率下，可视逻辑高度只有 ~1130，弹窗按 1512 设计、翻页按钮放在 y=1290，
+//   直接被裁到画面外。现在统一改成每页 4 行 × 8 列 = 32 个，网格行高压到 100，
+//   翻页按钮上移到网格紧下方（弹窗内 y=620），弹窗高度缩到 1000，任何分辨率都能看到翻页。
+int BOTC_CIconPerPage (int t) {
+    return 32;
+}
+
+// 当前分类 t 一共几页
+int BOTC_CIconCatPages (int t) {
+    int cap;
+    int pages;
+    if (t < 0 || t > 3) {
+        return 1;
+    }
+    cap = BOTC_CIconPerPage(t);
+    pages = (g_gridCatN[t] + cap - 1) / cap;
+    if (pages < 1) {
+        pages = 1;
+    }
+    return pages;
+}
+
+// 【图标选择弹窗】：按 镇民/外来者/爪牙/恶魔 四类分块，顶部 4 个分类按钮切换
 void BOTC_CIconPickBuild () {
     int i;
     int cx;
     int cy;
-    DialogCreate(2000, 1400, c_anchorTopLeft, 320, 56, false);
+    DialogCreate(2000, 900, c_anchorTopLeft, 320, 56, false);
     g_cIconPickDlg = DialogLastCreated();
-    DialogSetImageVisible(g_cIconPickDlg, false);
+    // 【弹窗面板背景】（用户 2026-12-04 反馈「选择自定义角色图标的时候希望和游戏内一样显示面板背景」）：
+    //   与聊天窗 / 黑底用同一套 botc_black.dds 铺底，透出游戏内一致的深色面板，不再直接浮在黑幕上。
+    DialogSetImage(g_cIconPickDlg, "botc_black.dds");
+    DialogSetImageVisible(g_cIconPickDlg, true);
     DialogSetVisible(g_cIconPickDlg, PlayerGroupAll(), false);
     g_cIconPickTitle = BOTC_NewLabelC(g_cIconPickDlg, 1200, 30, 100, 40, StringToText("选择一个角色图标"));
     libNtve_gf_SetDialogItemStyle(g_cIconPickTitle, "ModLeftSize20", PlayerGroupAll());
-    for (i = 0; i < 64; i += 1) {
-        cx = 60 + ((i % 8) * 200);
-        cy = 120 + ((i / 8) * 130);
-        g_cIconPickBtn[i] = BOTC_NewButton(g_cIconPickDlg, 80, 80, cx + 30, cy, "");
-        libNtve_gf_CreateDialogItemImage(g_cIconPickDlg, 80, 80, c_anchorCenter, 0, 0, StringToText(""), null, c_triggerImageTypeNormal, true, Color(100, 100, 100), c_triggerBlendModeNormal);
+    // 顶部 4 个分类按钮（镇民/外来者/爪牙/恶魔）——与【自定义角色编辑器】右侧阵营按钮同款
+    for (i = 0; i < 4; i += 1) {
+        g_cIconCatBtn[i] = BOTC_NewButton(g_cIconPickDlg, 190, 48, 360 + (i * 220), 90, BOTC_CustomCatName(i));
+    }
+    // 4 个分块的彩色类别标题（只显示当前分类那一块，样式同失忆角色表）
+    for (i = 0; i < 4; i += 1) {
+        g_cIconCatSec[i] = BOTC_NewLabel(g_cIconPickDlg, 1200, 32, 120, 150, StringToText(""));
+        libNtve_gf_SetDialogItemStyle(g_cIconCatSec[i], "ModLeftSize20", PlayerGroupAll());
+        libNtve_gf_SetDialogItemAcceptMouse(g_cIconCatSec[i], false, PlayerGroupAll());
+        DialogControlSetVisible(g_cIconCatSec[i], PlayerGroupAll(), false);
+    }
+    // 32 个候选槽（每页 4 行 × 8 列，行步距 100）：热区按钮 + 图标图 + 「√」选中角标
+    for (i = 0; i < 32; i += 1) {
+        cx = 120 + ((i % 8) * 150);
+        cy = 200 + ((i / 8) * 100);
+        g_cIconPickBtn[i] = BOTC_NewButton(g_cIconPickDlg, 84, 84, cx, cy, "");
+        libNtve_gf_CreateDialogItemImage(g_cIconPickDlg, 84, 84, c_anchorCenter, 0, 0, StringToText(""), null, c_triggerImageTypeNormal, true, Color(100, 100, 100), c_triggerBlendModeNormal);
         g_cIconPickImg[i] = DialogControlLastCreated();
-        DialogControlSetSize(g_cIconPickImg[i], PlayerGroupAll(), 80, 80);
+        DialogControlSetSize(g_cIconPickImg[i], PlayerGroupAll(), 84, 84);
         DialogControlSetPosition(g_cIconPickImg[i], PlayerGroupAll(), c_anchorTopLeft, cx, cy);
         libNtve_gf_SetDialogItemAcceptMouse(g_cIconPickImg[i], false, PlayerGroupAll());
+        libNtve_gf_SetDialogItemImage(g_cIconPickImg[i], "botc_blank.dds", PlayerGroupAll());
+        g_cIconPickMark[i] = BOTC_NewLabelC(g_cIconPickDlg, 30, 30, cx + 54, cy - 6, StringToText(""));
+        DialogControlSetVisible(g_cIconPickBtn[i], PlayerGroupAll(), false);
+        DialogControlSetVisible(g_cIconPickImg[i], PlayerGroupAll(), false);
+        DialogControlSetVisible(g_cIconPickMark[i], PlayerGroupAll(), false);
     }
-    g_cIconPickPrevBtn = BOTC_NewButton(g_cIconPickDlg, 130, 44, 200, 1280, "上一页");
-    g_cIconPickNextBtn = BOTC_NewButton(g_cIconPickDlg, 130, 44, 360, 1280, "下一页");
-    g_cIconPickPageLbl = BOTC_NewLabelC(g_cIconPickDlg, 300, 26, 520, 1286, StringToText(""));
-    g_cIconPickCancelBtn = BOTC_NewButton(g_cIconPickDlg, 170, 48, 1700, 1280, "取消");
+    // 翻页 + 取消按钮：紧贴网格最后一行（y=200+3*100+84=584）下方，弹窗内 y=640
+    g_cIconPickPrevBtn = BOTC_NewButton(g_cIconPickDlg, 130, 44, 420, 640, "上一页");
+    g_cIconPickNextBtn = BOTC_NewButton(g_cIconPickDlg, 130, 44, 580, 640, "下一页");
+    g_cIconPickPageLbl = BOTC_NewLabelC(g_cIconPickDlg, 620, 26, 740, 646, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_cIconPickPageLbl, "ModLeftSize16", PlayerGroupAll());
+    g_cIconPickCancelBtn = BOTC_NewButton(g_cIconPickDlg, 170, 48, 1760, 640, "取消");
 }
 
 void BOTC_CIconPickRender () {
     int i;
-    int base;
+    int r;
+    int t;
+    int cap;
     int pages;
+    int start;
+    int shown;
     int cx;
     int cy;
-    pages = 3;       // 0..175 / 64 ≈ 3 页
+    string s;
+    BOTC_CIconCatalogBuild();
+    t = g_cIconCat;
+    if (t < 0 || t > 3) {
+        t = 0;
+        g_cIconCat = 0;
+    }
+    cap = BOTC_CIconPerPage(t);
+    pages = BOTC_CIconCatPages(t);
     if (g_cIconPickPage < 0) {
         g_cIconPickPage = 0;
     }
     if (g_cIconPickPage > pages - 1) {
         g_cIconPickPage = pages - 1;
     }
-    for (i = 0; i < 64; i += 1) {
-        cx = 60 + ((i % 8) * 200);
-        cy = 120 + ((i / 8) * 130);
-        base = (g_cIconPickPage * 64) + i;
-        // 【图标选择弹窗过滤】（用户 2026-12-04）：传奇角色（team=4：88/89/113）与奇遇角色（team=5：130/173/175）
-        //   不参与自定义角色的图标候选，避免选到非镇民/外来者/爪牙/恶魔的图标。
-        if (base > 175 || g_roleTeam[base] == 4 || g_roleTeam[base] == 5) {
+    start = g_cIconPickPage * cap;
+    shown = g_gridCatN[t] - start;
+    if (shown > cap) {
+        shown = cap;
+    }
+    // 顶部 4 个分类按钮：当前分类前面加绿色「√」（与自定义角色编辑器阵营按钮同款，不再用「▶」三角导致文字位移）
+    for (i = 0; i < 4; i += 1) {
+        s = BOTC_CustomCatName(i);
+        if (i == t) {
+            libNtve_gf_SetDialogItemText(g_cIconCatBtn[i], TextWithColor(StringToText("√ " + s), Color(120, 255, 120)), PlayerGroupAll());
+        }
+        else {
+            libNtve_gf_SetDialogItemText(g_cIconCatBtn[i], StringToText(s), PlayerGroupAll());
+        }
+    }
+    // 只显示当前分类的彩色标题
+    for (i = 0; i < 4; i += 1) {
+        DialogControlSetVisible(g_cIconCatSec[i], PlayerGroupAll(), (i == t));
+    }
+    libNtve_gf_SetDialogItemText(g_cIconCatSec[t], TextWithColor(StringToText(BOTC_CustomCatName(t) + "（" + IntToString(g_gridCatN[t]) + " 个）"), BOTC_RoleTeamColor(t)), PlayerGroupAll());
+    // 候选格（每页 32 个 = 4 行 × 8 列，行步距 100，与 Build 一致）
+    for (i = 0; i < 32; i += 1) {
+        cx = 120 + ((i % 8) * 150);
+        cy = 200 + ((i / 8) * 100);
+        if (i >= shown) {
             DialogControlSetVisible(g_cIconPickBtn[i], PlayerGroupAll(), false);
             DialogControlSetVisible(g_cIconPickImg[i], PlayerGroupAll(), false);
+            DialogControlSetVisible(g_cIconPickMark[i], PlayerGroupAll(), false);
             continue;
         }
+        r = g_gridCatRole[(t * 128) + start + i];
         DialogControlSetVisible(g_cIconPickBtn[i], PlayerGroupAll(), true);
         DialogControlSetVisible(g_cIconPickImg[i], PlayerGroupAll(), true);
-        DialogControlSetPosition(g_cIconPickBtn[i], PlayerGroupAll(), c_anchorTopLeft, cx + 30, cy);
+        DialogControlSetPosition(g_cIconPickBtn[i], PlayerGroupAll(), c_anchorTopLeft, cx, cy);
         DialogControlSetPosition(g_cIconPickImg[i], PlayerGroupAll(), c_anchorTopLeft, cx, cy);
-        libNtve_gf_SetDialogItemImage(g_cIconPickImg[i], BOTC_NightIconName(base), PlayerGroupAll());
+        libNtve_gf_SetDialogItemImage(g_cIconPickImg[i], BOTC_NightIconName(r), PlayerGroupAll());
+        // 【候选图标不打勾】（用户 2026-12-05 反馈「选择完角色后，为什么图标上面出现了一个打勾，这不应该出现」）：
+        //   选完图标就关闭弹窗，候选网格上的 √ 角标多余（选中状态由右侧预览框体现），全部隐藏。
+        DialogControlSetVisible(g_cIconPickMark[i], PlayerGroupAll(), false);
     }
-    libNtve_gf_SetDialogItemText(g_cIconPickPageLbl, StringToText("第 " + IntToString(g_cIconPickPage + 1) + " / " + IntToString(pages) + " 页（角色 0.." + IntToString(175) + "）"), PlayerGroupAll());
+    // 【翻页按钮始终可见】（用户 2026-12-04 反馈「镇民角色图标过多，没有显示上一页/下一页翻页按钮」）：
+    //   不依赖「是否多页」判断，弹窗一开就强制显示，让说书人能一直翻页翻到最后一个图标。
+    DialogControlSetVisible(g_cIconPickPrevBtn, PlayerGroupAll(), true);
+    DialogControlSetVisible(g_cIconPickNextBtn, PlayerGroupAll(), true);
+    DialogControlSetVisible(g_cIconPickPageLbl, PlayerGroupAll(), true);
+    libNtve_gf_SetDialogItemText(g_cIconPickPageLbl, StringToText("第 " + IntToString(g_cIconPickPage + 1) + " / " + IntToString(pages) + " 页（" + BOTC_CustomCatName(t) + " 共 " + IntToString(g_gridCatN[t]) + " 个）"), PlayerGroupAll());
 }
 
 void BOTC_CIconPickOpen () {
+    int curT;
+    int curP;
+    int idx;
+    int pos;
+    int cap;
     if (g_cMgrSel < 1000 || g_cMgrSel > 1199) {
         BOTC_Notice(g_teller, "先选一个要编辑的自定义角色。");
         return;
     }
-    g_cIconPickPage = 0;
+    // 打开时定位到「当前已选图标所在的分类 + 页码」，免得从镇民第一页重新翻找
+    BOTC_CIconCatalogBuild();
+    curT = BOTC_RoleTeam(g_cRoleIcon[g_cMgrSel]);
+    if (curT < 0 || curT > 3) {
+        curT = 0;
+    }
+    curP = 0;
+    g_cIconCat = curT;
+    // 在该分类目录里找到当前图标落在第几页
+    pos = -1;
+    for (idx = 0; idx < g_gridCatN[curT]; idx += 1) {
+        if (g_gridCatRole[(curT * 128) + idx] == g_cRoleIcon[g_cMgrSel]) {
+            pos = idx;
+            break;
+        }
+    }
+    if (pos >= 0) {
+        cap = BOTC_CIconPerPage(curT);
+        curP = pos / cap;
+    }
+    g_cIconPickPage = curP;
     g_cIconPickOpen = true;
     DialogSetVisible(g_cIconPickDlg, PlayerGroupAll(), true);
     BOTC_CIconPickRender();
@@ -93113,22 +93552,43 @@ void BOTC_CIconPickClose () {
 // 点击路由：管理面板 / 图标弹窗
 bool BOTC_CMgrClick (int p, int c) {
     int i;
-    int base;
     int r;
+    int selRole;
+    int cap;
+    int start;
     r = 0;
     if (p != g_teller) {
         return true;
     }
     // 图标选择弹窗优先级最高
     if (g_cIconPickOpen) {
-        for (i = 0; i < 64; i += 1) {
+        // 顶部 4 个分类按钮：切换分类，页码归零
+        for (i = 0; i < 4; i += 1) {
+            if (c == g_cIconCatBtn[i]) {
+                g_cIconCat = i;
+                g_cIconPickPage = 0;
+                BOTC_CIconPickRender();
+                return true;
+            }
+        }
+        // 32 个候选格（每页 4 行 × 8 列）
+        for (i = 0; i < 32; i += 1) {
             if (c == g_cIconPickBtn[i]) {
-                base = (g_cIconPickPage * 64) + i;
-                // 【图标选择弹窗二次校验】（用户 2026-12-04）：与渲染层一致，传奇（team=4）/ 奇遇（team=5）不允许选为自定义角色图标
-                if (base >= 0 && base <= 175 && g_roleTeam[base] != 4 && g_roleTeam[base] != 5 && g_cMgrSel >= 1000 && g_cMgrSel <= 1199) {
-                    g_cRoleIcon[g_cMgrSel] = base;
-                    libNtve_gf_SetDialogItemImage(g_cMgrIconBtn, BOTC_NightIconName(g_cMgrSel), PlayerGroupAll());
-                    BOTC_Notice(g_teller, "图标已设为：" + g_roleName[base] + "。");
+                // 先按当前分类目录反查这一格到底是哪个角色（与渲染层同一套坐标）
+                selRole = -1;
+                cap = BOTC_CIconPerPage(g_cIconCat);
+                start = g_cIconPickPage * cap;
+                if (start + i < g_gridCatN[g_cIconCat]) {
+                    selRole = g_gridCatRole[(g_cIconCat * 128) + start + i];
+                }
+                if (selRole >= 0 && selRole <= 175 && g_cMgrSel >= 1000 && g_cMgrSel <= 1199) {
+                    g_cRoleIcon[g_cMgrSel] = selRole;
+                    // 预览框用叠层图片刷新（与预览框同尺寸），不再往按钮上贴图
+                    libNtve_gf_SetDialogItemImage(g_cMgrIconImg, BOTC_NightIconName(g_cMgrSel), PlayerGroupAll());
+                    // 预览框右上角 √ 角标永久不显示（用户 2026-12-05：红框圈的就是这个）
+                    DialogControlSetVisible(g_cMgrSelMark, PlayerGroupAll(), false);
+                    // 图标名按角色名表正常标注（130 = 私货商人，73 = 失忆者，不做特殊映射）
+                    BOTC_Notice(g_teller, "图标已设为：" + g_roleName[selRole] + "。");
                 }
                 BOTC_CIconPickClose();
                 return true;
@@ -93156,9 +93616,15 @@ bool BOTC_CMgrClick (int p, int c) {
     // 左侧列表点击
     for (i = 0; i < 54; i += 1) {
         if (c == g_cMgrListBtn[i]) {
+            // 【先把当前槽位的输入写盘，再读下一个】（用户 2026-12-04 反馈「不读取已存储的角色名称和能力，但图标能读」）：
+            //   旧流程：capture(只写内存) → LoadBank(从 bank 读旧值) → 读下一个。capture 的内存被 bank 旧值覆盖，
+            //   表现为「刚填的名字/能力丢了，只剩图标（图标是点弹窗那一刻写的、且上次保存时碰巧对得上）」。
+            //   正确流程：capture(写内存) → SaveBank(立刻落盘) → LoadBank(把刚落盘的读回来) → 读下一个槽位。
             BOTC_CMgrCaptureEdits();
+            BOTC_CRolesSaveBank();
             r = BOTC_CRoleAt((g_cMgrPage * 54) + i);
             if (r >= 0) {
+                BOTC_CRolesLoadBank();
                 g_cMgrSel = r;
                 BOTC_CMgrEditRefresh();
                 BOTC_CMgrRender();
@@ -93223,16 +93689,41 @@ bool BOTC_CMgrClick (int p, int c) {
 
 void BOTC_CustomClear () {
     int r;
+    bank bk;
+    string sec;
+    int i;
     g_cStormPick = false;
     g_bootText = "";
+    g_cScriptName = "";             // 【自定义剧本名】（用户 2026-12-05）：跟 g_bootText 同口径清空。
     g_bootSavePending = false;
     g_bootSaveSlot = 0;
     BOTC_BootleggerEditRefresh();
+    BOTC_ScriptNameRefresh();       // 【自定义剧本名】（用户 2026-12-05）：清空后回显空名称。
     for (r = 0; r <= 1199; r += 1) {
         g_csel[r] = false;
     }
+    // 【连 bank 一起清】（用户 2026-12-05 反馈「清空一个剧本后，取消使用上一次备份功能」）：
+    //   旧逻辑只清内存 g_csel，bank 主档（n/r0..）和备份（pn/pr0..）原样保留。
+    //   下次打开面板时读档逻辑发现「主档是空的 → 自动用上一份备份恢复」，把刚清空的剧本又读回来。
+    //   现在对当前槽位的主档 + 备份 key 全部清除，并把 n 写成 0，让读档真正看到空面板、不再触发备份恢复。
+    if (g_customSlot >= 1 && g_customSlot <= 6) {
+        bk = BOTC_MyBank();
+        sec = BOTC_CustomSection(g_customSlot);
+        for (i = 0; i < 128; i += 1) {
+            BankKeyRemove(bk, sec, "r" + IntToString(i));
+            BankKeyRemove(bk, sec, "pr" + IntToString(i));
+        }
+        BankKeyRemove(bk, sec, "boot");
+        BankKeyRemove(bk, sec, "pboot");
+        BankKeyRemove(bk, sec, "storm");
+        BankKeyRemove(bk, sec, "name");    // 【自定义剧本名】（用户 2026-12-05）：连名称的主档 / 备份一起清。
+        BankKeyRemove(bk, sec, "pname");
+        BankValueSetFromInt(bk, sec, "n", 0);
+        BankValueSetFromInt(bk, sec, "pn", 0);
+        BankSave(bk);
+    }
     BOTC_CustomRender();
-    BOTC_Notice(g_teller, "自定义剧本已清空。");
+    BOTC_Notice(g_teller, "自定义剧本已清空（含上一次备份，不再自动恢复）。");
 }
 
 // 点左盘块第 i 格：选中 / 取消（受各分类上限限制）
@@ -93248,6 +93739,7 @@ void BOTC_CustomToggle (int i) {
     }
     cat = g_roleTeam[r];
     if (g_csel[130]) { BOTC_BootleggerCapture(); }
+    BOTC_ScriptNameCapture();      // 【自定义剧本名】（用户 2026-12-05）：点角色前先把名称输入框内容收进 g_cScriptName。
     if (g_csel[r]) {
         g_csel[r] = false;
         BOTC_CustomRender();
@@ -93267,8 +93759,13 @@ void BOTC_CustomToggle (int i) {
     }
     g_csel[r] = true;
     if (r == 130) { BOTC_BootleggerEditRefresh(); }
+    // 【邪恶茶会（173）】（用户 2026-12-04）：自定义剧本页面点选时使用 BOTC_PubAnnounceWrap 公屏播报 + 自动换行
     if (r == 173) {
-        BOTC_Notice(g_teller, "【私货商人·邪恶茶会】首个夜晚在书生的恶魔信息步骤之后、戏子之前，将建立除提线木偶外所有爪牙和恶魔的茶会私聊；点击【唤醒下一个】或【已行动完毕】时自动解散。若当前为小怪宝规则、当前恶魔包含小怪宝，或场上存在罂粟种植者能力者、魔术师能力者或疯子，则不建立，且以上情况开局不发送全场公告，仅私聊提醒说书人原因。");
+        BOTC_PubAnnounceWrap("【邪恶茶会】", "首个夜晚在书生的恶魔信息步骤之后、戏子之前，将建立除提线木偶外所有爪牙和恶魔的茶会私聊；点击【唤醒下一个】或【已行动完毕】时自动解散。若当前为小怪宝规则、当前恶魔包含小怪宝，或场上存在罂粟种植者能力者、魔术师能力者或疯子，则不建立，且以上情况开局不发送全场公告，仅私聊提醒说书人原因。");
+    }
+    // 【疯子助手（175）】（用户 2026-12-04）：自定义剧本页面点选时公屏播报 + 自动换行
+    if (r == 175) {
+        BOTC_PubAnnounceWrap("【疯子助手】", "疯子获得的爪牙 / 提线木偶信息（包括假提线木偶），会同步私聊给全场所有真恶魔和真爪牙；无论疯子是否真的在场，开局都会单独播报这条规则。提线木偶本人、疯子本人不会收到重复副本。");
     }
     BOTC_CustomRender();
     // 【暴风捕手（113）】（用户 2026-10-10）：加他的时候直接进「点一个角色」模式 —— 那一个角色就是他保护的对象
@@ -93309,6 +93806,7 @@ void BOTC_CustomUnpick (int k) {
                 if (r == 130) {
                     BOTC_BootleggerCapture();
                 }
+                BOTC_ScriptNameCapture();      // 【自定义剧本名】（用户 2026-12-05）：取消选中前先收名称。
                 g_csel[r] = false;
                 BOTC_CustomRender();
                 return;
@@ -93340,7 +93838,14 @@ int BOTC_CustomBankApply (bank bk, string sec, bool bak) {
     int r;
     string k;
     g_bootText = "";
+    g_cScriptName = "";             // 【自定义剧本名】（用户 2026-12-05）：跟 g_bootText 同口径重置，读档时再覆盖。
     n = BOTC_CustomBankCount(bk, sec, bak);
+    // 【自定义剧本名】（用户 2026-12-05）：主档 name / 备份 pname。
+    //   必须在 n <= 0 的 early return 之前读，否则空面板（0 个角色）的剧本名会被丢掉。
+    if (bak) { k = "pname"; } else { k = "name"; }
+    if (BankKeyExists(bk, sec, k)) {
+        g_cScriptName = BankValueGetAsString(bk, sec, k);
+    }
     if (n <= 0) {
         return 0;
     }
@@ -93907,9 +94412,14 @@ void BOTC_CustomSaveBank () {
     sec = BOTC_CustomSection(g_customSlot);
     BOTC_BootleggerCapture();
     BOTC_BootleggerSyncText();
-    // 保存前把当前槽位的主档复制成一层备份：pn / pr0.. / pboot。
+    BOTC_ScriptNameCapture();      // 【自定义剧本名】（用户 2026-12-05）：保存前先把输入框内容收进 g_cScriptName。
+    // 保存前把当前槽位的主档复制成一层备份：pn / pr0.. / pboot / pname。
     if (BankKeyExists(bk, sec, "boot")) {
         BankValueSetFromString(bk, sec, "pboot", BankValueGetAsString(bk, sec, "boot"));
+    }
+    // 【自定义剧本名】备份：跟 boot 同口径，老档没有 name 键则跳过 pname。
+    if (BankKeyExists(bk, sec, "name")) {
+        BankValueSetFromString(bk, sec, "pname", BankValueGetAsString(bk, sec, "name"));
     }
     oldN = BOTC_CustomBankCount(bk, sec, false);
     if (oldN > 0) {
@@ -93939,6 +94449,8 @@ void BOTC_CustomSaveBank () {
     // 【暴风捕手保护的角色】（用户 2026-10-10）：跟板子一起存
     BankValueSetFromInt(bk, sec, "storm", g_cStormRole);
     BankValueSetFromString(bk, sec, "boot", g_bootText);
+    // 【自定义剧本名】（用户 2026-12-05）：跟角色 / 规则一起存进 bank 的 name 键。
+    BankValueSetFromString(bk, sec, "name", g_cScriptName);
     BankSave(bk);
     g_customBankOk = true;          // 这一局已经有存档了，不用再重试读档
     // 【保存反馈】（用户 2026-10-04 / 2026-11-17）：自定义剧本页属于剧本以外、私聊频道关闭，
@@ -94382,57 +94894,12 @@ void BOTC_BvRender () {
         DialogControlSetVisible(g_bvLine[k], PlayerGroupAll(), false);
     }
     DialogControlSetVisible(g_bvTitle, PlayerGroupAll(), false);
-    return;
-    s = "私聊：1分" + IntToString(BOTC_BvCount(0, 1)) + "  2分" + IntToString(BOTC_BvCount(0, 2)) + "  3分" + IntToString(BOTC_BvCount(0, 3)) + "  4分" + IntToString(BOTC_BvCount(0, 4)) + "  自由" + IntToString(BOTC_BvCount(0, 5));
-    libNtve_gf_SetDialogItemText(g_bvLine[0], StringToText(s), PlayerGroupAll());
-    s = "公聊：1分" + IntToString(BOTC_BvCount(1, 1)) + "  2分" + IntToString(BOTC_BvCount(1, 2)) + "  3分" + IntToString(BOTC_BvCount(1, 3)) + "  4分" + IntToString(BOTC_BvCount(1, 4));
-    libNtve_gf_SetDialogItemText(g_bvLine[1], StringToText(s), PlayerGroupAll());
-    s = "提名：10秒" + IntToString(BOTC_BvCount(2, 1)) + "  20秒" + IntToString(BOTC_BvCount(2, 2)) + "  30秒" + IntToString(BOTC_BvCount(2, 3));
-    libNtve_gf_SetDialogItemText(g_bvLine[2], StringToText(s), PlayerGroupAll());
-    // 「你已选」是**每人一份**的：同一个控件对不同玩家写不同的字（跟私聊输入框一个道理）
-    for (k = 2; k <= 13; k += 1) {
-        mine = "你已选：私聊" + BOTC_BvStr(0, g_bvPm[k]) + " / 公聊" + BOTC_BvStr(1, g_bvPub[k]) + " / 提名" + BOTC_BvStr(2, g_bvNom[k]);
-        libNtve_gf_SetDialogItemText(g_bvLine[4], StringToText(mine), PlayerGroupSingle(k));
-    }
-    // 说书人那边那一行给个说明（玩家 2..13 各自看到的是自己的「你已选」）
-    libNtve_gf_SetDialogItemText(g_bvLine[4], StringToText("（玩家 2..13 各投一票；再点一次同一项 = 取消）"), PlayerGroupSingle(g_teller));
 }
 
 
 // 结算（选板子结束那一刻）：把投票结果写成「本局设置」，智能说书人的白天节奏照它走
 void BOTC_BvApply () {
-    int w;
-    string s;
-    return;
-    w = BOTC_BvWinner(0, 5, 3);
-    if (w == 5) {
-        g_setPmMin = 0;            // 5 = 自由发言：把私聊时间换成自由发言（3 分钟）
-    }
-    else {
-        g_setPmMin = w;
-    }
-    g_setPubMin = BOTC_BvWinner(1, 4, 3);
-    w = BOTC_BvWinner(2, 3, 3);        // 默认 / 平票锚点 = 3（30 秒）；玩家照样可以投 10 / 20 秒
-    if (w == 1) {
-        g_setNomSec = 10;
-    }
-    else {
-        if (w == 3) {
-            g_setNomSec = 30;
-        }
-        else {
-            g_setNomSec = 20;
-        }
-    }
-    // 播报一句：大家知道本局按什么时间走
-    if (g_setPmMin <= 0) {
-        s = "私聊时间：" + "自由发言 3 分钟";
-    }
-    else {
-        s = "私聊时间：" + IntToString(g_setPmMin) + " 分钟";
-    }
-    s = s + " / 公聊时间：" + IntToString(g_setPubMin) + " 分钟 / 提名时间：" + IntToString(g_setNomSec) + " 秒";
-    BOTC_PubAnnounce("【本局设置】" + s);
+    // 本局设置投票已废弃（真人说书由说书人手动控场）
 }
 
 // 得票最多的板子拿了几票（提前结束用：超过本局玩家的一半就直接进入）
@@ -95564,7 +96031,10 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
     }
     for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
         r = g_boardRole[(g_board * 256) + i];
-        if ((r < 0 || r > 174)) {
+        // 【自定义角色放行】（用户 2026-12-05 反馈「自定义剧本随机配板永远不出现自定义角色，拿自定义外来者测试」）：
+        //   魔典底部【随机配板】走 BOTC_Deal → BOTC_PickBoardRoleKind，旧过滤 r>174 把 1000..1199 全跳过。
+        //   现在放行 0..1199。
+        if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
             continue;
         }
         if (BOTC_RoleTeam(r) != t) {
@@ -95625,7 +96095,7 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
         n = 0;
         for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
             r = g_boardRole[(g_board * 256) + i];
-            if ((r < 0 || r > 174)) {
+            if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
                 continue;
             }
             if (BOTC_RoleTeam(r) != t) {
@@ -95662,7 +96132,7 @@ int BOTC_PickBoardRoleKind (int t, int kind) {
         pick = -1;
         for (i = 0; i < g_boardRoleN[g_board]; i += 1) {
             r = g_boardRole[(g_board * 256) + i];
-            if ((r < 0 || r > 174)) {
+            if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
                 continue;
             }
             if (BOTC_RoleTeam(r) != t) {
@@ -96279,7 +96749,7 @@ void BOTC_Deal () {
     int catI;                      // 【善良发座】类别下标
     int catJ;                      // 【善良发座】类别池内下标
     int roleNow;                   // 【善良发座】本次抽到的角色
-    int[80] catR;                  // 【善良发座】按类别分池的善良角色（类别 * 16 + 下标）
+    int[200] catR;                 // 【善良发座】按类别分池的善良角色（类别 * 40 + 下标）
     int[8] catN;                   // 【善良发座】各类别剩余角色数
     int[8] catW;                   // 【善良发座】本次抽签各类别的权重
     int[8] catRoleW;               // 【善良发座】各类别内角色的竞选权重总和
@@ -96544,7 +97014,7 @@ void BOTC_Deal () {
     g_execUsedToday = false;
     libNtve_gf_SetDialogItemText(g_deadBtn, StringToText("死亡标记"), PlayerGroupSingle(g_teller));
     BOTC_BigHintHide(0);       // 新一局：顺手收掉长驻提示（全场）
-    for (i = 0; i < 173; i += 1) {
+    for (i = 0; i < 1200; i += 1) {
         g_scrUsed[i] = false;
     }
 
@@ -97338,7 +97808,7 @@ void BOTC_Deal () {
     onceCount = 0;
     for (i = 0; i < tc; i += 1) {
         r = g_scrRole[i];
-        if (r >= 0 && (g_roleInfoClass[r] == 1 || g_roleInfoClass[r] == 8)) {
+        if (r >= 0 && r <= 174 && (g_roleInfoClass[r] == 1 || g_roleInfoClass[r] == 8)) {
             onceCount = onceCount + 1;
         }
     }
@@ -97568,7 +98038,8 @@ void BOTC_Deal () {
     //   只有没有合格补位角色时才保留超过 2 个，作为兜底。酒鬼的死亡能力认知卡已先行占用名额。
     deathN = 0;
     for (i = 0; i < tc; i += 1) {
-        if (g_scrRole[i] >= 0 && (g_roleInfoClass[g_scrRole[i]] == 4 || g_roleInfoClass[g_scrRole[i]] == 6)) {
+        // 【自定义角色守卫】：g_scrRole[i] 为 1000+ 时 g_roleInfoClass 越界，只在内置范围判 4/6。
+        if (g_scrRole[i] >= 0 && g_scrRole[i] <= 174 && (g_roleInfoClass[g_scrRole[i]] == 4 || g_roleInfoClass[g_scrRole[i]] == 6)) {
             deathN = deathN + 1;
         }
     }
@@ -97577,6 +98048,9 @@ void BOTC_Deal () {
         for (i = 0; i < tc; i += 1) {
             if (g_scrRole[i] < 0) {
                 continue;
+            }
+            if (g_scrRole[i] > 174) {
+                continue;            // 自定义角色无 infoClass 数据，跳过替换判断
             }
             if (g_roleInfoClass[g_scrRole[i]] != 4 && g_roleInfoClass[g_scrRole[i]] != 6) {
                 continue;
@@ -97732,7 +98206,7 @@ void BOTC_Deal () {
     }
     for (i = 0; i < goodN; i += 1) {
         catI = BOTC_GoodCat(goodR[i]);
-        catR[(catI * 16) + catN[catI]] = goodR[i];
+        catR[(catI * 40) + catN[catI]] = goodR[i];
         catN[catI] = catN[catI] + 1;
     }
     for (i = 0; i < goodSeatN; i += 1) {
@@ -97754,7 +98228,7 @@ void BOTC_Deal () {
                 else {
                     roleWType = 0;
                 }
-                roleWSum = BOTC_JrWeight(g_dealJoin[q], catR[(catI * 16) + catJ], roleWType);
+                roleWSum = BOTC_JrWeight(g_dealJoin[q], catR[(catI * 40) + catJ], roleWType);
                 catRoleW[catI] = catRoleW[catI] + roleWSum;
             }
             catW[catI] = BOTC_GoodCatPct(b, catI);
@@ -97813,17 +98287,17 @@ void BOTC_Deal () {
             else {
                 roleWType = 0;
             }
-            roleWPick = roleWPick - BOTC_JrWeight(g_dealJoin[q], catR[(catPick * 16) + catJ], roleWType);
+            roleWPick = roleWPick - BOTC_JrWeight(g_dealJoin[q], catR[(catPick * 40) + catJ], roleWType);
             if (roleWPick <= 0) {
                 break;
             }
         }
-        roleNow = catR[(catPick * 16) + catJ];
+        roleNow = catR[(catPick * 40) + catJ];
         // 【死亡 + 无主动能力者 ≤ 2】（用户 2026-11-24）：
         //   类别 4（"其他"）里混了 一次性信息者(1) / 死亡能力(4) / 无主动能力(6) / 其他镇民(7)。
         //   如果已发放的死亡+无主动数 ≥ 2，且本次抽到的是 4 或 6，只改抽主动能力或其他不限额镇民，
         //   不用持续信息位 / 一次性角色补位；没有合格角色时按保底规则允许突破。
-        if (catPick == 4 && deathN + drunkDeath >= 2 && (g_roleInfoClass[roleNow] == 4 || g_roleInfoClass[roleNow] == 6)) {
+        if (catPick == 4 && deathN + drunkDeath >= 2 && roleNow >= 0 && roleNow <= 174 && (g_roleInfoClass[roleNow] == 4 || g_roleInfoClass[roleNow] == 6)) {
             candN = 5;                // 最多重试 5 次
             while (candN > 0) {
                 // 从类别 4 里挑主动能力或其他不限额镇民，保持前三项配额不变
@@ -97832,8 +98306,9 @@ void BOTC_Deal () {
                 pick = -1;
                 k = 0;
                 for (pass = 0; pass < catN[catPick]; pass += 1) {
-                    r = catR[(catPick * 16) + pass];
-                    if (g_roleInfoClass[r] == 0 || g_roleInfoClass[r] == 3 || g_roleInfoClass[r] == 7) {
+                    r = catR[(catPick * 40) + pass];
+                    // 【自定义角色守卫】：r 为 1000+ 时 g_roleInfoClass[r] 越界，只在内置角色范围内判类别。
+                    if (r >= 0 && r <= 174 && (g_roleInfoClass[r] == 0 || g_roleInfoClass[r] == 3 || g_roleInfoClass[r] == 7)) {
                         k = k + 1;
                         if (RandomInt(1, k) == 1) {
                             pick = r;
@@ -97854,10 +98329,10 @@ void BOTC_Deal () {
         }
         // 发放角色到座位
         catN[catPick] = catN[catPick] - 1;
-        catR[(catPick * 16) + catJ] = catR[(catPick * 16) + catN[catPick]];
+        catR[(catPick * 40) + catJ] = catR[(catPick * 40) + catN[catPick]];
         g_mark[(g_teller * 14) + q] = roleNow + 1;
-        // 【死亡 + 无主动能力者 ≤ 2】：发出去了才计数
-        if (g_roleInfoClass[roleNow] == 4 || g_roleInfoClass[roleNow] == 6) {
+        // 【死亡 + 无主动能力者 ≤ 2】：发出去了才计数（自定义角色 1000+ 无 infoClass 数据，视为非 4/6）
+        if (roleNow >= 0 && roleNow <= 174 && (g_roleInfoClass[roleNow] == 4 || g_roleInfoClass[roleNow] == 6)) {
             deathN = deathN + 1;
         }
         if (roleNow == 14) {
@@ -97894,6 +98369,9 @@ void BOTC_Deal () {
         q = drunkSeats[ei];
         if (q < 2 || tc + ei > 15) {
             continue;
+        }
+        if (g_scrRole[tc + ei] < 0 || g_scrRole[tc + ei] >= 1200) {
+            g_scrRole[tc + ei] = 0;
         }
         g_mark[(g_teller * 14) + q] = g_scrRole[tc + ei] + 1;
         g_tokOn[(((g_teller * 14) + q) * 256) + 8] = true;
@@ -98677,7 +99155,9 @@ void BOTC_BluffRoll () {
     }
     for (i = 0; i < g_boardRoleN[b]; i += 1) {
         r = g_boardRole[(b * 256) + i];
-        if ((r < 0 || r > 174)) {
+        // 【自定义角色放行】（用户 2026-12-05 反馈「自定义剧本随机发放三个不在场角色，应该也会出现自定义不在场镇民/外来者」）：
+        //   旧过滤 r>174 把 1000..1199 自定义角色排除在随机不在场身份外。现在放行 0..1199。
+        if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
             continue;
         }
         if (BOTC_RoleTeam(r) != 0 && BOTC_RoleTeam(r) != 1) {
@@ -98705,7 +99185,10 @@ void BOTC_BluffRoll () {
         if (BOTC_RoleTeam(r) == 1) {
             t = 2;                     // 外来者：只在镇民不足时兜底
         }
-        else if (g_roleInfoClass[r] == 2) {
+        // 【自定义角色保护】（用户 2026-12-05）：g_roleInfoClass 是按内置角色 0..174 设计的数组（[175] 大小），
+        //   自定义角色 r=1000..1199 没有信息分类数据，访问会越界；直接归「其他镇民」层（t=1），
+        //   不走「持续信息位」判定。
+        else if (r <= 174 && g_roleInfoClass[r] == 2) {
             t = 0;                     // 持续信息位：优先保证 1～2 个
         }
         else {
