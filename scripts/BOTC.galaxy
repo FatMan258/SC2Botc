@@ -1333,6 +1333,9 @@ bool[14]    g_cannLocked;      // 已锁定：保持当前阵营，不再被改
 // 【食人族 × 疯子】（用户 2026-11-10）
 bool[14]    g_cannLun;         // 食人族持有的疯子能力处于「认知恶魔」状态
 int[14]     g_cannLunDemon;    // 该座位以为自己是哪个恶魔（角色索引；-1 = 未选）
+// 【食人族 × 酒鬼】（用户 2026-12-04）：死者真身是酒鬼时，食人族获得的能力标记为醉酒。
+//   说书人可从全部镇民中任选一个欺骗食人族，选完后 g_grantDrunkBy 置为 true。
+bool[14]    g_cannDrunkPick;   // 该座位当前正在进行「醉酒获得能力」选择
 // 【食人族复活补发】（用户 2026-11-10）
 bool[14]    g_cannRestore;     // 本座位复活后需要在下一夜重新补发最近处决者的能力
 int[14]     g_faceDone;        // 变脸师 / 借用变脸师能力者：今晚的能力选择已经完成
@@ -2671,6 +2674,7 @@ void   BOTC_AttachCancel (int q);
 void   BOTC_PickAbortAttach (int p);
 void   BOTC_AmnePickOpen (int q);
 void   BOTC_CannPickOpen (int q);
+void   BOTC_CannDrunkPickOpen (int q);
 void   BOTC_FacePickOpen (int q);
 void   BOTC_CogPickOpen (int q, int cogKind);
 void   BOTC_FaceMarkSet (int q, int role);
@@ -20486,6 +20490,7 @@ void BOTC_ResetGameVars () {
         g_cannLun[i] = false;          // 食人族 × 疯子：认知状态归零
         g_cannLunDemon[i] = -1;
         g_cannRestore[i] = false;      // 食人族复活补发标记归零
+        g_cannDrunkPick[i] = false;    // 食人族 × 酒鬼：醉酒获得标记归零
         BOTC_JugglerCancel(i);         // 新局不带入上一局未提交的公开猜测草稿
         g_alsaOpen[i] = false;         // 戏法师（149）
         g_alsaDay[i] = -1;
@@ -34340,6 +34345,27 @@ void BOTC_CannPickOpen (int q) {
     BOTC_PmStore(cp, "【食人族】今日处决结算：先给 " + BOTC_NameStr(q) + " 选一项本剧本角色能力，取消 = 不获得。");
 }
 
+// 【食人族 × 酒鬼】（用户 2026-12-04）：死者真身是酒鬼时，食人族获得的能力视为醉酒。
+//   说书人可从全部镇民中任选一个欺骗食人族（包括酒鬼自以为的那个角色），选完后 g_grantDrunkBy 置为 true。
+void BOTC_CannDrunkPickOpen (int q) {
+    int cp;
+    if (q < 2 || q > 13) {
+        return;
+    }
+    cp = g_teller;
+    g_cannDrunkPick[q] = true;
+    g_pickMode[cp] = 47;
+    g_pickAttachSeat[cp] = q;
+    g_pickTeam = 0;                                   // 只列镇民
+    g_pickAlign = -1;
+    BOTC_PickFilter(cp, false);
+    libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消（不给能力）"), PlayerGroupSingle(cp));
+    DialogControlSetVisible(g_pickClear, PlayerGroupSingle(cp), true);
+    libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("【食人族 × 酒鬼】死者真身是酒鬼：选择食人族以为自己获得的镇民能力（实际醉酒，不会正确生效）"), PlayerGroupSingle(cp));
+    DialogSetVisible(g_pickDlg, PlayerGroupSingle(cp), true);
+    BOTC_PmStore(cp, "【食人族 × 酒鬼】" + BOTC_NameStr(q) + " 吃到了真实身份为酒鬼的玩家：从全部镇民中选一个欺骗他，选完后这份能力自动标记为醉酒（不会正确生效，可编造信息）；取消 = 不获得。");
+}
+
 // 【变脸师（117）】（用户 2026-11-10）：第二夜起每晚由说书人决定是否给予一项镇民能力；
 //   取消 = 今晚不给（下个夜晚仍会询问）；【永久失去】= 本局不再询问这个座位。
 void BOTC_FacePickOpen (int q) {
@@ -34581,6 +34607,13 @@ bool BOTC_PreGrantStep () {
             role = -1;
             if (g_cannFedSeat >= 2 && g_cannFedSeat <= 13) {
                 role = BOTC_SeatTrueRole(g_cannFedSeat);
+            }
+            // 【食人族 × 酒鬼】（用户 2026-12-04）：死者真身是酒鬼(14) 时，不自动获得、不走普通选择；
+            //   改为弹出「从全部镇民中选一个欺骗食人族」的面板，选完后自动标记为醉酒。
+            if (role == 14) {
+                BOTC_PmStore(g_teller, "【食人族 × 酒鬼】" + BOTC_NameStr(q) + " 处决死者 " + BOTC_NameStr(g_cannFedSeat) + " 真身是酒鬼：他以为自己获得了一个镇民能力，但实际醉酒不会正确生效。");
+                BOTC_CannDrunkPickOpen(q);
+                return true;
             }
             // 善良处决 + 食人族清醒健康 → 自动获得死者能力，只提醒、不弹选择面板。
             // 但不能获得与自身真身相同的能力，避免食人族吃食人族等场景绕回自己。
@@ -37819,6 +37852,12 @@ void BOTC_PickChoose (int ob, int idx) {
         g_pickAlign = -1;
         if (idx >= 0) {
             BOTC_AttachGrantOrNest(attachSeat, idx);
+            // 【食人族 × 酒鬼】（用户 2026-12-04）：死者真身是酒鬼时，选完欺骗角色后把这份能力标记为醉酒。
+            if (g_cannDrunkPick[attachSeat]) {
+                g_cannDrunkPick[attachSeat] = false;
+                g_grantDrunkBy[attachSeat] = true;
+                BOTC_PmStore(g_teller, "【食人族 × 酒鬼】已为 " + BOTC_NameStr(attachSeat) + " 发放「" + g_roleName[idx] + "」能力（醉酒状态，不会正确生效）。");
+            }
             // 【小精灵获得能力】（用户 2026-11-10）：确认获得后把目标身上的「疯狂」换成本人身上的「获得能力」token。
             if (q == 49 && attachSeat >= 2 && attachSeat <= 13) {
                 if (g_pixieSeatBy[attachSeat] > 0 && g_pixieSeatBy[attachSeat] <= 13) {
@@ -37833,6 +37872,10 @@ void BOTC_PickChoose (int ob, int idx) {
             }
         }
         else {
+            if (g_cannDrunkPick[attachSeat]) {
+                g_cannDrunkPick[attachSeat] = false;
+                BOTC_PmStore(g_teller, "【食人族 × 酒鬼】已取消：" + BOTC_NameStr(attachSeat) + " 不获得任何能力。");
+            }
             BOTC_AttachCancel(attachSeat);
         }
         return;
@@ -46563,6 +46606,11 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
         return false;
     }
     if (mode == 47 && r == 74) {                  // 食人族
+        return false;
+    }
+    // 【食人族手动选择排除认知偏差本体】（用户 2026-12-04）：酒鬼 14 / 疯子 38 / 提线木偶 93 /
+    //   悟道者 118 是认知偏差状态，不是可借用的能力，候选池里不出现。
+    if (mode == 47 && (r == 14 || r == 38 || r == 93 || r == 118)) {
         return false;
     }
     if (mode == 48 && r == 117) {                 // 变脸师
