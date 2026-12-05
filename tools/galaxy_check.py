@@ -19,8 +19,9 @@ DEFAULT_GALAXY_LIBS = VENDOR_DIR / "galaxy_libs" / "98370"
 GALAXY_LIBS = Path(os.environ.get("BOTC_GALAXY_LIBS", str(DEFAULT_GALAXY_LIBS)))
 # 源脚本是编辑器生成的 MapScript.galaxy 的中间片段，本身不含 include。
 # 检查时在最前面补一行 natives，才能解析 c_stringCase / c_stringReplaceAll 等常量。
-NATIVES_INCLUDE = 'include "TriggerLibs/natives"'
-PREAMBLE_LINES = 1
+# NativeLib 提供 libNtve_gf_* 等原生 UI 库函数的声明和定义，否则调用处全部报 unresolved_function_declaration。
+NATIVES_INCLUDE = 'include "TriggerLibs/natives"\ninclude "TriggerLibs/NativeLib"'
+PREAMBLE_LINES = 2
 
 if str(VENDOR_DIR) not in sys.path:
     sys.path.insert(0, str(VENDOR_DIR))
