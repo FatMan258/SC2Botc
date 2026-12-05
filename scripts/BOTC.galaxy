@@ -64080,7 +64080,9 @@ void BOTC_WakeApply (int q, bool manual) {
     // 【数学家】效果类角色（要选人那种）：中毒 / 酒鬼还用了能力 = 能力被挡下 → 记一格「未正常生效」
     //   信息类的几位改成「说书人给的答案和真身对不上才记」，见 BOTC_MalfNote（用户 2026-09-21）
     // 【数学家 × 提线木偶】（用户 2026-11-12）：提线木偶被唤醒就代表能力未正常生效，记一格。
-    if ((!BOTC_SkillWorks(q) && g_roleTargets[r] > 0 && r != 24 && r != 50 && r != 55 && r != 27) || BOTC_IsMarionette(q)) {
+    // 【守夜人（128）】（用户 2026-12-06）：限次角色唤醒时先问是否发动，摇头不发动时不应标记「未正常生效」；
+    //   改在守夜人确认发动且能力失效时才标记（见 r==128 结算分支）。
+    if ((!BOTC_SkillWorks(q) && g_roleTargets[r] > 0 && r != 24 && r != 50 && r != 55 && r != 27 && r != 128) || BOTC_IsMarionette(q)) {
         BOTC_MalfMark(q);
     }
     // 【被唤醒就直接弹技能面板】（用户 2026-09-20）：教父（39）只在「今天有外来者死」那晚才弹（首夜只听信息）
@@ -65705,6 +65707,7 @@ bool BOTC_HalfImmortalMaybePrompt (int p) {
     int slot;
     int q;
     string names;
+    string origList;
     if (!g_isNight || g_gameOver || g_halfPick || g_redirectSkip) {
         return false;
     }
@@ -65757,7 +65760,18 @@ bool BOTC_HalfImmortalMaybePrompt (int p) {
         }
         names = names + BOTC_NameStr(q);
     }
-    BOTC_ManInfoOpenSeats(p, "【半仙改选】输入一名邪恶玩家座位号作为新的目标（已死亡的邪恶玩家也可以）；候选：" + names, 12);
+    // 【典狱长（163）×半仙（158）】（用户 2026-12-06）：多选角色选了半仙时，说书人需要看到施术者原本选的
+    //   全部目标，否则改选面板上只知道「包含半仙」，看不全其他槽位。基于已保存的原始选择列出完整目标。
+    if (g_choiceOrigOn && g_choiceOrigBy == p) {
+        origList = "";
+        if (g_choiceOrigT1 >= 2) { origList = BOTC_NameStr(g_choiceOrigT1); }
+        if (g_choiceOrigT2 >= 2) { if (StringLength(origList) > 0) { origList = origList + "、"; } origList = origList + BOTC_NameStr(g_choiceOrigT2); }
+        if (g_choiceOrigT3 >= 2) { if (StringLength(origList) > 0) { origList = origList + "、"; } origList = origList + BOTC_NameStr(g_choiceOrigT3); }
+        BOTC_ManInfoOpenSeats(p, "【半仙改选】施术者原本选了：" + origList + "；输入一名邪恶玩家座位号替换其中的半仙（已死亡的邪恶玩家也可以）；候选：" + names, 12);
+    }
+    else {
+        BOTC_ManInfoOpenSeats(p, "【半仙改选】输入一名邪恶玩家座位号作为新的目标（已死亡的邪恶玩家也可以）；候选：" + names, 12);
+    }
     g_miRole = 815;
     g_miKind = 0;
     DialogControlSetSize(g_miEdit, PlayerGroupSingle(g_teller), 240, 41);
@@ -65767,7 +65781,12 @@ bool BOTC_HalfImmortalMaybePrompt (int p) {
     DialogControlSetVisible(g_miEdit3, PlayerGroupSingle(g_teller), false);
     DialogControlSetVisible(g_miEdit4, PlayerGroupSingle(g_teller), false);
     BOTC_Notice(g_teller, "【半仙】" + BOTC_NameStr(p) + " 选择了半仙：请输入一名邪恶玩家作为新的选择目标。");
-    BOTC_PmStore(g_teller, "【半仙】" + BOTC_NameStr(p) + " 的选择包含半仙 " + BOTC_NameStr(half) + "；请改指一名邪恶玩家（可含已死亡，候选：" + names + "）。原选择不得重复作为其他目标槽。");
+    if (g_choiceOrigOn && g_choiceOrigBy == p) {
+        BOTC_PmStore(g_teller, "【半仙】" + BOTC_NameStr(p) + " 原本选了 " + origList + "，其中第 " + IntToString(slot) + " 个目标是半仙 " + BOTC_NameStr(half) + "；请改指一名邪恶玩家替换该槽位（可含已死亡，候选：" + names + "）。其余目标保持不变，新目标不得与其他槽位重复。");
+    }
+    else {
+        BOTC_PmStore(g_teller, "【半仙】" + BOTC_NameStr(p) + " 的选择包含半仙 " + BOTC_NameStr(half) + "；请改指一名邪恶玩家（可含已死亡，候选：" + names + "）。原选择不得重复作为其他目标槽。");
+    }
     BOTC_GrimRender(g_teller);
     return true;
 }
@@ -68066,6 +68085,8 @@ void BOTC_SkillConfirmCore (int p) {
         g_tokOn[(((g_teller * 14) + p) * 256) + 147] = true;
         BOTC_GrimRender(g_teller);
         if (!BOTC_SkillWorks(p)) {
+            // 守夜人确认发动了能力但因中毒/酒鬼/提线木偶失效 → 才记一格「未正常生效」（用户 2026-12-06）
+            BOTC_MalfMark(p);
             BOTC_PmStore(g_teller, "【守夜人】" + BOTC_NameStr(p) + " 中毒/酒鬼/提线木偶：这次能力失效，目标不会收到任何信息；一次性机会已消耗（他原本选择了 " + BOTC_NameStr(t) + "）。");
             return;
         }
