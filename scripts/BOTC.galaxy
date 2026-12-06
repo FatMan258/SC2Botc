@@ -31246,6 +31246,9 @@ g_tokName[119] = "即将被处决（军团）"; g_tokShort[119] = "即将被处�
     // 【戏子（改）（169）】善良醉酒标记（用户 2026-11-28）
     g_tokName[217] = "醉酒（戏子（改））";    g_tokShort[217] = "醉酒";        g_tokIcon[217] = "botc_tk169.dds"; g_tokRole[217] = 169;
     g_tokName[218] = "交换身份（狸猫）"; g_tokShort[218] = "交换"; g_tokIcon[218] = "botc_tk170.dds"; g_tokRole[218] = 170;
+    // 【蛊雕（162）· 已使用】（用户 2026-12-07）：蛊雕每局限一次改变方向的能力被消耗后放在角色标记旁；
+    //   无论是清醒成功改向（与199同时存在）还是中毒/醉酒时尝试改向（只放这枚，不放199），都算消耗。
+    g_tokName[219] = "已使用（蛊雕）"; g_tokShort[219] = "已使用"; g_tokIcon[219] = "botc_tk162.dds"; g_tokRole[219] = 162;
 
     // 【token 面板排序】名字全部登记完之后生成一次：按用户指定的置顶顺序，其余名称升序
     BOTC_TokOrderBuild();
@@ -41075,6 +41078,14 @@ bool BOTC_TokHidden (int t, int ob) {
     if (t == 212) {
         return true;
     }
+    // 【盘璇（蛊雕）200】只用来记蛊雕的飞行坐标，魔典和 token 面板都不显示（用户 2026-12-07）。
+    if (t == 200) {
+        return true;
+    }
+    // 【已使用（蛊雕）219】只用来记改向能力是否消耗，魔典和 token 面板都不显示（用户 2026-12-07）。
+    if (t == 219) {
+        return true;
+    }
     if (t == 18 || g_tokName[t] == "") {
         return true;
     }
@@ -41129,6 +41140,14 @@ bool BOTC_IsHiddenTok (int t) {
     }
     // 【死人票 · 投票标记 212】内部记账，所有人（含说书人）都不可见。
     if (t == 212) {
+        return true;
+    }
+    // 【盘璇（蛊雕）200】只用来记蛊雕的飞行坐标，圆桌小格和魔典座位列表都不画（用户 2026-12-07）。
+    if (t == 200) {
+        return true;
+    }
+    // 【已使用（蛊雕）219】只用来记改向能力是否消耗，圆桌小格和魔典座位列表都不画（用户 2026-12-07）。
+    if (t == 219) {
         return true;
     }
     // 14 / 15 = 善良 / 邪恶（用户 2026-09-20：重新启用 ---- 这两个 token 现在是能打的）
@@ -51281,6 +51300,10 @@ void BOTC_NanaLinkCheck (int victim) {
     if (gm == kid) {
         return;
     }
+    // 【方古转化】（用户 2026-12-07）：他没死、只是变成邪恶的方古 → 不是真死，祖母不联动。
+    if (victim == g_fangSkipSeat) {
+        return;
+    }
     if (BOTC_SeatDead(gm)) {
         return;
     }
@@ -51291,7 +51314,8 @@ void BOTC_NanaLinkCheck (int victim) {
     BOTC_MarkDeathQuietSrc(gm, 1, 0, 22);      // 祖母：孙子被恶魔杀 → 打「死亡（祖母·孙子）」
     BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【祖母】孙子 " + BOTC_NameStr(victim) + " 被恶魔杀死 → 祖母 " + BOTC_NameStr(gm) + " 一起死亡。");
-    BOTC_PmInfo(g_who[gm], "【信息】你的孙子死了，你也跟着一起死。");
+    // 【祖母不再私下告知孙子死亡信息】（用户 2026-12-07）：祖母本人的死亡是公开的（天亮红叉 + 系统播报），
+    //   不再向祖母本人私聊发「你的孙子死了」这类提示，避免通过私聊泄露信息与暴露身份。
 }
 
 //==================================================================================================
@@ -66320,7 +66344,11 @@ void BOTC_GudiaoOpen (int p) {
         return;
     }
     // 已经改过方向、能力当前失效或电脑玩家：不需要再询问方向，直接按既定方向结算。
-    if (g_tokOn[(((g_teller * 14) + p) * 256) + 199] || !BOTC_SkillWorks(p) || BOTC_SeatIsComputer(p)) {
+    // 【已使用（蛊雕）219】（用户 2026-12-07）：每局限一次的改向能力已被消耗（含中毒/醉酒时尝试改向那次），
+    //   之后不再询问，直接按当前方向结算。
+    //   注意：中毒/醉酒 / 活尸 / 电脑玩家仍要询问改向 ----
+    //   玩家点「是」时，虽然方向不会变，但每局限一次的能力按新规则被消耗（放219记账）。
+    if (g_tokOn[(((g_teller * 14) + p) * 256) + 199] || g_tokOn[(((g_teller * 14) + p) * 256) + 219] || BOTC_SeatIsComputer(p)) {
         BOTC_GudiaoApply(p, false);
         return;
     }
@@ -66373,13 +66401,24 @@ void BOTC_GudiaoApply (int p, bool change) {
     if (p < 2 || p > 13) {
         return;
     }
+    // 【已使用（蛊雕）219】（用户 2026-12-07）：
+    //   蛊雕中毒 / 醉酒 / 活尸时点「改变方向」：方向不改变、不放置199，但每局限一次的能力被消耗，
+    //   放219记账，之后不再询问。蛊毒也不移动（沿用原失效口径）。
     if (!BOTC_SkillWorks(p)) {
-        BOTC_PmStore(g_teller, "【蛊雕】" + BOTC_NameStr(p) + " 中毒 / 醉酒 / 活尸，蛊毒没有移动，方向机会也没有消耗。");
+        if (change && !g_tokOn[(((g_teller * 14) + p) * 256) + 219]) {
+            g_tokOn[(((g_teller * 14) + p) * 256) + 219] = true;
+            BOTC_PmStore(g_teller, "【蛊雕】" + BOTC_NameStr(p) + " 中毒 / 醉酒 / 活尸中尝试改变方向：方向没有改变，但每局限一次的改变方向能力已被消耗。");
+            BOTC_GrimRender(g_teller);
+        }
+        else {
+            BOTC_PmStore(g_teller, "【蛊雕】" + BOTC_NameStr(p) + " 中毒 / 醉酒 / 活尸，蛊毒没有移动，方向机会也没有消耗。");
+        }
         return;
     }
     dir = 1;
-    if (change && !g_tokOn[(((g_teller * 14) + p) * 256) + 199]) {
+    if (change && !g_tokOn[(((g_teller * 14) + p) * 256) + 199] && !g_tokOn[(((g_teller * 14) + p) * 256) + 219]) {
         g_tokOn[(((g_teller * 14) + p) * 256) + 199] = true;
+        g_tokOn[(((g_teller * 14) + p) * 256) + 219] = true;
         BOTC_PmStore(g_teller, "【蛊雕】" + BOTC_NameStr(p) + " 改变方向：此后按逆时针寻找下一名存活镇民。");
     }
     else {
@@ -66474,6 +66513,7 @@ void BOTC_GudiaoSourceGone (int q) {
     }
     g_gdPrev[q] = 0;
     g_tokOn[(((g_teller * 14) + q) * 256) + 199] = false;
+    g_tokOn[(((g_teller * 14) + q) * 256) + 219] = false;
     BOTC_GrimRender(g_teller);
 }
 
@@ -77673,12 +77713,17 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
 void BOTC_GudiaoSwapState (int x, int y) {
     int q;
     int t;
+    bool b;
     if (x < 1 || x > 13 || y < 1 || y > 13 || x == y) {
         return;
     }
     t = g_gdPrev[x];
     g_gdPrev[x] = g_gdPrev[y];
     g_gdPrev[y] = t;
+    // 【已使用（蛊雕）219】跟着人一起换座位（用户 2026-12-07）
+    b = g_tokOn[(((g_teller * 14) + x) * 256) + 219];
+    g_tokOn[(((g_teller * 14) + x) * 256) + 219] = g_tokOn[(((g_teller * 14) + y) * 256) + 219];
+    g_tokOn[(((g_teller * 14) + y) * 256) + 219] = b;
     for (q = 1; q <= 13; q += 1) {
         if (g_gdBy[q] == x) {
             g_gdBy[q] = y;
