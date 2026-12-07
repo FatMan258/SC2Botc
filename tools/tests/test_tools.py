@@ -907,7 +907,7 @@ class IntroNameFlowTests(unittest.TestCase):
         self.assertIn("g_seatInfoLbl = BOTC_NewLabel(g_boardDlg, 900, 36, 980, 956", source)
         self.assertIn('StringToText("取消")', source)
         self.assertIn("BOTC_BoardStartCancel();", source)
-        self.assertIn("TimerStart(g_tIntro, 20.0, false, c_timeGame);", source)
+        self.assertIn("TimerStart(g_tIntro, 30.0, false, c_timeGame);", source)
         self.assertIn("TimerStart(g_tStartCd, 1.0, true, c_timeGame);", source)
         self.assertIn("g_startCdSec = g_startCdSec - 1;", source)
         count_render = source[source.index("void BOTC_BoardStartCdRender () {"):]
@@ -952,7 +952,7 @@ class IntroNameFlowTests(unittest.TestCase):
         self.assertIn("BOTC_ClearAllLogs();", intro_begin)
         self.assertLess(
             intro_begin.index("BOTC_ClearAllLogs();"),
-            intro_begin.index("TimerStart(g_tIntro, 20.0, false, c_timeGame);"),
+            intro_begin.index("TimerStart(g_tIntro, 30.0, false, c_timeGame);"),
         )
         custom_show = source[source.index("void BOTC_CustomShowEditor () {"):]
         custom_show = custom_show[: custom_show.index("\n}\n") + 3]
@@ -1198,9 +1198,9 @@ class MergeRegressionTests(unittest.TestCase):
             encoding="utf-8-sig"
         )
         for marker in (
-            "string[174]  g_roleName;",
+            "string[1200] g_roleName;",
             'g_roleName[167] = "梼杌";',
-            'g_roleName[173] = "私货商人·邪恶茶会";',
+            'g_roleName[173] = "邪恶茶会";',
             "g_roleTeam[173] = 5;",
             "g_tipRoleAt[167] = 21024;",
             "g_tipRoleAt[173] = 21158;",
@@ -1242,7 +1242,7 @@ class MergeRegressionTests(unittest.TestCase):
 
         wake_hint = self._function_text(source, "void BOTC_WakeListHint () {")
         self.assertIn("if (o == BOTC_NightOrder(152) && g_legacyOn[173]", wake_hint)
-        self.assertIn('base = "私货商人·邪恶茶会";', wake_hint)
+        self.assertIn('base = "邪恶茶会";', wake_hint)
 
         text_unit_end = self._function_text(
             source, "int BOTC_TextUnitEnd (string s, int i, int n) {"
@@ -1518,7 +1518,15 @@ class MergeRegressionTests(unittest.TestCase):
         assign = pukka.index("g_pukkaSeat = t;")
         self.assertLess(guard, assign)
         self.assertIn("上一次正常生效时选择的", pukka)
-        self.assertIn("仍保持中毒", pukka)
+        self.assertIn("保留中毒标记但暂时恢复能力", pukka)
+        self.assertIn("g_pukkaFrom = p;", pukka)
+
+        poison = source.index("bool BOTC_SeatIsPoisonedOther (int q) {")
+        poison_end = source.index("bool BOTC_LleechPoisonOn () {", poison)
+        poison_body = source[poison:poison_end]
+        self.assertIn("+ 63] && BOTC_PukkaPoisonOn()", poison_body)
+        self.assertIn("g_pukkaEval = 1;", source)
+        self.assertIn("r = BOTC_AbilityWorks(p, 44);", source)
 
         confirm = source.index("void BOTC_SkillConfirm (int p) {")
         pukka_branch = source.index("if (r == 44) {", confirm)
@@ -1544,17 +1552,29 @@ class MergeRegressionTests(unittest.TestCase):
             "BOTC_DemonStrike(p, 44, old, false);",
             "+ 63] = false;",
             "g_pukkaSeat = 0;",
+            "g_pukkaFrom = 0;",
             "死亡标记：普卡",
             "撤掉中毒（普卡）",
         ):
             self.assertIn(marker, helper)
+
+    def test_guhuo_grant_wake_ignores_exorcist_block(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        start = source.index("bool BOTC_GuhuoNightCheck (int q, int role) {")
+        end = source.index("void BOTC_GuhuoExecCheck (int q) {", start)
+        helper = source[start:end]
+        self.assertIn("BOTC_SeatTrueRole(q) == 168", helper)
+        self.assertIn("g_grantRoleBy[q] == role + 1", helper)
+        self.assertIn("!BOTC_GuhuoNightCheck(q, role)", source)
 
     def test_recent_custom_role_jinxes_are_listed(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
         self.assertIn("string[156] g_jinxText;", source)
-        self.assertIn("g_jinxCount = 152;", source)
+        self.assertIn("g_jinxCount = 153;", source)
         pairs = {
             (int(a), int(b))
             for a, b in re.findall(
@@ -1589,6 +1609,7 @@ class MergeRegressionTests(unittest.TestCase):
             (172, 79),
             (172, 105),
             (172, 128),
+            (168, 84),
         ):
             self.assertIn(frozenset(pair), normalized)
 
