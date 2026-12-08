@@ -372,6 +372,7 @@ int         g_dwTitle;
 int         g_dwLbl;
 int         g_dwYes;
 int         g_dwNo;
+int         g_dwX;
 bool[14]    g_dwPending;       // 每个物理玩家是否正开着求死确认框
 int[14]     g_dwKind;          // 仅保留 1 = 本人求死
 int[14]     g_dwFrom;          // 求死发起人座位
@@ -380,17 +381,22 @@ int         g_dwLegTitle;
 int         g_dwLegLbl;
 int         g_dwLegYes;
 int         g_dwLegNo;
+int         g_dwLegX;
 bool        g_dwLegAsk;        // 说书人确认框正在等待回答
 int         g_dwLegSess;       // 当晚军团统一私聊频道
-int         g_dwLegSeat;       // 本次进入军团夜序的座位
-int         g_dwLegNight;      // 已处理过的夜号，防止取消后重复弹窗
+int         g_dwLegSeat;       // 本次发起求死的军团座位（0 = 无发起人）
+int         g_dwLegNight;      // 已处理过的夜号，防止取消后重复集合 / 投票
+bool        g_dwLegCutPending; // 集合 / 投票结束后，还需打开一次正常军团刀人面板
+bool[14]    g_dwLegGroup;      // 本次被临时集合的军团座位，仅用于精确收回
 // 【军团投票 · 罂粟种植者 / 魔术师存活】不唤醒、不建群聊；全体真实军团投票。
 int         g_dwVoteDlg;
 int         g_dwVoteTitle;
 int         g_dwVoteLbl;
 int         g_dwVoteYes;
 int         g_dwVoteNo;
+int         g_dwVoteX;
 bool        g_dwVoteOpen;
+bool        g_dwVoteTellerHidden; // 说书人手动收起计票板后，本次倒计时不再自动重弹
 int         g_dwVoteSec;       // 0.5 秒倒计时拍数
 int         g_dwVoteTotal;     // 所有在座真实军团，含死亡座位
 int         g_dwVoteYesN;
@@ -454,7 +460,7 @@ int         g_revPickMode;          // 2 = 正在选择一次性伪装目标；�
 int         g_revSelA;
 int         g_revSelB;
 bool        g_revPairPick;          // 正在使用通用双座位面板选择初始同伴
-bool        g_revFirstNightPending; // 首夜黄昏革命者配对尚未完成，优先于普通夜序
+bool        g_revFirstNightPending; // 首夜黄昏革命者配对尚未完成；点击自动唤醒下一个后才打开面板
 int         g_revAskA;
 int         g_revAskB;
 bool        g_revAskSession;
@@ -3116,6 +3122,7 @@ void   BOTC_CultChoiceSettle ();             // 天亮仍未作答 → 不改变
 int    BOTC_LegionMarkFor (int who, int hide1, int hide2);   // 把军团位置标进某人自己那份魔典（hide1/hide2 = 屏蔽掉的座位）
 void   BOTC_LegionLunaticApply (int hide1, int hide2);       // 假军团（疯子）：按说书人填的两个座位屏蔽
 void   BOTC_MiCancelApply ();                 // 真人说书答题框点「取消」时补的动作（军团那步要收尾）
+void   BOTC_MiUserCancelApply ();             // 仅玩家点击【取消】/ X：首夜天使取消选人要移除天使
 void   BOTC_InfoPopupClosePending ();          // 首夜固定信息弹窗（疯子假爪牙 / 书生等人）随唤离场时按取消收掉
 void   BOTC_TestHag (int role);                // 【测试】-熬恶魔 / -熬疯子 / -熬酒鬼 / -熬双子 / -熬钟表匠
 void   BOTC_SeatDump (int q);                  // 【测试】-看1 ~ -看12：查看某个座位的身份 / 阵营 / 标记
@@ -3399,6 +3406,7 @@ void   BOTC_DWLegionAnswer (bool yes);
 void   BOTC_DWLegionKillAll ();
 void   BOTC_DWLegionDissolve ();
 void   BOTC_DWLegionNext (bool fromVote);
+void   BOTC_DWLegionOpenCut ();
 bool   BOTC_DWVoteSpecial ();
 void   BOTC_DWVoteBuild ();
 void   BOTC_DWVoteOpen ();
@@ -5115,6 +5123,8 @@ text BOTC_KeyColor (text t) {
     t = BOTC_PutWord(t, "哈迪寂亚", Color(255, 0, 0));
     t = BOTC_PutWord(t, "哨兵", Color(255, 215, 0));
     t = BOTC_PutWord(t, "圣洁之魂", Color(255, 215, 0));
+    t = BOTC_PutWord(t, "天使", Color(255, 215, 0));
+    t = BOTC_PutWord(t, "革命者", Color(255, 215, 0));
     t = BOTC_PutWord(t, "赏金猎人", Color(0, 191, 255));
     t = BOTC_PutWord(t, "小精灵", Color(0, 191, 255));
     t = BOTC_PutWord(t, "告密者", Color(0, 191, 255));
@@ -11565,7 +11575,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         BOTC_DWAnswer(p, true);
         return true;
     }
-    if (c == g_dwNo) {
+    if (c == g_dwNo || c == g_dwX) {
         BOTC_DWAnswer(p, false);
         return true;
     }
@@ -11579,6 +11589,18 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             BOTC_DWVoteClick(p, false);
             return true;
         }
+        if (c == g_dwVoteX) {
+            if (p == g_teller) {
+                // 说书人的 X 只收起计票板，不结束全场投票，也不解除夜序等待。
+                g_dwVoteTellerHidden = true;
+                DialogSetVisible(g_dwVoteDlg, PlayerGroupSingle(g_teller), false);
+            }
+            else {
+                // 玩家关闭投票框不视为同意；保留未投票状态，超时统一按反对处理。
+                DialogSetVisible(g_dwVoteDlg, PlayerGroupSingle(p), false);
+            }
+            return true;
+        }
     }
     // 【军团 · 夜晚统一询问】仅说书人可操作
     if (p == g_teller && g_dwLegAsk) {
@@ -11586,7 +11608,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             BOTC_DWLegionAnswer(true);
             return true;
         }
-        if (c == g_dwLegNo) {
+        if (c == g_dwLegNo || c == g_dwLegX) {
             BOTC_DWLegionAnswer(false);
             return true;
         }
@@ -12812,7 +12834,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         if (c == g_miCancel) {
             if (p == g_teller) {
                 DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
-                BOTC_MiCancelApply();       // 军团那步点取消 = 不屏蔽（疯子看到所有队友）
+                BOTC_MiUserCancelApply();   // 军团那步点取消 = 不屏蔽（疯子看到所有队友）
             }
             return true;
         }
@@ -12820,7 +12842,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         if (c == g_miX) {
             if (p == g_teller) {
                 DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
-                BOTC_MiCancelApply();
+                BOTC_MiUserCancelApply();
             }
             return true;
         }
@@ -13837,7 +13859,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     if (c == g_miCancel) {
         if (p == g_teller) {
             DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
-            BOTC_MiCancelApply();       // 军团那步点取消 = 不屏蔽（疯子看到所有队友）
+            BOTC_MiUserCancelApply();   // 军团那步点取消 = 不屏蔽（疯子看到所有队友）
         }
         return true;
     }
@@ -13845,7 +13867,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     if (c == g_miX) {
         if (p == g_teller) {
             DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
-            BOTC_MiCancelApply();
+            BOTC_MiUserCancelApply();
         }
         return true;
     }
@@ -20390,6 +20412,10 @@ void BOTC_GameStartGo () {
     BOTC_LegacyAnnounce();         // 【传奇角色】正式开局把这一局板上带的传奇角色播一句
     // 【首夜唤醒提示】（用户 2026-11-04）：正式开始直接进第 1 夜，不经过 BOTC_NightGo，
     //   这里补写一次「今晚可以唤醒谁、按什么顺序」，否则首夜说书人私聊里没有这份清单。
+    //   先登记革命者待办供清单显示；此处只做状态登记，真正弹窗仍等第一次点【自动唤醒下一个】。
+    if (first && g_legacyOn[178]) {
+        BOTC_RevFirstNightBegin();
+    }
     g_wakeHintSent = false;
     BOTC_WakeListHint();
     g_wakeHintSent = true;
@@ -20762,12 +20788,15 @@ void BOTC_ResetGameVars () {
         g_dwFrom[i] = 0;
         g_dwVoteDone[i] = false;
         g_dwVoteAgree[i] = false;
+        g_dwLegGroup[i] = false;
     }
     g_dwLegAsk = false;
     g_dwLegSess = 0;
     g_dwLegSeat = 0;
     g_dwLegNight = 0;
+    g_dwLegCutPending = false;
     g_dwVoteOpen = false;
+    g_dwVoteTellerHidden = false;
     g_dwVoteSec = 0;
     g_dwVoteTotal = 0;
     g_dwVoteYesN = 0;
@@ -31869,11 +31898,11 @@ g_tokName[119] = "即将被处决（军团）"; g_tokShort[119] = "即将被处�
     g_tokName[219] = "已使用（蛊雕）"; g_tokShort[219] = "已使用"; g_tokIcon[219] = "botc_tk162.dds"; g_tokRole[219] = 162;
     // 【天使（177）】（用户 2026-12-07）：庇护在征得新手玩家同意后放置，天使移除时清除；
     //   不好的事只作惩罚提示，由说书人在惩罚结束时手动撤掉，不自动判定责任或结算惩罚。
-    g_tokName[220] = "庇护（天使）"; g_tokShort[220] = "庇护"; g_tokIcon[220] = "botc_role177.dds"; g_tokRole[220] = 177;
-    g_tokName[221] = "不好的事（天使）"; g_tokShort[221] = "不好的事"; g_tokIcon[221] = "botc_role177.dds"; g_tokRole[221] = 177;
-    // 【革命者（178）】222 标识公开同伴；223 提示每局一次的错误登记尚未使用。
-    g_tokName[222] = "革命者同伴"; g_tokShort[222] = "同伴"; g_tokIcon[222] = "botc_role178.dds"; g_tokRole[222] = 178;
-    g_tokName[223] = "被当作其他"; g_tokShort[223] = "当作其他"; g_tokIcon[223] = "botc_role178.dds"; g_tokRole[223] = 178;
+    g_tokName[220] = "庇护（天使）"; g_tokShort[220] = "庇护"; g_tokIcon[220] = "botc_tk220.dds"; g_tokRole[220] = 177;
+    g_tokName[221] = "不好的事（天使）"; g_tokShort[221] = "不好的事"; g_tokIcon[221] = "botc_tk220.dds"; g_tokRole[221] = 177;
+    // 【革命者（178）】222 仅作内部配对记账，不在魔典 / 圆桌 / token 面板显示；223 显示错误登记伪装。
+    g_tokName[222] = "革命者同伴"; g_tokShort[222] = "同伴"; g_tokIcon[222] = "botc_tk223.dds"; g_tokRole[222] = 178;
+    g_tokName[223] = "被当作其他"; g_tokShort[223] = "当作其他"; g_tokIcon[223] = "botc_tk223.dds"; g_tokRole[223] = 178;
 
     // 【token 面板排序】名字全部登记完之后生成一次：按用户指定的置顶顺序，其余名称升序
     BOTC_TokOrderBuild();
@@ -33268,6 +33297,11 @@ void BOTC_PhaseUiForceClose (bool keepPanels) {
     }
     BOTC_HdHide();
     BOTC_ManualDeathCancel();
+    g_dwLegCutPending = false;
+    g_dwVoteTellerHidden = false;
+    for (q = 2; q <= 13; q += 1) {
+        g_dwLegGroup[q] = false;
+    }
     if (g_dwLegAsk) {
         g_dwLegAsk = false;
         g_dwLegSeat = 0;
@@ -33690,7 +33724,7 @@ void BOTC_FakeRender () {
                 if (!g_fakeTok[((q * 256) + t)]) {
                     continue;
                 }
-                if (t == 18 || g_tokName[t] == "") {
+                if (t == 18 || t == 222 || g_tokName[t] == "") {
                     continue;
                 }
                 isD = false;
@@ -33795,7 +33829,7 @@ void BOTC_FakeRandomMarks () {
         for (k = 0; k < cnt; k += 1) {
             for (guard = 0; guard < 40; guard += 1) {
                 t = RandomInt(0, 255);
-                if (t == 18 || t == 119 || g_tokName[t] == "") {
+                if (t == 18 || t == 119 || t == 222 || g_tokName[t] == "") {
                     continue;
                 }
                 // 【空剧本放行】(用户 2026-12-08)：当前剧本角色池为空时 BOTC_BoardHasRole() 对任何身份都返回 false，
@@ -37034,7 +37068,7 @@ void BOTC_GrimRender (int ob) {
     n = 0;
     for (k = 0; k < 2; k += 1) {
         for (t = 0; t < 256; t += 1) {
-            if (t == 18 || t == 212 || g_tokName[t] == "") {
+            if (t == 18 || t == 212 || t == 222 || g_tokName[t] == "") {
                 continue;
             }
             if (snap) {
@@ -37150,6 +37184,10 @@ void BOTC_GrimRender (int ob) {
         n = 0;
         for (k = 0; k < 2; k += 1) {
             for (t = 0; t < 256; t += 1) {
+                // 222 是革命者内部配对槽，任何魔典视图（含偷看、快照和伪造）都不显示。
+                if (t == 222) {
+                    continue;
+                }
                 // 【间谍 / 寡妇偷看：现在 token 全都能看】（用户 2026-10-04 要求解除旧限制）：
                 //   这里原来有一层过滤（`ob == g_peekNoTok` + `BOTC_PeekTokVisible`）——
                 //   只放行「真身 / 阵营」两类标记，其余 token 一律不显示。现在整段拿掉，
@@ -42664,9 +42702,10 @@ bool BOTC_TokHidden (int t, int ob) {
         return true;
     }
     // 【死人票 · 投票标记 212】内部记账，所有人（含说书人）都不可见。
-    if (t == 212) {
+    if (t == 212 || t == 222) {
         return true;
     }
+    // 222「革命者同伴」只供 BOTC_RevTokSync / 换位与配对逻辑内部使用，不在魔典或圆桌显示。
     // 119 由军团结算自动维护；这里允许已放置的标记在圆桌上显示。
     // 面板候选由 BOTC_TokVisibleFor 隐藏，手动切换由 BOTC_TokToggleAt 拦截。
     if (t == 119 && ob == g_teller) {
@@ -42685,7 +42724,7 @@ bool BOTC_TokHidden (int t, int ob) {
     }
     // 【天使（177）· 庇护 / 不好的事】：天使是传奇角色，不在普通角色板上，不能走下面的 RoleOnBoard 过滤。
     //   这里只负责让已放置的标记正常显示；面板是否列出由 BOTC_TokVisibleFor 按天使开关和当前座位单独判断。
-    if (t == 220 || t == 221 || t == 222 || t == 223) {
+    if (t == 220 || t == 221 || t == 223) {
         return false;
     }
     // 【饱餐（食人族）206】（用户 2026-11-10）：食人族不在场时只记账、不显示；
@@ -42737,8 +42776,8 @@ bool BOTC_IsHiddenTok (int t) {
     if (t == 18) {
         return true;               // 内部记账槽（镇长弹刀）
     }
-    // 【死人票 · 投票标记 212】内部记账，所有人（含说书人）都不可见。
-    if (t == 212) {
+    // 【死人票 · 投票标记 212】与革命者同伴 222 均为内部记账，所有人（含说书人）都不可见。
+    if (t == 212 || t == 222) {
         return true;
     }
     // 【盘璇（蛊雕）200】只用来记蛊雕的飞行坐标，圆桌小格和魔典座位列表都不画（用户 2026-12-07）。
@@ -42751,7 +42790,7 @@ bool BOTC_IsHiddenTok (int t) {
     }
     // 【天使（177）· 庇护 / 不好的事】：这里只遍历已经放在座位上的标记，两个都放行；
     //   天使关闭后仍在惩罚中的「不好的事」不能被普通角色板过滤藏掉。
-    if (t == 220 || t == 221 || t == 222 || t == 223) {
+    if (t == 220 || t == 221 || t == 223) {
         return false;
     }
     // 14 / 15 = 善良 / 邪恶（用户 2026-09-20：重新启用 ---- 这两个 token 现在是能打的）
@@ -44455,6 +44494,7 @@ void BOTC_DWBuild () {
     libNtve_gf_SetDialogItemAcceptMouse(g_dwLbl, false, PlayerGroupAll());
     g_dwYes = BOTC_NewButton(g_dwDlg, 280, 54, 70, 184, "确认");
     g_dwNo = BOTC_NewButton(g_dwDlg, 280, 54, 450, 184, "取消");
+    g_dwX = BOTC_NewButton(g_dwDlg, 30, 26, 786, 6, "X");
 
     DialogCreate(860, 330, c_anchorCenter, 0, 0, false);
     g_dwLegDlg = DialogLastCreated();
@@ -44466,6 +44506,7 @@ void BOTC_DWBuild () {
     libNtve_gf_SetDialogItemAcceptMouse(g_dwLegLbl, false, PlayerGroupAll());
     g_dwLegYes = BOTC_NewButton(g_dwLegDlg, 330, 58, 55, 210, "决定全部军团死亡");
     g_dwLegNo = BOTC_NewButton(g_dwLegDlg, 330, 58, 475, 210, "取消并继续正常刀人");
+    g_dwLegX = BOTC_NewButton(g_dwLegDlg, 30, 26, 846, 6, "X");
     BOTC_DWVoteBuild();
 }
 
@@ -44481,7 +44522,8 @@ void BOTC_DWVoteBuild () {
     libNtve_gf_SetDialogItemAcceptMouse(g_dwVoteLbl, false, PlayerGroupAll());
     g_dwVoteYes = BOTC_NewButton(g_dwVoteDlg, 330, 58, 55, 228, "同意死亡");
     g_dwVoteNo = BOTC_NewButton(g_dwVoteDlg, 330, 58, 475, 228, "反对并继续刀人");
-    // 说书人没有投票按钮，只把同一个弹窗当实时计票板。
+    g_dwVoteX = BOTC_NewButton(g_dwVoteDlg, 30, 26, 846, 6, "X");
+    // 说书人没有投票按钮，只把同一个弹窗当实时计票板；X 仅关闭说书人的计票视图。
     DialogControlSetVisible(g_dwVoteYes, PlayerGroupSingle(g_teller), false);
     DialogControlSetVisible(g_dwVoteNo, PlayerGroupSingle(g_teller), false);
 }
@@ -44520,6 +44562,11 @@ void BOTC_DWOpenSelf (int p) {
         BOTC_NoticeSub(p, "只有军团、利维坦、普卡、僵怖、牙噶巴卜可以使用【想要死亡】。");
         return;
     }
+    // 已真正死亡的非军团恶魔不能重复求死；僵怖首次假死时 SeatDead=false，仍可申请穿透假死。
+    if (r != 94 && BOTC_SeatDead(q)) {
+        BOTC_NoticeSub(p, "你已经真正死亡，不能再次使用【想要死亡】。");
+        return;
+    }
     if (g_dwWant[q]) {
         BOTC_NoticeSub(p, "你已经确认想要死亡，不能反悔；将在今天夜晚结算。");
         return;
@@ -44555,6 +44602,10 @@ void BOTC_DWAnswer (int p, bool yes) {
     }
     if (g_dwWant[q]) {
         BOTC_NoticeSub(p, "你已经确认想要死亡，不能反悔。");
+        return;
+    }
+    if (r != 94 && BOTC_SeatDead(q)) {
+        BOTC_NoticeSub(p, "你已经真正死亡，不能再次使用【想要死亡】。");
         return;
     }
     g_dwWant[q] = true;
@@ -44622,7 +44673,7 @@ bool BOTC_DWLegionPending () {
     int q;
     for (q = 2; q <= 13; q += 1) {
         if (g_dwWant[q] && g_dwRole[q] == 94 && BOTC_SeatRealRole(q) == 94
-            && g_seatOn[q] && g_who[q] >= 1) {
+            && g_seatOn[q] && g_who[q] >= 1 && BOTC_PlayerHere(g_who[q])) {
             return true;
         }
     }
@@ -44633,7 +44684,7 @@ int BOTC_DWLegionFirstSeat () {
     int q;
     for (q = 2; q <= 13; q += 1) {
         if (g_dwWant[q] && g_dwRole[q] == 94 && BOTC_SeatRealRole(q) == 94
-            && g_seatOn[q] && g_who[q] >= 1) {
+            && g_seatOn[q] && g_who[q] >= 1 && BOTC_PlayerHere(g_who[q])) {
             return q;
         }
     }
@@ -44668,16 +44719,20 @@ void BOTC_DWLegionOpen () {
     string body;
     g_dwLegAsk = true;
     g_dwLegNight = g_nightNum;
+    g_dwLegCutPending = false;
     firstP = 0;
     n = 0;
     s = 0;
+    for (q = 2; q <= 13; q += 1) {
+        g_dwLegGroup[q] = false;
+    }
     // 集合所有在座真实军团，包括已死亡但未退出游戏的座位；疯子 / 提线木偶及借来的军团能力不加入。
     for (q = 2; q <= 13; q += 1) {
         if (BOTC_SeatRealRole(q) != 94 || !g_seatOn[q]) {
             continue;
         }
         p = g_who[q];
-        if (p < 1 || p > 13 || p == g_teller) {
+        if (p < 1 || p > 13 || p == g_teller || !BOTC_PlayerHere(p)) {
             continue;
         }
         if (firstP == 0) {
@@ -44690,7 +44745,9 @@ void BOTC_DWLegionOpen () {
         }
         if (s >= 1 && s <= 13 && g_member[(s * 14) + p]) {
             n += 1;
+            g_dwLegGroup[q] = true;
             g_awake[q] = true;
+            g_autoWoke[q] = true;
             g_wokeTonight[q] = true;
             if (BOTC_NightOrderOf(q) > g_wakeCurrentOrd) {
                 g_wakeCurrentOrd = BOTC_NightOrderOf(q);
@@ -44719,52 +44776,95 @@ void BOTC_DWLegionNext (bool fromVote) {
     q = g_dwLegSeat;
     g_dwLegSeat = 0;
     BOTC_DWLegionClearRequests();
+    // 只收回本次为集体赴死临时集合的军团，不能误收说书人手动唤醒的其他玩家。
     if (!fromVote) {
         for (i = 2; i <= 13; i += 1) {
-            if (i != q && g_awake[i]) {
-                BOTC_WakeApply(i, false);
+            if (g_dwLegGroup[i]) {
+                g_dwLegGroup[i] = false;
+                if (g_awake[i]) {
+                    BOTC_WakeApply(i, false);
+                }
+                // 收回群聊只是结束集合，不撤销今晚已经处理过的军团夜序。
+                g_autoWoke[i] = true;
+                g_wokeTonight[i] = true;
             }
         }
     }
-    if (q >= 2 && q <= 13 && BOTC_SeatRealRole(q) == 94 && !BOTC_SeatDead(q)) {
-        // 取消只结束集体赴死，不跳过存活军团本身的夜间刀人：回到原技能面板。
+    for (i = 2; i <= 13; i += 1) {
+        if (BOTC_SeatRealRole(i) == 94) {
+            // 普通非唤醒节点本夜已经走过；若需继续刀人，只由下方一次性待办重开。
+            g_manualDeathDone[i] = true;
+        }
+    }
+    for (i = 2; i <= 13; i += 1) {
+        if (BOTC_SeatRealRole(i) == 94 && g_seatOn[i] && BOTC_PlayerHere(g_who[i]) && !BOTC_SeatDead(i)) {
+            q = i;
+            break;
+        }
+    }
+    if (q >= 2 && q <= 13) {
+        // 取消只结束集体赴死，不跳过存活军团本身的夜间刀人。
+        // 军团原本就是非唤醒多选节点，不能调用 BOTC_WakeToggle（94 的 g_roleAct = 0）。
+        g_dwLegCutPending = true;
         g_autoWoke[q] = true;
-        g_autoLast = q;
+        g_autoLast = 0;
         g_wakeDone = false;
-        if (!fromVote && g_awake[q]) {
-            // 群聊阶段只设置了参会唤醒标记，尚未执行普通军团的私聊 / 技能初始化。
-            g_awake[q] = false;
-        }
-        if (!g_awake[q]) {
-            BOTC_WakeToggle(q);
-        }
-        if (g_mySess[g_who[q]] <= 0 || !g_sessAlive[g_mySess[g_who[q]]]) {
-            BOTC_TellerPmTo(q);
-        }
         BOTC_Notice(g_teller, "【军团 · 想要死亡】已取消，本次申请已清除；现在继续军团正常刀人。");
     }
     else {
-        // 发起人已经死亡：没有可继续的正常刀人，直接结束这个专用夜序步骤。
+        g_dwLegCutPending = false;
         g_autoLast = 0;
-        if (q >= 2 && q <= 13) {
-            g_autoWoke[q] = true;
-        }
-        BOTC_Notice(g_teller, "【军团 · 想要死亡】已取消，本次申请已清除；已死亡的军团不再进行正常刀人。");
+        BOTC_Notice(g_teller, "【军团 · 想要死亡】已取消，本次申请已清除；没有仍可行动的军团。");
     }
     BOTC_WakeRender();
+    // 取消 / 未通过后立即回到原有军团刀人面板；待办只负责这一次重开。
+    if (g_dwLegCutPending) {
+        BOTC_DWLegionOpenCut();
+    }
+}
+
+void BOTC_DWLegionOpenCut () {
+    int q;
+    int i;
+    if (!g_dwLegCutPending || g_mdOpen || g_mdAsk) {
+        return;
+    }
+    q = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (BOTC_SeatRealRole(i) == 94 && g_seatOn[i] && BOTC_PlayerHere(g_who[i]) && !BOTC_SeatDead(i)) {
+            q = i;
+            break;
+        }
+    }
+    g_dwLegCutPending = false;
+    if (q < 2) {
+        return;
+    }
+    for (i = 2; i <= 13; i += 1) {
+        if (BOTC_SeatRealRole(i) == 94) {
+            g_manualDeathDone[i] = true;
+        }
+    }
+    g_nightCursorOrd = BOTC_NightOrder(94);
+    BOTC_ManualDeathOpen(q, 94);
+    BOTC_PmStore(g_teller, "【军团】回到正常夜序：请选择本次军团刀人目标；确认或取消后继续推进夜晚。");
 }
 
 void BOTC_DWLegionKillAll () {
     int q;
     int i;
     g_dwLegSeat = 0;
+    g_dwLegCutPending = false;
     for (i = 2; i <= 13; i += 1) {
-        if (g_awake[i]) {
-            BOTC_WakeApply(i, false);
+        if (g_dwLegGroup[i]) {
+            g_dwLegGroup[i] = false;
+            if (g_awake[i]) {
+                BOTC_WakeApply(i, false);
+            }
         }
     }
     for (q = 2; q <= 13; q += 1) {
-        if (BOTC_SeatRealRole(q) != 94 || !g_seatOn[q]) {
+        if (BOTC_SeatRealRole(q) != 94 || !g_seatOn[q] || !BOTC_PlayerHere(g_who[q])) {
             continue;
         }
         if (BOTC_SeatDead(q)) {
@@ -44779,6 +44879,11 @@ void BOTC_DWLegionKillAll () {
         }
     }
     BOTC_DWLegionClearRequests();
+    for (i = 2; i <= 13; i += 1) {
+        if (BOTC_SeatRealRole(i) == 94) {
+            g_manualDeathDone[i] = true;
+        }
+    }
     BOTC_CheckWin();
     BOTC_WakeRender();
 }
@@ -44831,13 +44936,16 @@ void BOTC_DWVoteRender () {
         + "。通过需要 " + IntToString(need) + " 票（2/3，向上取整）。\n剩余 " + IntToString(left)
         + " 秒；未操作视为反对。投票后不可更改。";
     libNtve_gf_SetDialogItemText(g_dwVoteLbl, StringToText(body), PlayerGroupAll());
-    DialogSetVisible(g_dwVoteDlg, PlayerGroupSingle(g_teller), true);
+    if (!g_dwVoteTellerHidden) {
+        DialogSetVisible(g_dwVoteDlg, PlayerGroupSingle(g_teller), true);
+    }
 }
 
 void BOTC_DWVoteOpen () {
     int q;
     int p;
     g_dwVoteOpen = true;
+    g_dwVoteTellerHidden = false;
     g_dwVoteSec = 30;                 // 30 个 0.5 秒 = 15 秒
     g_dwVoteTotal = 0;
     g_dwVoteYesN = 0;
@@ -44850,9 +44958,9 @@ void BOTC_DWVoteOpen () {
     DialogSetVisible(g_dwVoteDlg, PlayerGroupAll(), false);
     DialogControlSetVisible(g_dwVoteYes, PlayerGroupAll(), false);
     DialogControlSetVisible(g_dwVoteNo, PlayerGroupAll(), false);
-    // 分母是所有在座真实军团，包含已死亡座位；只有仍在线的客户端能实际点票，其余超时算反对。
+    // 分母是所有仍在座且未退出的真实军团，包含已死亡但未离场座位；离线者超时算反对。
     for (q = 2; q <= 13; q += 1) {
-        if (!g_seatOn[q] || BOTC_SeatRealRole(q) != 94) {
+        if (!g_seatOn[q] || BOTC_SeatRealRole(q) != 94 || !BOTC_PlayerHere(g_who[q])) {
             continue;
         }
         g_dwVoteTotal += 1;
@@ -44919,7 +45027,7 @@ void BOTC_DWVoteFinish () {
     }
     missing = "";
     for (q = 2; q <= 13; q += 1) {
-        if (g_seatOn[q] && BOTC_SeatRealRole(q) == 94 && !g_dwVoteDone[q]) {
+        if (g_seatOn[q] && BOTC_PlayerHere(g_who[q]) && BOTC_SeatRealRole(q) == 94 && !g_dwVoteDone[q]) {
             missing = missing + BOTC_NameStr(q) + " ";
         }
     }
@@ -64895,7 +65003,7 @@ void BOTC_AngelRemove (int reason) {
         return;
     }
     g_legacyOn[177] = false;
-    // 手动移除时若还开着庇护多选面板，一并取消；追责面板与惩罚队列不受影响。
+    // 移除时若还开着庇护多选面板，一并取消；追责面板与惩罚队列不受影响。
     if (g_angelPickMode == 1) {
         BOTC_AngelCloseTarget();
     }
@@ -64919,7 +65027,10 @@ void BOTC_AngelRemove (int reason) {
             " 人，天使自动离开游戏，庇护效果终止。");
     }
     else if (reason == 2) {
-        BOTC_PubAnnounce("【传奇角色】本次庇护目标全部拒绝，天使自动离开游戏，庇护效果终止。");
+        BOTC_PubAnnounce("【传奇角色】本次庇护目标全部拒绝，天使已被移出游戏，庇护效果终止。");
+    }
+    else if (reason == 3) {
+        BOTC_PubAnnounce("【传奇角色】说书人取消了首夜庇护选择，天使已被移出游戏，庇护效果终止。");
     }
     else {
         BOTC_PubAnnounce("【传奇角色】天使已被移除，庇护效果终止。");
@@ -65294,15 +65405,30 @@ int BOTC_RevOther (int q) {
 }
 
 bool BOTC_RevSeatValid (int q) {
-    int p;
+    // 测试模式会补出不绑定真实客户端的座位（g_who 可能为电脑或 0）。
+    // 革命者需要能在单人测试中选择这些座位；正式局仍只认当前在座且未退出的座位。
     if (q < 2 || q > 13 || !g_seatOn[q]) {
         return false;
     }
-    p = g_who[q];
-    if (p < 1 || p > 13 || PlayerType(p) == 0) {
+    if (BOTC_TargetLeft(q)) {
         return false;
     }
+    if (!g_fakeSeatsOn) {
+        if (!BOTC_PlayerHere(g_who[q])) {
+            return false;
+        }
+    }
     return true;
+}
+
+bool BOTC_RevSeatAutoAgree (int q) {
+    int p;
+    p = g_who[q];
+    if (p < 1 || p > 13) {
+        return true;
+    }
+    // 测试假座位 / 电脑座位没有可操作的玩家客户端，直接视为同意，避免邀请流程卡死。
+    return (PlayerType(p) != 1 || PlayerStatus(p) == 2 || !BOTC_PlayerHere(p));
 }
 
 void BOTC_RevBuildDialogs () {
@@ -65381,6 +65507,10 @@ void BOTC_RevOpenPairPicker () {
         BOTC_Notice(g_teller, "【革命者】10 秒正式开始倒计时结束并进入首夜黄昏后才能选择同伴。");
         return;
     }
+    if (!g_legacyOn[178]) {
+        BOTC_Notice(g_teller, "【革命者】已从本局移除，不再打开同伴选择；如需恢复，请在传奇角色列表中重新启用。");
+        return;
+    }
     if (g_revAskSession || g_revChoiceMode != 0) {
         return;
     }
@@ -65398,7 +65528,12 @@ void BOTC_RevOpenPairPicker () {
     g_skillPicking[1] = true;
     DialogSetVisible(g_skillDlg[1], PlayerGroupSingle(g_who[1]), true);
     BOTC_SkillRender(1);
-    BOTC_Notice(g_teller, "【革命者】请选择两名真实阵营相同的在座玩家；两人无需相邻，死亡玩家也可以选择。");
+    if (g_fakeSeatsOn) {
+        BOTC_Notice(g_teller, "【革命者】测试模式：可选择任意两个已补出的在座座位（含无客户端的测试座位），真实阵营需相同；测试座位会自动同意。");
+    }
+    else {
+        BOTC_Notice(g_teller, "【革命者】请选择两名真实阵营相同的在座玩家；两人无需相邻，死亡但未退出的玩家也可以选择。");
+    }
 }
 
 void BOTC_RevPairPickerClose () {
@@ -65457,15 +65592,13 @@ void BOTC_RevFirstNightBegin () {
         g_revFirstNightPending = false;
         return;
     }
+    // 进入首夜时只登记夜序待办，不抢在说书人操作前自动弹窗。
+    // 第一次点击【自动唤醒下一个】时，由 BOTC_AutoWakeNext() 打开双座位选择面板。
     g_revFirstNightPending = true;
-    if (g_revPairPick || g_revAskSession || g_revChoiceMode != 0 || g_mdOpen || g_mdAsk) {
-        return;
-    }
-    BOTC_RevOpenPairPicker();
 }
 
 // 首夜黄昏是入夜后的第一个行动时段，先于爪牙 / 恶魔信息和普通角色夜序。
-// 革命者先完成双座位邀请；其流程结束后，同阶段的天使才打开庇护候选面板。
+// 革命者在第一次点击【自动唤醒下一个】时开始；其流程结束后，同阶段的天使才打开庇护候选面板。
 void BOTC_FirstNightDuskBegin () {
     if (g_nightNum != 1 || (!g_legacyOn[177] && !g_legacyOn[178])) {
         return;
@@ -65574,7 +65707,7 @@ void BOTC_RevAskBegin () {
         }
         g_revAskState[q] = 1;
         g_revAskTicks[q] = 30;
-        if (BOTC_SeatIsComputer(q)) {
+        if (BOTC_RevSeatAutoAgree(q)) {
             g_revAskState[q] = 2;
         }
         else {
@@ -65676,8 +65809,12 @@ void BOTC_RevPairEstablish () {
         BOTC_RevAskCancel();
         return;
     }
-    DialogSetVisible(g_revConsentDlg, PlayerGroupSingle(g_who[a]), false);
-    DialogSetVisible(g_revConsentDlg, PlayerGroupSingle(g_who[b]), false);
+    if (!BOTC_RevSeatAutoAgree(a)) {
+        DialogSetVisible(g_revConsentDlg, PlayerGroupSingle(g_who[a]), false);
+    }
+    if (!BOTC_RevSeatAutoAgree(b)) {
+        DialogSetVisible(g_revConsentDlg, PlayerGroupSingle(g_who[b]), false);
+    }
     g_revAskSession = false;
     g_revAskA = 0;
     g_revAskB = 0;
@@ -66446,7 +66583,9 @@ void BOTC_RevTick () {
             if (g_revAskTicks[q] <= 0) {
                 g_revAskState[q] = 2;
                 g_revAskTicks[q] = 0;
-                DialogSetVisible(g_revConsentDlg, PlayerGroupSingle(g_who[q]), false);
+                if (!BOTC_RevSeatAutoAgree(q)) {
+                    DialogSetVisible(g_revConsentDlg, PlayerGroupSingle(g_who[q]), false);
+                }
                 BOTC_PmStore(g_teller, "【革命者】" + BOTC_NameStr(q) + " 15 秒内未选择，已默认同意。");
             }
         }
@@ -66489,11 +66628,15 @@ void BOTC_RevMidToggle () {
     }
     if (g_legacyOn[178]) {
         g_legacyOn[178] = false;
+        // 与普通传奇角色一致：切换后立即重绘当前行，不必关闭面板重新打开。
+        BOTC_LegacyPanelRender();
         BOTC_RevRemove(true);
         BOTC_PmInfo(g_teller, "【革命者】已关闭；配对与当前伪装解除，已消耗次数仍保留到新一局。");
         return;
     }
     g_legacyOn[178] = true;
+    // 先刷新「未添加 → 已添加」；若下面继续打开伪装面板，关闭后也会看到已更新的列表状态。
+    BOTC_LegacyPanelRender();
     if (BOTC_RevIsPair(g_revA) && BOTC_RevIsPair(g_revB)) {
         if (g_revMaskOn || !g_revUsed) {
             target = g_revA;
@@ -66507,7 +66650,7 @@ void BOTC_RevMidToggle () {
         }
         return;
     }
-    BOTC_Notice(g_teller, "【革命者】已启用；10 秒开局倒计时结束并进入首夜黄昏后，会优先请你选择两名无需相邻的同阵营玩家。任一方拒绝将直接移除革命者，15 秒未选择默认同意。");
+    BOTC_Notice(g_teller, "【革命者】已启用；进入首夜后不会自动弹窗，请点击【自动唤醒下一个】开始选择两名无需相邻的同阵营玩家。任一方拒绝将直接移除革命者，15 秒未选择默认同意。");
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -66744,6 +66887,8 @@ bool BOTC_NonWakeOrderStep (int beforeOrd) {
     bool lm;
     int lmOrd;
     int lmScore;
+    int dwOrd;
+    int dwScore;
     int ygSeat;
     best = 0;
     bestOrd = 0;
@@ -66763,6 +66908,26 @@ bool BOTC_NonWakeOrderStep (int beforeOrd) {
             if (beforeOrd <= 0 || lmScore <= beforeOrd) {
                 lm = true;
             }
+        }
+    }
+    // 【军团 · 想要死亡】集合 / 投票占 +5，正常军团刀人占 +6；取消后的刀人待办也走这个位置。
+    dwOrd = BOTC_NightOrder(94);
+    if (dwOrd <= 0) {
+        dwOrd = BOTC_NoOtherOf(94);
+    }
+    if (dwOrd <= 0) {
+        dwOrd = 50;
+    }
+    dwScore = (dwOrd * 10) + 5;
+    if (!g_dwLegCutPending && (!BOTC_DWLegionPending() || g_dwLegNight == g_nightNum)) {
+        dwOrd = 0;
+    }
+    if (dwOrd > 0 && (beforeOrd <= 0 || dwScore <= beforeOrd)) {
+        if (best < 2 || dwScore < bestOrd) {
+            best = 94;
+            bestOrd = dwScore;
+            bestRole = 94;
+            bestFarm = false;
         }
     }
     BOTC_BuildSeatList();
@@ -66882,6 +67047,32 @@ bool BOTC_NonWakeOrderStep (int beforeOrd) {
         else {
             BOTC_PmStore(g_teller, "【小怪宝】爪牙已在恶人频道集合：确认由谁照看小怪宝（换人请改「是恶魔（小怪宝）」标记），随后点【唤醒下一个】选择今晚因小怪宝死亡的玩家。");
             g_lmPendNight = g_nightNum;
+        }
+        return true;
+    }
+    // 94 是虚拟节点编号，不是座位号；只有军团求死候选胜出时 best 才会被赋成 94。
+    if (best == 94) {
+        if ((dwOrd) > g_nightCursorOrd) {
+            g_nightCursorOrd = dwOrd;
+        }
+        if (g_dwLegCutPending) {
+            BOTC_DWLegionOpenCut();
+        }
+        else {
+            q = BOTC_DWLegionFirstSeat();
+            if (q < 2) {
+                return false;
+            }
+            g_dwLegSeat = q;
+            g_autoOn = true;
+            g_autoLast = 0;
+            g_wakeDone = false;
+            if (BOTC_DWVoteSpecial()) {
+                BOTC_DWVoteOpen();
+            }
+            else {
+                BOTC_DWLegionOpen();
+            }
         }
         return true;
     }
@@ -67188,25 +67379,7 @@ void BOTC_AutoWakeNext () {
     if (BOTC_AutoWakeEvilStep()) {
         return;
     }
-    // 【军团 × 想要死亡】（2026-12-08）：独立于普通存活角色扫描。
-    //   已死亡但未退出的真军团仍可发起和参与，因此不能被 BOTC_WakeSkipNow 的死者规则跳过。
-    if (BOTC_DWLegionPending() && g_dwLegNight != g_nightNum) {
-        q = BOTC_DWLegionFirstSeat();
-        if (q >= 2) {
-            g_autoOn = true;
-            g_dwLegSeat = q;
-            g_autoLast = q;
-            g_autoWoke[q] = true;
-            if (BOTC_DWVoteSpecial()) {
-                BOTC_DWVoteOpen();
-            }
-            else {
-                BOTC_DWLegionOpen();
-            }
-            BOTC_WakeRender();
-            return;
-        }
-    }
+    // 军团求死统一在 BOTC_NonWakeOrderStep 的 94 夜序虚拟节点处理，不能在入夜后抢先集合。
     // 下一个：今晚还没轮到过、在夜间顺序表里、而且允许唤醒的人里面，顺序最靠前的那个
     best = 0;
     bestOrd = 0;
@@ -67627,6 +67800,7 @@ void BOTC_AutoWakeNext () {
         return;
     }
     // 非唤醒夜序节点：到点提示说书人打死亡 token；农夫到点才弹选人面板。
+    // 军团求死 +5 与正常军团刀人 +6 也在其中统一排序。
     if (BOTC_NonWakeOrderStep(stepOrd)) {
         BOTC_WakeRender();
         return;
@@ -77256,10 +77430,12 @@ void BOTC_SkillCancel (int p) {
         DialogSetVisible(g_judgeDlg, PlayerGroupAll(), false);
     }
     if (p == 1 && g_revPairPick) {
-        BOTC_RevPairPickerClose();
-        if (g_revFirstNightPending) {
-            BOTC_Notice(g_teller, "【革命者】首夜配对仍未完成；点击夜间顺序面板的【唤醒下一个】可重新打开选择。");
-        }
+        // 说书人主动取消首夜 / 配对选择：不是稍后重选，而是本局直接移除革命者。
+        // 阶段切换的强制关窗走 BOTC_RevPairPickerClose / BOTC_RevRemove，不经过这个按钮分支。
+        g_legacyOn[178] = false;
+        BOTC_RevRemove(false);
+        BOTC_PubAnnounce("【革命者】说书人取消了本次同伴选择，革命者已从本局移除，不再重新发起结对。");
+        BOTC_LegacyPanelRender();
         return;
     }
     // 【小怪宝 / 造谣者 / 赏金猎人】说书人点【取消】= 这一次不发动（用户 2026-11-10）
@@ -96727,7 +96903,7 @@ void BOTC_ApplyRoleTipsAll () {
     g_tipLine[21182] = "10 秒正式开始倒计时结束并进入首个夜晚的黄昏阶段后，革命者优先于其他普通夜序处理。说书人在双座位目标面板选择两名在座、不同且真实阵营相同的玩家；无需相邻，死亡但仍在座的玩家也可选择。";
     g_tipLine[21183] = "点选第二名玩家时立即检查真实阵营，最终确认以及双方同意建立关系后还会再次校验。阵营不同、座位无效或状态失效时不会建立配对；确认选人后须双方同意，任一方拒绝会取消结伴并直接移除革命者，15 秒未选择则默认同意。";
     g_tipLine[21184] = "每局游戏限一次，你可以使被标记了“被当作其他”的玩家之一被当作另一个角色和/或阵营，然后移除“被当作其他”提示标记。";
-    g_tipLine[21185] = "双方均明确同意或超时默认同意后才建立同伴关系。准备阶段不提前弹窗，也不会因为尚未完成革命者配对而阻止正式开始；仅取消选人或阵营复查失败时可通过“唤醒下一个”重开面板，拒绝并移除后不能再次选择。";
+    g_tipLine[21185] = "双方均明确同意或超时默认同意后才建立同伴关系。准备阶段和进入首夜时都不自动弹窗，也不会因为尚未完成革命者配对而阻止正式开始；进入首夜后，说书人第一次点击“自动唤醒下一个”才打开选人面板。取消选人或阵营复查失败时可再次通过“唤醒下一个”重开面板，拒绝并移除后不能再次选择。";
     g_tipLine[21186] = "【提示标记】";
     g_tipLine[21187] = "【革命者同伴】在两名玩家均明确同意或超时默认同意并建立同伴关系后放置，可分别放在两名玩家的角色标记旁，用于标识这一对共享真实阵营的同伴。";
     g_tipLine[21188] = "革命者被中途移除、新开一局或说书人明确解除同伴关系时移除；玩家死亡不自动移除。换位时仍按座位上的同伴关系保留。";
@@ -96735,7 +96911,7 @@ void BOTC_ApplyRoleTipsAll () {
     g_tipLine[21190] = "放置条件：放置在成为“革命者”的这两名玩家的角色标记中间。";
     g_tipLine[21191] = "移除时机：当说书人选择触发革命者的效果，使其中一人被其他玩家当作错误的角色和/或阵营后，将此标记移除；革命者被移除或新一局重置时也清除。";
     g_tipLine[21192] = "【说书人裁定】";
-    g_tipLine[21193] = "首夜黄昏阶段优先处理革命者配对；两名候选必须在座、处于不同座位且真实阵营相同，不要求相邻，也不能选择同一座位。伪装或查验显示的阵营不能替代真实阵营校验。";
+    g_tipLine[21193] = "首夜黄昏阶段，革命者在第一次点击“自动唤醒下一个”时优先处理；完成前不会越过革命者唤醒天使或普通角色。两名候选必须在座、处于不同座位且真实阵营相同，不要求相邻，也不能选择同一座位。伪装或查验显示的阵营不能替代真实阵营校验。";
     g_tipLine[21194] = "每局一次的“被当作其他”只改变查验时的角色和/或阵营登记，不改变真实角色与真实阵营；使用后移除对应标记。";
     g_tipLine[21195] = "若有改变阵营的能力作用于革命者，说书人可以让该能力不生效，或让两名同伴一起改变阵营。";
     g_tipLine[21196] = "需要协助理解游戏时，说书人可以在夜里同时唤醒两名同伴；这不等同于常规夜间行动。";
@@ -100186,23 +100362,24 @@ bool BOTC_TokMarkedFor (int ob, int t);  // 前置声明：天使 token 可见�
 bool BOTC_TokVisibleFor (int ob, int t) {
     // 【手动标记面板不再列出】（用户 2026-11-11）：处决 / 夜间·其他 死亡分类、通用醉酒、无敌
     //   只由系统或死亡流程自动使用，玩家与说书人都不再手动点选。
-    if (t == 10 || t == 22 || t == 24 || t == 176) {
+    if (t == 10 || t == 22 || t == 24 || t == 176 || t == 222) {
         return false;
     }
+    // 222「革命者同伴」只用于内部配对计算，任何观察者与伪造魔典都不列出。
     // 【即将被处决（军团）119】：只由军团结算自动维护，说书人面板始终隐藏，包括伪造魔典。
     if (t == 119 && ob == g_teller) {
         return false;
     }
     // 【伪造魔典 token 面板】（用户 2026-11-07）：伪造面板列全部具名 token，不按板子过滤。
     if (g_tokFake) {
-        return (t != 18 && t != 212 && g_tokName[t] != "");
+        return (t != 18 && t != 212 && t != 222 && g_tokName[t] != "");
     }
     // 【天使（177）】：开启时两枚都能手动放置；关闭后只允许当前选中座位上已经存在的标记继续显示，
     //   这样「不好的事」可以保留到惩罚结束并由说书人撤掉，而「庇护」不会继续出现在候选列表里。
     if (t == 220 || t == 221) {
         return g_legacyOn[177] || BOTC_TokMarkedFor(ob, t);
     }
-    if (t == 222 || t == 223) {
+    if (t == 223) {
         return g_legacyOn[178] || BOTC_TokMarkedFor(ob, t);
     }
     return !BOTC_TokHidden(t, ob);
@@ -100382,9 +100559,10 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
     int cogR;
     // 【即将被处决（军团）119】：说书人不能通过面板、圆桌或伪造魔典手动增删；
     //   自动结算直接维护 g_tokOn，不经过这个入口。
-    if (ob == g_teller && t == 119) {
+    if (t == 222 || (ob == g_teller && t == 119)) {
         return;
     }
+    // 222 是内部配对槽，任何观察者都不能通过手动入口增删；系统同步仍直接写 g_tokOn。
     // 【伪造魔典 token】（用户 2026-11-07）：只改伪造数据，不触发任何真实对局结算。
     if (g_tokFake) {
         if (ob != g_teller) {
@@ -100393,7 +100571,7 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
         if (seat < 2 || seat > 13 || t < 0 || t > 255) {
             return;
         }
-        if (t == 18 || t == 212 || g_tokName[t] == "") {
+        if (t == 18 || t == 212 || t == 222 || g_tokName[t] == "") {
             return;
         }
         // 【善良 / 邪恶 相克】（用户 2026-11-08）：同一玩家身上不能同时存在这两枚，
@@ -100419,8 +100597,8 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
     if (seat < 2 || seat > 13) {
         return;
     }
-    if (ob == g_teller && (t == 222 || t == 223)) {
-        // 222 = 同伴配对，223 = 伪装；均由革命者专属面板维护，不能直接翻转 token。
+    if (ob == g_teller && t == 223) {
+        // 223 = 伪装，由革命者专属面板维护，不能直接翻转 token。
         if (!BOTC_RevIsPair(g_revA) || !BOTC_RevIsPair(g_revB)) {
             BOTC_RevOpenSeatPick(1);
             return;
@@ -100693,11 +100871,12 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
 
 void BOTC_TokClearAll (int ob) {
     int t;
-    // 119 由系统维护；说书人的「清除全部」也不能删掉它，其他观察者仍清理自己的标记。
+    // 119 由军团系统维护，222 由革命者配对系统维护；说书人的「清除全部」也不能删掉它们，
+    // 其他观察者仍清理自己的普通标记。
     // 【伪造魔典】（用户 2026-11-07）：只清伪造数据。
     if (g_tokFake) {
         for (t = 0; t < 256; t += 1) {
-            if (!(ob == g_teller && t == 119)) {
+            if (t != 222 && !(ob == g_teller && t == 119)) {
                 g_fakeTok[((g_tokWho[ob] * 256) + t)] = false;
             }
         }
@@ -100706,7 +100885,7 @@ void BOTC_TokClearAll (int ob) {
         return;
     }
     for (t = 0; t < 256; t += 1) {
-        if (!(ob == g_teller && t == 119)) {
+        if (t != 222 && !(ob == g_teller && t == 119)) {
             g_tokOn[(((ob * 14) + g_tokWho[ob]) * 256) + t] = false;
             // 【抄录魔典 · 本人标记写进快照】（用户 2026-11-20）：抄录后显示的是快照，清除也要清快照行。
             if (g_grimSnapOn[ob]) {
@@ -105268,6 +105447,17 @@ bool BOTC_LegionPendBlock () {
 }
 
 // 真人说书答题框点「取消」：只有军团那一步需要收尾（不屏蔽，疯子看到所有队友）
+void BOTC_MiUserCancelApply () {
+    // 只有说书人主动点【取消】/ X 才走这里；收回唤醒、阶段切换等自动清理仍直接调用
+    // BOTC_MiCancelApply，不能把它们误判成取消首夜庇护并额外公聊移除。
+    if (g_miRole == 816 && g_mdRole == 177 && g_angelPickMode == 1 && g_isNight && g_nightNum == 1) {
+        BOTC_AngelRemove(3);
+        BOTC_LegacyPanelRender();
+        return;
+    }
+    BOTC_MiCancelApply();
+}
+
 void BOTC_MiCancelApply () {
     int seat;
     int i;

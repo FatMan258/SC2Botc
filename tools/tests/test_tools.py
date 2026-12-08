@@ -1621,12 +1621,39 @@ class MergeRegressionTests(unittest.TestCase):
             "BOTC_HasAbility(g_skillT1[seat], 156)",
             "BOTC_HasAbility(g_skillT2[seat], 156)",
             'if (BOTC_HasAbility(t, 86)) {',
-            "BOTC_MalfNote(t, \"悟道者被邪恶能力影响后改变角色\");",
+            "BOTC_WudTryTrigger(q, src);",
             "role == 163 && BOTC_BoardHasRole(163)",
             "if (mode == 21 && r == 162) {",
             "if (BOTC_ActRoleOf(p) == 100 && BOTC_LleechHostMode(p)) {",
         ):
             self.assertIn(marker, source)
+        wud_change = source[
+            source.index("void BOTC_WudChangePick (int role) {") :
+        ]
+        wud_change = wud_change[: wud_change.index("\n}")]
+        self.assertNotIn("BOTC_MalfNote", wud_change)
+
+    def test_angel_first_night_cancel_and_all_reject_remove(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        cancel = source[source.index("void BOTC_MiUserCancelApply () {") :]
+        cancel = cancel[: cancel.index("\n}")]
+        self.assertIn("g_miRole == 816", cancel)
+        self.assertIn("g_angelPickMode == 1", cancel)
+        self.assertIn("g_isNight && g_nightNum == 1", cancel)
+        self.assertIn("BOTC_AngelRemove(3);", cancel)
+        self.assertIn("BOTC_LegacyPanelRender();", cancel)
+
+        ask_finish = source[source.index("void BOTC_AngelAskFinish () {") :]
+        ask_finish = ask_finish[: ask_finish.index("\n}")]
+        self.assertIn("BOTC_AngelRemove(2);", ask_finish)
+        self.assertIn("天使已被移出游戏", source)
+
+        phase_close = source[source.index("void BOTC_PhaseUiForceClose (") :]
+        phase_close = phase_close[: phase_close.index("\n}")]
+        self.assertIn("BOTC_ManualDeathCancel();", phase_close)
+        self.assertNotIn("BOTC_MiUserCancelApply", phase_close)
 
     def test_newer_role_descriptions_use_full_card_format(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
