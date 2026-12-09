@@ -76,7 +76,7 @@ rg -n -F -m 20 'BOTC_CheckWin' scripts\BOTC.galaxy
 4. 修改后逐条走确认、取消、收回、超时、换座、来源死亡和说书人手动代操作。
 5. 死亡改动检查阻挡、保护、假死、复活、公开文本、token 和胜利检查的先后。
 6. 运行 `tools/botc.cmd check`；涉及角色规格时同时运行 `role audit`。
-7. 运行 `build`、`inspect`，核对整图检查无 error；不自动启动游戏。
+7. 默认不运行 `build`；用户明确要求构建或发布时，再运行 `build`、`inspect` 并核对整图检查无 error。不自动启动游戏。
 8. 需要实测时由用户明确启动，并按时间检查 `ScriptError.txt`、`Alerts.txt`、`UI.txt`、`Text.txt`。
 
 ## 必测回归
@@ -110,7 +110,7 @@ rg -n -F -m 20 'BOTC_CheckWin' scripts\BOTC.galaxy
 - 对时序问题记录第几天、首夜或次夜、当前角色、目标座位和操作顺序。
 - 没有实测时明确写“未进行游戏内验证”，不要从编译通过推断行为正确。
 - 涉及官方规则争议时先查角色规格和已确认文本；仍不明确就向用户提问。
-- 修复后至少重新运行 `check` 与 `build`，并对构建地图执行 `inspect`。
+- 修复后至少重新运行 `check`；仅在用户明确要求构建或发布时运行 `build`，并对构建地图执行 `inspect`。
 - 不修改无关角色的夜序来“绕过”当前缺陷。
 
 ## 高风险停止条件

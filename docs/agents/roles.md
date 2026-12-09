@@ -21,7 +21,7 @@
 4. 运行 `tools/botc.cmd design validate`。
 5. 运行 `tools/botc.cmd design compile` 生成接入计划。
 6. 新建 v1 角色规格并实现角色数据。
-7. 运行 `role audit`、`check`、`build`。
+7. 运行 `role audit`、`check`；默认不自动 `build`，明确要求构建或发布时再执行。
 8. 覆盖正常、失效、边界和换位测试。
 
 ## 3. 必须明确的规则维度

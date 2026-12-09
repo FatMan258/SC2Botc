@@ -49,7 +49,7 @@ description: 审查 BOTC 角色实现的索引、数据表、能力来源、夜�
 1. 确认本次 diff 的角色索引、规格和调用入口。
 2. 沿数据表、UI 入口、结算、死亡和清理分别追踪，不整份读取主脚本。
 3. 对照 `AGENTS.md`、`docs/agents/workflow.md` 和 [回归清单](../../docs/agents/regression.md) 中适用的条目。
-4. 核对实际 `check`、`role audit`、`build`、`inspect` 结果，不以审查代替工具。
+4. 核对实际 `check`、`role audit` 结果；如本次按要求执行了 `build`、`inspect`，一并核对，不以审查代替工具。
 5. 只报告本次变更引入或暴露且能说明复现路径的风险，按严重程度排序。
 6. 对每个问题给出最小修复方向，但不要求无关重构、整份重排或批量改名。
 

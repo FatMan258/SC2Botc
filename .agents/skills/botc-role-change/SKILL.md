@@ -85,7 +85,7 @@ rg -n -F -m 20 'BOTC_SetSeatRole' scripts\BOTC.galaxy
 4. 实现主动面板或触发效果，并接入能力来源、目标校验、结算和失效路径。
 5. 接入 token、死亡类型、相克、身份变化、全员追忆和自定义池。
 6. 运行 `role audit roles\role_NNN_xxx.json`，逐项处理 error；warning 要确认是否符合预期。
-7. 运行 `tools/botc.cmd check`，再运行 `build` 和 `inspect`。
+7. 运行 `tools/botc.cmd check`；默认不自动构建，用户明确要求构建或发布时再运行 `build` 和 `inspect`。
 8. 按规格 `tests` 做代码级和实测清单核对；不自动启动游戏。
 
 ## 常见回归

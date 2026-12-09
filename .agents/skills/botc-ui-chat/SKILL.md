@@ -76,7 +76,7 @@ rg -n -F -m 20 'BOTC_RequestJoinSessTo' scripts\BOTC.galaxy
 ## 资源与验证
 
 - 新 UI 文件必须进入 `assets/game/` 或基础地图；不能只存在于本机临时目录。
-- 基础地图 UI 已内嵌，构建后用 `inspect` 核对 UI 文件和资源；不要恢复外部 UI 模块依赖。
+- 基础地图 UI 已内嵌；如按用户要求构建，构建后用 `inspect` 核对 UI 文件和资源。不要恢复外部 UI 模块依赖。
 - 不自动启动游戏。用户明确实测时，再检查 `UI.txt`、`Text.txt` 和本次启动后的日志。
 
 ## 修改步骤
@@ -85,7 +85,7 @@ rg -n -F -m 20 'BOTC_RequestJoinSessTo' scripts\BOTC.galaxy
 2. 找出渲染所用快照、分页、过滤和选中状态，确认是否按玩家隔离。
 3. 追踪确认、取消、X、超时、阶段切换、换座和重开等所有退出路径。
 4. 做最小修改；新增数组状态时同步初始化、逐拍校验、清理和第二局重置。
-5. 运行 `tools/botc.cmd check`、`build`、`inspect`，记录实际结果。
+5. 运行 `tools/botc.cmd check` 并记录结果；默认不自动构建，用户明确要求构建时再运行 `build`、`inspect`。
 6. 至少模拟两名玩家同时打开同类面板，以及说书人在物理座位 1 的情况。
 
 ## 必测回归
@@ -109,7 +109,7 @@ rg -n -F -m 20 'BOTC_RequestJoinSessTo' scripts\BOTC.galaxy
 - 对说书人专属操作确认服务端或说书人本地入口的权限判断。
 - 对聊天文本说明颜色清理、可见宽度换行、占位符保护和发送阶段。
 - 对私聊请求说明 `g_joinAskFrom`、`g_joinAskSess`、`g_pmGen` 和超时状态。
-- 对资源改动列出 UI 源文件、目标 MPQ 路径和 inspect 中的存在性结果。
+- 对资源改动列出 UI 源文件和目标 MPQ 路径；如已构建，再列出 inspect 中的存在性结果。
 
 ## 并发场景
 

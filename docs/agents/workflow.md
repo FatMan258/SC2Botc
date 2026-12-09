@@ -55,19 +55,19 @@ tools/botc.cmd build --private-mode test
 4. 对正式脚本做最小定向修改，不整份重排或格式化。
 5. 运行 `tools/botc.cmd check`。语法、类型和语义检查由内置 galaxy-checker 完成，项目专有规则（BOM/CRLF、板子数组容量、`TriggerCreate` 回调签名、空格补齐损坏）由 `tools/galaxy_check.py` 保留；只需快速回归时可加 `--fast`。
 6. 涉及角色时，先维护角色规格，再运行 `role audit`。
-7. 运行 `tools/botc.cmd build`。
-8. 再检查本次构建地图：运行 `tools/botc.cmd inspect "构建出的地图.SC2Map"`，核对：
+7. 默认不运行 `tools/botc.cmd build`，不自动创建测试地图；只有用户明确要求构建、实测或发布时才构建。
+8. 已按要求构建时，再检查本次构建地图：运行 `tools/botc.cmd inspect "构建出的地图.SC2Map"`，核对：
    - `MapScript.galaxy` 存在且大小合理。
    - 自定义脚本首尾标记和初始化函数存在。
    - 只保留预期的依赖。
    - 内嵌 UI 文件和资源存在。
    - galaxy-checker 整图检查没有 error（`inspect` 末尾的 `check` 行）。
-9. 让匹配的智能体结合相关技能复核本次差异及 `check` / `build` / `inspect` 结果；主执行者核实发现的问题后，只处理本次任务范围内的缺陷。
-10. 不自动启动游戏：改完代码后只做到 `check` / `build` / `inspect`，不得自行运行 `tools/botc.cmd test` 或拉起星际 II 客户端；只有在用户明确要求时才启动。
+9. 让匹配的智能体结合相关技能复核本次差异及实际 `check` 结果；如已执行 `build` / `inspect`，一并复核其结果。主执行者核实发现的问题后，只处理本次任务范围内的缺陷。
+10. 不自动创建测试地图或启动游戏：日常修改默认只做到 `check` 等静态检查，不得自行运行 `build` / `tools/botc.cmd test` 或拉起星际 II 客户端；只有在用户明确要求时才执行对应操作。
 11. 用户要求验证时运行 `tools/botc.cmd test`，并人工确认实际画面。
 12. 检查最新 `ScriptError.txt`、`Alerts.txt`、`UI.txt` 和 `Text.txt`。
 13. 确认没有自动创建备份，也没有更新项目记忆。
-14. 确认构建输出 `DocumentInfo` 挂载的是预期私有依赖：`BOTC.galaxy` 挂载 `bnet:BOTC1/1.0/188805`。
+14. 如已构建，确认输出 `DocumentInfo` 挂载的是预期私有依赖：`BOTC.galaxy` 挂载 `bnet:BOTC1/1.0/188805`。
 15. 日常代码修改到此完成，不自动更新 Changelog 或腾讯文档；该环节延后到用户明确要求 Git 提交 / 推送时，按本节末尾的“提交 / 推送时的更新日志”执行。
 
 `test` 报告 `ALIVE` 只表示进程存活且没有新 `ScriptError`，不等于地图已成功显示。网易账号登录页、Battle.net 未登录或线上依赖未解析时，必须由用户手动确认。
@@ -83,7 +83,7 @@ tools/botc.cmd build --private-mode test
 
 ### 3.1 默认路线
 
-- 默认使用 `tools/botc.cmd build`（分离脚本模式；不要改回内联模式）。
+- 需要构建时使用 `tools/botc.cmd build`（分离脚本模式；不要改回内联模式）；日常修改不自动执行。
 - 构建器复制基础地图，定位 `MapScript.galaxy` 中的：
   - `// Custom Script: BOTC_Init()`
   - `// Custom Script Initialization`

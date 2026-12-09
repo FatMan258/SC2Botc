@@ -81,7 +81,7 @@ rg -n -F -m 20 'BOTC_ResetGameVars' scripts\BOTC.galaxy
 6. 若改 `if` 条件，打印整行核对操作数、括号和布尔类型，不能只数括号。
 7. 检查所有观察者循环的边界为 0..13，token 索引仍使用 256 步长。
 8. 用 `tools/botc.cmd check` 做语法、类型和项目规则检查；快速迭代可用 `--fast`。
-9. 运行 `tools/botc.cmd build` 与 `tools/botc.cmd inspect`，不自动启动游戏。
+9. 默认不运行 `build`；用户明确要求构建或发布时，再运行 `tools/botc.cmd build` 与 `tools/botc.cmd inspect`。不自动启动游戏。
 
 ## 验证清单
 
@@ -93,7 +93,7 @@ rg -n -F -m 20 'BOTC_ResetGameVars' scripts\BOTC.galaxy
 - [ ] 来源死亡、离场、被换身份和中毒醉酒分别按规则处理。
 - [ ] 退出座位在未开局与已开局两个阶段表现不同，蓝叉和保留时机正确。
 - [ ] 第二局开始后没有旧 token、死人票、提名票、复活动画或夜间状态。
-- [ ] `check`、`build`、`inspect` 均通过，并记录实际命令和结果。
+- [ ] `check` 通过并记录实际结果；未擅自构建，用户明确要求构建时 `build`、`inspect` 通过。
 
 ## 常见回归
 
@@ -115,7 +115,7 @@ rg -n -F -m 20 'BOTC_ResetGameVars' scripts\BOTC.galaxy
 - 对 token 说明观察者、格、token id、来源座位和清理时机。
 - 对退出清理区分开局前、开局后、死亡、活着、说书人和普通玩家。
 - 对第二局重置指出具体清理函数和新增状态所在的重置位置。
-- 若无法启动游戏，只能报告静态路径与构建结果，不能声称换座实测通过。
+- 若无法启动游戏，只能报告静态路径与实际检查结果；如已构建可补充构建结果，不能声称换座实测通过。
 
 ## 最小场景矩阵
 
