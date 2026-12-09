@@ -690,7 +690,7 @@ class BoardPaginationTests(unittest.TestCase):
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
-        self.assertIn("return 15;  // 【板子张数】", source)
+        self.assertIn("return 17;  // 【最大板子编号】", source)
         self.assertIn('return "移花接木";', source)
         self.assertIn('return "botc_board_yhjm.dds";', source)
         self.assertIn("if (k == 11) {\n            return 15;", source)
@@ -735,6 +735,43 @@ class BoardPaginationTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<I", raw, 88)[0], 32)
         self.assertEqual(len(raw), 256 * 256 * 4 + 128)
 
+
+    def test_hermit_174_is_included_in_rs_only(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+        def body(signature: str) -> str:
+            start = source.index(signature)
+            opening = source.index("{", start)
+            closing = matching_brace(source, opening)
+            self.assertGreater(closing, opening)
+            return source[start : closing + 1]
+
+        standard = body("bool BOTC_RsStandardRole (int r)")
+        self.assertIn("r <= 172", standard)
+        self.assertIn("r == 174", standard)
+        self.assertNotIn("r <= 174", standard)
+
+        picked = body("int BOTC_RsPickedCount (int team)")
+        sync = body("void BOTC_RsRandomSyncOutsiders ()")
+        self.assertIn("BOTC_RsStandardRole(r)", picked)
+        self.assertGreaterEqual(sync.count("BOTC_RsStandardRole(r)"), 4)
+
+        open_body = body("void BOTC_RsOpen (int p)")
+        self.assertIn("for (r = 0; r <= 174; r += 1)", open_body)
+        self.assertIn("BOTC_RsStandardRole(r)", open_body)
+
+        random_body = body("void BOTC_RsRandom (int p)")
+        self.assertIn("!BOTC_RsStandardRole(r) && r < 1000", random_body)
+
+        apply_body = body("void BOTC_RsApply (int p)")
+        self.assertIn("for (r = 0; r <= 174; r += 1)", apply_body)
+        self.assertIn("BOTC_RsStandardRole(r) && g_rsPick[r]", apply_body)
+
+        # 全员追忆仍由 i >= 151 的政策排除 174，不能随 Rs 一起放宽。
+        self.assertIn("if (i >= 151)", source)
+        self.assertIn("for (i = 0; i <= 172; i += 1)", source)
 
     def test_wudao_bias_fallback_excludes_roles_in_play(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(

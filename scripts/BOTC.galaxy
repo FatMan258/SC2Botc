@@ -32001,7 +32001,7 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
     // 板子：默认没有板子，开局由 BoardOpen 重置
     g_boardOpen = false;
     g_board = 0;
-    g_boardCount = BOTC_BoardCount();    // 板子张数只看 BOTC_BoardCount()（用户 2026-09-19：加板子别忘了这里）
+    g_boardCount = BOTC_BoardCount();    // 最大板子编号只看 BOTC_BoardCount()；新增板子时同步 BoardName / BoardAtSlot 等映射
     g_boardFade = 0;
     g_boardLastSec = -1;
     for (i = 0; i <= 14; i += 1) {
@@ -37798,6 +37798,18 @@ int BOTC_KazOutsiderRoll (int maxN) {
     return n;
 }
 
+// Rs 普通角色扫描范围：0..172 + 174（隐士）；173 是奇遇，175 以上不进普通 Rs。
+// 1000..1199 的自定义角色由随机候选目录另行放行，不能借这个函数扩大其他扫描。
+bool BOTC_RsStandardRole (int r) {
+    if (r >= 0 && r <= 172) {
+        return true;
+    }
+    if (r == 174) {
+        return true;
+    }
+    return false;
+}
+
 int BOTC_RsPickedCount (int team) {
     int i;
     int b;
@@ -37810,7 +37822,7 @@ int BOTC_RsPickedCount (int team) {
     c = 0;
     for (i = 0; i < g_boardRoleN[b]; i += 1) {
         r = g_boardRole[(b * 256) + i];
-        if (r >= 0 && r <= 172 && BOTC_RoleTeam(r) == team && g_rsPick[r]) {
+        if (BOTC_RsStandardRole(r) && BOTC_RoleTeam(r) == team && g_rsPick[r]) {
             c = c + 1;
         }
     }
@@ -37840,7 +37852,7 @@ void BOTC_RsRandomSyncOutsiders () {
         k = 0;
         for (i = 0; i < g_boardRoleN[b]; i += 1) {
             r = g_boardRole[(b * 256) + i];
-            if (r >= 0 && r <= 172 && BOTC_RoleTeam(r) == 1 && !g_rsPick[r]) {
+            if (BOTC_RsStandardRole(r) && BOTC_RoleTeam(r) == 1 && !g_rsPick[r]) {
                 k = k + 1;
                 if (RandomInt(1, k) == 1) { add = r; }
             }
@@ -37848,7 +37860,7 @@ void BOTC_RsRandomSyncOutsiders () {
         k = 0;
         for (i = 0; i < g_boardRoleN[b]; i += 1) {
             r = g_boardRole[(b * 256) + i];
-            if (r >= 0 && r <= 172 && BOTC_RoleTeam(r) == 0 && g_rsPick[r] && r != 72 && r != 77) {
+            if (BOTC_RsStandardRole(r) && BOTC_RoleTeam(r) == 0 && g_rsPick[r] && r != 72 && r != 77) {
                 k = k + 1;
                 if (RandomInt(1, k) == 1) { drop = r; }
             }
@@ -37867,7 +37879,7 @@ void BOTC_RsRandomSyncOutsiders () {
         k = 0;
         for (i = 0; i < g_boardRoleN[b]; i += 1) {
             r = g_boardRole[(b * 256) + i];
-            if (r >= 0 && r <= 172 && BOTC_RoleTeam(r) == 1 && g_rsPick[r]) {
+            if (BOTC_RsStandardRole(r) && BOTC_RoleTeam(r) == 1 && g_rsPick[r]) {
                 k = k + 1;
                 if (RandomInt(1, k) == 1) { drop = r; }
             }
@@ -37875,7 +37887,7 @@ void BOTC_RsRandomSyncOutsiders () {
         k = 0;
         for (i = 0; i < g_boardRoleN[b]; i += 1) {
             r = g_boardRole[(b * 256) + i];
-            if (r >= 0 && r <= 172 && BOTC_RoleTeam(r) == 0 && !g_rsPick[r] && r != 72 && r != 77) {
+            if (BOTC_RsStandardRole(r) && BOTC_RoleTeam(r) == 0 && !g_rsPick[r] && r != 72 && r != 77) {
                 k = k + 1;
                 if (RandomInt(1, k) == 1) { add = r; }
             }
@@ -37967,7 +37979,7 @@ void BOTC_RsOpen (int p) {
     }
     BOTC_GrimRelayout();
     // 先把「场上已经有的身份」勾上（先随机发牌过的话，这里就是 √ 的状态）
-    for (r = 0; r < 173; r += 1) {
+    for (r = 0; r <= 174; r += 1) {
         g_rsPick[r] = false;
     }
     g_rsKazOut = -1;               // 【卡扎力 / 堤丰之首】（用户 2026-11-14）：手动勾选时不用随机外来者数量
@@ -37977,7 +37989,7 @@ void BOTC_RsOpen (int p) {
     }
     for (q = 2; q <= 13; q += 1) {
         r = g_mark[(g_teller * 14) + q] - 1;
-        if (r >= 0 && r <= 172) {
+        if (BOTC_RsStandardRole(r)) {
             g_rsPick[r] = true;
         }
     }
@@ -38040,6 +38052,7 @@ void BOTC_RsRandom (int p) {
     int n;
     int goodMax;
     int pick;
+    int r;
     int[64] pool;
     if (p != g_teller) {
         return;
@@ -38077,8 +38090,9 @@ void BOTC_RsRandom (int p) {
             pick = -1;
             for (k = 0; k < g_gridCatN[t]; k += 1) {      // 从这一类的完整角色池抽，不受当前页限制
                 // 【自定义角色放行】（用户 2026-12-05）：g_gridCatRole 里已含 1000..1199 自定义角色，
-                //   旧过滤 >172 会把它们排除在随机配板之外。现在放行 0..1199。
-                if (g_gridCatRole[(t * 128) + k] < 0 || (g_gridCatRole[(t * 128) + k] > 172 && g_gridCatRole[(t * 128) + k] < 1000) || g_gridCatRole[(t * 128) + k] > 1199) {
+                //   旧过滤 >172 会把它们排除在随机配板之外；普通角色另按 BOTC_RsStandardRole 放行（含 174）。
+                r = g_gridCatRole[(t * 128) + k];
+                if (r < 0 || (!BOTC_RsStandardRole(r) && r < 1000) || r > 1199) {
                     continue;
                 }
                 if (g_rsPick[g_gridCatRole[(t * 128) + k]]) {
@@ -38139,8 +38153,8 @@ void BOTC_RsApply (int p) {
     BOTC_GrimRelayout();
     BOTC_GrimResetPerPlayer();     // 【玩家自己那份也清空】（用户 2026-10-18）：不然会留着上一把别人的身份
     cnt = 0;
-    for (r = 0; r < 173; r += 1) {
-        if (g_rsPick[r]) {
+    for (r = 0; r <= 174; r += 1) {
+        if (BOTC_RsStandardRole(r) && g_rsPick[r]) {
             roles[cnt] = r;
             cnt = cnt + 1;
         }
@@ -80059,7 +80073,7 @@ void BOTC_ClaimHint () {
 //   渐变：用 4 档不同透明度的黑图（botc_black64/128/192 + botc_black）逐帧切换
 //==================================================================================================
 int BOTC_BoardCount () {
-    return 15;  // 【板子张数】（不含板子 7 自定义剧本）：15 = 各怀鬼胎
+    return 17;  // 【最大板子编号】：17 = 牵丝戏；不是可选板子总数
 }
 
 string BOTC_BoardName (int b) {
@@ -83446,7 +83460,7 @@ void BOTC_BoardPick (int p, int b) {
     if (!g_boardOpen || g_boardFade < 4) {
         return;
     }
-    if (b < 1 || b > 17) {         // 横行霸道 = 8 / 何方教众 = 9 / 风雅集 = 10（编号不连续，不能再用 g_boardCount 当上限）
+    if (b < 1 || b > 17) {         // 横行霸道 = 8 / 何方教众 = 9 / 风雅集 = 10；名称和入口以 BoardName / BoardAtSlot 为准
         return;
     }
     if (p == g_teller) {

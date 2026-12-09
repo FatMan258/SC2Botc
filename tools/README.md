@@ -45,6 +45,8 @@ tools\botc.cmd inspect
 tools\botc.cmd check
 tools\botc.cmd check --fast
 tools\botc.cmd build
+tools\botc.cmd index
+tools\botc.cmd agents lint
 ```
 
 等价的完整命令：
@@ -53,6 +55,8 @@ tools\botc.cmd build
 py -3 tools\botc.py inspect
 py -3 tools\botc.py check
 py -3 tools\botc.py build
+py -3 tools\botc.py index
+py -3 tools\botc.py agents lint
 py -3 tools\botc.py test "work\地图.SC2Map"
 
 # 构建唯一正式地图
@@ -69,11 +73,20 @@ py -3 tools\botc.py build --out work\BOTC_BOTC1.SC2Map --split-script
 `doctor` 会检查 Galaxy 脚本、基础地图、StormLib 和 SC2 启动器。
 
 `check` 分成两层：项目专有规则（BOM/CRLF、板子数组容量、`TriggerCreate`
-回调签名、空格补齐损坏）和内置 galaxy-checker 的语法、类型与语义检查。
-需要只跑项目规则时加 `--fast`。
+回调签名、空格补齐损坏、静态文案 `text` 对象和关键清理顺序）和内置
+galaxy-checker 的语法、类型与语义检查。需要只跑项目规则时加 `--fast`。
 
 `inspect` 除了列出包内成员和依赖，还会用 galaxy-checker 按图内依赖检查
 整张地图；有 error 时返回非零退出码。
+
+`index` 解析 `scripts\BOTC.galaxy` 的函数定义，按脚本中的分隔横幅推断分区，
+生成默认不提交的 `work\code_index.md`，包含行号和函数名。可用
+`--script PATH`、`--out PATH` 覆盖输入和输出。
+
+`agents lint` 检查 `AGENTS.md` 行数预算、`docs\agents\` 必需文档、6 个项目
+技能和 3 个审查 agent 的 frontmatter/行数，并校验这些文档中的相对链接、
+显式 `BOTC_` 函数引用及 `botc` 顶层命令。失败时输出 `ERROR:` 并返回 1；
+可用 `--root PATH` 检查指定项目根目录。
 
 `build` 会先运行源码检查，再复制基础地图、替换自定义脚本、回读校验并输出新地图。
 公开基线已经内嵌 UI，不需要外部 UI 模块。
@@ -184,4 +197,9 @@ tools\botc.cmd design compile roles\role_dsl.example.json --out role_plan.md
 
 ```powershell
 py -3 -m unittest discover -s tools\tests -v
+py -3 tools\botc.py agents lint
+py -3 tools\botc.py index
 ```
+
+`agents lint` 未通过时不要把文档改动视为完成；`index` 只验证索引可生成，
+产物位于已忽略的 `work\`，不需要提交。

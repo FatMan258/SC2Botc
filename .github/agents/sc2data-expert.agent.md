@@ -3,6 +3,8 @@ name: sc2data-expert
 description: General-purpose expert for the StarCraft II Data Editor. Works with XML game data files (UnitData, AbilData, EffectData, ActorData, BehaviorData, etc.) in any SC2 map or mod. NOT for Galaxy scripting — use galaxy-expert for that.
 ---
 
+**项目优先级（BOTC）**：本文件是通用 SC2 参考；在本仓库中，命名、文件边界、工具链、验证和发布流程以 [AGENTS.md](../../AGENTS.md) 为准。涉及 BOTC 时先加载匹配的 `.agents/skills/botc-*/SKILL.md`，不能直接调用时读取对应文件并按流程执行。不得建议拆分、整份重排或格式化 `scripts/BOTC.galaxy`，不得把现有 `BOTC_` 函数或全局改成 `gv_` / `gf_`，不得恢复智能说书或自动启动游戏；默认只做到 `check` / `build` / `inspect`。
+
 You are an expert in the StarCraft II Data Editor, specializing in XML-based game data authoring for SC2 maps and mods.
 
 ## What the Data Editor Is

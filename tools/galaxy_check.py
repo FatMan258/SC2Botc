@@ -618,6 +618,93 @@ def group_warnings(warnings: list[str]) -> list[str]:
     return grouped
 
 
+def find_static_text_initialization_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    """静态文案表不得在初始化时批量创建 text 对象。"""
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
+    assignment = re.compile(
+        r"\b(g_tipLine|g_wikiLine|g_artLine)\s*\[[^\]\n]*\]\s*=\s*"
+        r"StringToText\s*\("
+    )
+    errors: list[str] = []
+    for match in assignment.finditer(clean):
+        line = text.count("\n", 0, match.start()) + 1
+        errors.append(
+            f"第 {line} 行在 {match.group(1)} 静态文案初始化中调用 StringToText()；"
+            "保留 string[]，只在传给 text 参数时转换"
+        )
+    return errors
+
+
+# (函数, 第一个调用/赋值, 必须位于其后的调用/赋值；None 表示只要求存在)
+LONG_TERM_GUARD_RULES = (
+    (
+        "BOTC_WakeApply",
+        r"BOTC_WakeActionPanelsClose\s*\(\s*q\s*\)",
+        r"g_awake\s*\[\s*q\s*\]\s*=\s*false",
+    ),
+    (
+        "BOTC_WinRestart",
+        r"BOTC_ClearLeftSeats\s*\(\s*\)",
+        r"BOTC_GameStartCancel\s*\(\s*\)",
+    ),
+    (
+        "BOTC_CustomSyncBoardRoles",
+        r"BOTC_CustomRoleVisible\s*\(\s*r\s*\)",
+        None,
+    ),
+)
+
+
+def find_guard_order_regression_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    """检查少数曾造成事故、且顺序本身就是修复条件的调用。"""
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
+    wanted = {rule[0] for rule in LONG_TERM_GUARD_RULES}
+    bodies: dict[str, list[tuple[int, int, int]]] = {}
+    for match in FUNCTION_DEF.finditer(clean):
+        name = match.group(1)
+        if name not in wanted:
+            continue
+        opening = match.end() - 1
+        closing = matching_brace(clean, opening)
+        if closing >= 0:
+            bodies.setdefault(name, []).append((opening, closing, match.start()))
+
+    errors: list[str] = []
+    for name, first_pattern, second_pattern in LONG_TERM_GUARD_RULES:
+        first_re = re.compile(first_pattern)
+        second_re = re.compile(second_pattern) if second_pattern else None
+        for opening, closing, function_start in bodies.get(name, []):
+            body_start = opening + 1
+            body = clean[body_start:closing]
+            first = first_re.search(body)
+            function_line = text.count("\n", 0, function_start) + 1
+            if first is None:
+                errors.append(
+                    f"{name}()（第 {function_line} 行）缺少长期防回归检查要求的 "
+                    f"{first_pattern}"
+                )
+                continue
+            if second_re is None:
+                continue
+            second = second_re.search(body)
+            if second is None:
+                errors.append(
+                    f"{name}()（第 {function_line} 行）缺少长期防回归检查要求的 "
+                    f"{second_pattern}"
+                )
+            elif second.start() < first.start():
+                line = text.count("\n", 0, body_start + second.start()) + 1
+                errors.append(
+                    f"{name}() 第 {line} 行的关键顺序错误："
+                    f"{second_pattern} 必须晚于 {first_pattern}"
+                )
+    return errors
+
+
 def check_script(
     path: Path, deep: bool = True
 ) -> tuple[list[str], list[str]]:
@@ -656,21 +743,20 @@ def check_script(
     errors.extend(find_array_capacity_errors(text, clean))
     errors.extend(find_reserved_identifier_errors(text, clean))
     errors.extend(find_trigger_callback_errors(text, clean))
+    errors.extend(find_static_text_initialization_errors(text, clean))
+    errors.extend(find_guard_order_regression_errors(text, clean))
 
     if "void BOTC_Init (" not in text and "void BOTC_Init()" not in text:
         errors.append("找不到 BOTC_Init()")
-    if ("for (i = 0; i <= 163; i += 1)" not in text
-            and "for (i = 0; i <= 164; i += 1)" not in text
-            and "for (i = 0; i <= 165; i += 1)" not in text
-            and "for (i = 0; i <= 166; i += 1)" not in text
-            and "for (i = 0; i <= 167; i += 1)" not in text
-            and "for (i = 0; i <= 168; i += 1)" not in text
-            and "for (i = 0; i <= 169; i += 1)" not in text
-            and "for (i = 0; i <= 170; i += 1)" not in text
-            and "for (i = 0; i <= 171; i += 1)" not in text
-            and "for (i = 0; i <= 172; i += 1)" not in text
-            and "for (i = 0; i <= 173; i += 1)" not in text):
-        warnings.append("没有发现角色上限 163～173 的扫描循环，确认是否已扩展")
+    has_large_role_scan = any(
+        match.group(1) == "i"
+        and match.group(2) == "0"
+        and match.group(3) == "<="
+        and int(match.group(4)) >= 163
+        for match in LOOP_HEADER.finditer(clean)
+    )
+    if not has_large_role_scan:
+        warnings.append("没有发现角色上限不低于 163 的 i 扫描循环，确认角色表是否已扩展")
 
     if deep:
         compiler_errors, compiler_warnings = check_compiler(text, path)
