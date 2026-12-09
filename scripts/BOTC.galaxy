@@ -4981,9 +4981,19 @@ text BOTC_PutWord (text t, string word, color c) {
 //   以后新加的系统提示只要走 BOTC_LineText，就会自动带上这套颜色，不用单独处理。
 //   ⚠ 顺序有讲究：先长后短（「小恶魔」要在「恶魔」前面替），否则长词会被短词切坏。
 //   ⚠【用户 2026-09-30】镇民身份与「镇民」关键词统一改成和外来者同款的天蓝 #00BFFF（原来是 #0000FF）。
-text BOTC_KeyColor (text t) {
-    // 【信息】统一标签：亮绿色（所有角色信息 / 说书人手动信息共用）
+text BOTC_SysTagColor (text t) {
+    t = BOTC_PutWord(t, "【流程】", Color(100, 149, 237));
     t = BOTC_PutWord(t, "【信息】", Color(0, 255, 0));
+    t = BOTC_PutWord(t, "【提醒】", Color(255, 215, 0));
+    t = BOTC_PutWord(t, "【交互】", Color(0, 206, 209));
+    t = BOTC_PutWord(t, "【警告】", Color(255, 69, 0));
+    t = BOTC_PutWord(t, "【结果】", Color(255, 99, 71));
+    t = BOTC_PutWord(t, "【审计】", Color(169, 169, 169));
+    return t;
+}
+
+text BOTC_KeyColor (text t) {
+    t = BOTC_SysTagColor(t);
     // 七个分类词
     t = BOTC_PutWord(t, "小恶魔", Color(255, 0, 0));
     t = BOTC_PutWord(t, "镇民", Color(0, 191, 255));
@@ -5450,6 +5460,9 @@ text BOTC_LineText (string line, int who) {
     //   聊天窗里的系统行不再按角色 / 阵营关键词上色。
     if (who == 0 && !BOTC_PmOff()) {
         t = BOTC_KeyColor(t);                          // 1) 关键词先上色
+    }
+    else if (who <= 0 && g_started) {
+        t = BOTC_SysTagColor(t);
     }
     t = BOTC_NameSubstText(t);                         // 2) 「玩家N」「说书人：」换彩色名字
     if (who <= 0) {
@@ -6353,12 +6366,298 @@ int BOTC_NewList (int d, int w, int h, int x, int y) {
 }
 
 //--------------------------------------------------------------------------------------------------
-// 记录区
+// 正式开局后的系统信息统一规范：【类别】正文
+// 角色 / 能力 / 工具旧标签保留为“来源：”，语义旧标签直接合并。
 //--------------------------------------------------------------------------------------------------
+const int c_sysFlow = 0;
+const int c_sysInfo = 1;
+const int c_sysRemind = 2;
+const int c_sysInteract = 3;
+const int c_sysWarn = 4;
+const int c_sysResult = 5;
+const int c_sysAudit = 6;
+
+int BOTC_SysCatOfTag (string tag) {
+    if (tag == "流程") { return c_sysFlow; }
+    if (tag == "信息") { return c_sysInfo; }
+    if (tag == "提醒") { return c_sysRemind; }
+    if (tag == "交互") { return c_sysInteract; }
+    if (tag == "警告") { return c_sysWarn; }
+    if (tag == "结果") { return c_sysResult; }
+    if (tag == "审计") { return c_sysAudit; }
+    return -1;
+}
+
+string BOTC_SysTagName (int cat) {
+    if (cat == c_sysFlow) { return "流程"; }
+    if (cat == c_sysRemind) { return "提醒"; }
+    if (cat == c_sysInteract) { return "交互"; }
+    if (cat == c_sysWarn) { return "警告"; }
+    if (cat == c_sysResult) { return "结果"; }
+    if (cat == c_sysAudit) { return "审计"; }
+    return "信息";
+}
+
+bool BOTC_SysHas (string s, string word) {
+    return StringFind(s, word, false) > 0;
+}
+
+bool BOTC_SysStarts (string s, string phrase) {
+    return StringFind(s, phrase, false) == 1;
+}
+
+int BOTC_SysPhraseCat (string s) {
+    if (BOTC_SysStarts(s, "测试") || BOTC_SysStarts(s, "调试") || BOTC_SysStarts(s, "诊断") ||
+        BOTC_SysStarts(s, "调用完成") || BOTC_SysStarts(s, "已记录") || BOTC_SysStarts(s, "已自动")) {
+        return c_sysAudit;
+    }
+    if (BOTC_SysStarts(s, "不能") || BOTC_SysStarts(s, "无法") || BOTC_SysStarts(s, "不可") ||
+        BOTC_SysStarts(s, "请勿") || BOTC_SysStarts(s, "请先") || BOTC_SysStarts(s, "只能") ||
+        BOTC_SysStarts(s, "禁止") || BOTC_SysStarts(s, "冷却") || BOTC_SysStarts(s, "还需") ||
+        BOTC_SysStarts(s, "尚未") || BOTC_SysStarts(s, "没有足够") || BOTC_SysStarts(s, "操作失败") ||
+        BOTC_SysStarts(s, "选择无效") || BOTC_SysStarts(s, "目标无效") || BOTC_SysStarts(s, "当前阶段") ||
+        BOTC_SysStarts(s, "现在不能") || BOTC_SysStarts(s, "你不能") || BOTC_SysStarts(s, "你无法")) {
+        return c_sysWarn;
+    }
+    if (BOTC_SysStarts(s, "你的身份转变") || BOTC_SysStarts(s, "你的阵营转变")) {
+        return c_sysResult;
+    }
+    if (BOTC_SysStarts(s, "你得知") || BOTC_SysStarts(s, "你当前") || BOTC_SysStarts(s, "你的身份") ||
+        BOTC_SysStarts(s, "你的阵营") || BOTC_SysStarts(s, "你是") || BOTC_SysStarts(s, "你选择") ||
+        BOTC_SysStarts(s, "你获得") || BOTC_SysStarts(s, "你失去") || BOTC_SysStarts(s, "你查看") ||
+        BOTC_SysStarts(s, "你看到") || BOTC_SysStarts(s, "你收到") || BOTC_SysStarts(s, "身份是") ||
+        BOTC_SysStarts(s, "阵营是") || BOTC_SysStarts(s, "当前身份")) {
+        return c_sysInfo;
+    }
+    if (BOTC_SysStarts(s, "死亡") || BOTC_SysStarts(s, "复活") || BOTC_SysStarts(s, "处决") ||
+        BOTC_SysStarts(s, "被处决") || BOTC_SysStarts(s, "获胜") || BOTC_SysStarts(s, "胜利") ||
+        BOTC_SysStarts(s, "游戏结束") || BOTC_SysStarts(s, "出局") || BOTC_SysStarts(s, "得票") ||
+        BOTC_SysStarts(s, "票型") || BOTC_SysStarts(s, "离开了小镇") ||
+        BOTC_SysHas(s, "离开了小镇")) {
+        return c_sysResult;
+    }
+    if (BOTC_SysStarts(s, "天亮了") || BOTC_SysStarts(s, "天黑了") || BOTC_SysStarts(s, "游戏正式开始") ||
+        BOTC_SysStarts(s, "游戏开始") || BOTC_SysStarts(s, "提名环节开始") || BOTC_SysStarts(s, "提名结束") ||
+        BOTC_SysStarts(s, "公聊时间") || BOTC_SysStarts(s, "私聊时间") || BOTC_SysStarts(s, "自由发言") ||
+        BOTC_SysStarts(s, "投票开始") || BOTC_SysStarts(s, "投票结束") || BOTC_SysStarts(s, "进入提名") ||
+        BOTC_SysStarts(s, "倒计时") || BOTC_SysStarts(s, "计时开始")) {
+        return c_sysFlow;
+    }
+    if (BOTC_SysStarts(s, "请说书人") || BOTC_SysStarts(s, "请唤醒") || BOTC_SysStarts(s, "请处理") ||
+        BOTC_SysStarts(s, "请裁定") || BOTC_SysStarts(s, "请决定") || BOTC_SysStarts(s, "请手动") ||
+        BOTC_SysStarts(s, "轮到") || BOTC_SysStarts(s, "该你") || BOTC_SysStarts(s, "记得")) {
+        return c_sysRemind;
+    }
+    if (BOTC_SysStarts(s, "请选择") || BOTC_SysStarts(s, "请点击") || BOTC_SysStarts(s, "点一个") ||
+        BOTC_SysStarts(s, "点击") || BOTC_SysStarts(s, "等待对方") || BOTC_SysStarts(s, "已向") ||
+        BOTC_SysStarts(s, "已发出") || BOTC_SysStarts(s, "已邀请") || BOTC_SysStarts(s, "已申请") ||
+        BOTC_SysStarts(s, "已加入") || BOTC_SysStarts(s, "已退出") || BOTC_SysStarts(s, "已离开") ||
+        BOTC_SysStarts(s, "已解散") || BOTC_SysStarts(s, "已建立") || BOTC_SysStarts(s, "已同意") ||
+        BOTC_SysStarts(s, "已拒绝") || BOTC_SysStarts(s, "已取消") || BOTC_SysStarts(s, "已屏蔽") ||
+        BOTC_SysStarts(s, "已解除") || BOTC_SysStarts(s, "邀请") || BOTC_SysStarts(s, "申请") ||
+        BOTC_SysStarts(s, "换座") || BOTC_SysStarts(s, "私聊")) {
+        return c_sysInteract;
+    }
+    return -1;
+}
+
+bool BOTC_SysConsumeOldTag (string tag) {
+    if (BOTC_SysCatOfTag(tag) >= 0) { return true; }
+    if (tag == "信息" || tag == "消息" || tag == "身份" || tag == "阵营" ||
+        tag == "死亡" || tag == "处决" || tag == "复活" || tag == "胜利" || tag == "胜负" ||
+        tag == "结果" || tag == "出局" || tag == "投票结果" || tag == "提名结果" ||
+        tag == "身份转变" || tag == "阵营转变" ||
+        tag == "流程" || tag == "时段" || tag == "阶段" || tag == "白天" || tag == "黑夜" ||
+        tag == "天亮" || tag == "天黑" || tag == "黎明" || tag == "黄昏" || tag == "夜晚" ||
+        tag == "夜间" || tag == "游戏" || tag == "游戏开始" || tag == "提名" || tag == "投票" ||
+        tag == "计时" || tag == "倒计时" || tag == "最后一推" || tag == "提醒" || tag == "警告" ||
+        tag == "交互" || tag == "审计" || tag == "结算") {
+        return true;
+    }
+    return false;
+}
+
+int BOTC_SysOldTagCat (string tag, int route, string body) {
+    int phrase;
+    if (BOTC_SysHas(tag, "测试") || BOTC_SysHas(tag, "调试") || BOTC_SysHas(tag, "诊断") ||
+        BOTC_SysHas(tag, "审计") || BOTC_SysHas(tag, "句柄") || tag == "座位表" ||
+        BOTC_SysHas(tag, "镜像") || tag == "日志") {
+        return c_sysAudit;
+    }
+    if ((tag == "身份转变" || tag == "阵营转变") &&
+        (BOTC_SysHas(body, "认知没有变化") || BOTC_SysHas(body, "本来就认为") ||
+         BOTC_SysHas(body, "不通知他"))) {
+        return c_sysAudit;
+    }
+    if (BOTC_SysHas(tag, "标记") || BOTC_SysHas(tag, "工具") || BOTC_SysHas(tag, "发送") ||
+        BOTC_SysHas(tag, "赋予") || BOTC_SysHas(tag, "使用技能") || BOTC_SysHas(tag, "自定义文本")) {
+        return c_sysRemind;
+    }
+    if (BOTC_SysHas(tag, "警告") || BOTC_SysHas(tag, "错误") || BOTC_SysHas(tag, "无效") ||
+        BOTC_SysHas(tag, "冷却") || BOTC_SysHas(tag, "限制") || BOTC_SysHas(tag, "禁止") ||
+        tag == "配板检测" || tag == "克星互斥") {
+        return c_sysWarn;
+    }
+    if (BOTC_SysHas(tag, "死亡") || BOTC_SysHas(tag, "处决") || BOTC_SysHas(tag, "复活") ||
+        BOTC_SysHas(tag, "胜利") || BOTC_SysHas(tag, "胜负") || BOTC_SysHas(tag, "结果") ||
+        BOTC_SysHas(tag, "出局") || BOTC_SysHas(tag, "结算") || BOTC_SysHas(tag, "离开") ||
+        tag == "身份转变" || tag == "阵营转变") {
+        return c_sysResult;
+    }
+    if (BOTC_SysHas(tag, "私聊") || BOTC_SysHas(tag, "邀请") || BOTC_SysHas(tag, "申请") ||
+        BOTC_SysHas(tag, "换座") || BOTC_SysHas(tag, "请求") || BOTC_SysHas(tag, "屏蔽") ||
+        tag == "交互") {
+        return c_sysInteract;
+    }
+    if ((tag == "夜间" || tag == "夜晚") && StringLength(body) > 0) {
+        phrase = BOTC_SysPhraseCat(body);
+        if (phrase == c_sysRemind || phrase == c_sysInteract) { return phrase; }
+    }
+    if (BOTC_SysHas(tag, "流程") || BOTC_SysHas(tag, "时段") || BOTC_SysHas(tag, "阶段") ||
+        BOTC_SysHas(tag, "白天") || BOTC_SysHas(tag, "黑夜") || BOTC_SysHas(tag, "天亮") ||
+        BOTC_SysHas(tag, "天黑") || BOTC_SysHas(tag, "黎明") || BOTC_SysHas(tag, "黄昏") ||
+        BOTC_SysHas(tag, "夜晚") || BOTC_SysHas(tag, "夜间") || BOTC_SysHas(tag, "游戏") ||
+        BOTC_SysHas(tag, "提名") || BOTC_SysHas(tag, "投票") || BOTC_SysHas(tag, "计时") ||
+        BOTC_SysHas(tag, "倒计时") || BOTC_SysHas(tag, "快进") || tag == "最后一推") {
+        if (tag == "最后一推" && route != 0 && route != 3) { return c_sysRemind; }
+        return c_sysFlow;
+    }
+    if (BOTC_SysHas(tag, "提醒") || BOTC_SysHas(tag, "唤醒") || BOTC_SysHas(tag, "说书人")) {
+        return c_sysRemind;
+    }
+    if (route == 5) { return c_sysInfo; }
+    if (tag == "信息" || tag == "消息" || tag == "身份" || tag == "阵营") { return c_sysInfo; }
+    return c_sysInfo;
+}
+
+string BOTC_SysPunct (string s) {
+    int n;
+    string last;
+    string prev;
+    n = StringLength(s);
+    if (!g_started || n <= 1 || StringFind(s, "\n", false) > 0 || StringFind(s, "----", false) > 0) { return s; }
+    last = StringSub(s, n, n);
+    if (last != "." && last != "?" && last != "!") { return s; }
+    if (last == ".") {
+        prev = StringSub(s, n - 1, n - 1);
+        if (prev == ".") { return s; }
+        if (StringFind("0123456789", prev, false) > 0) { return s; }
+    }
+    if (last == ".") { return StringSub(s, 1, n - 1) + "。"; }
+    if (last == "?") { return StringSub(s, 1, n - 1) + "？"; }
+    return StringSub(s, 1, n - 1) + "！";
+}
+
+string BOTC_SysNormalizeCat (int route, string s, int forceCat) {
+    int n;
+    int close;
+    int cat;
+    string tag;
+    string body;
+    bool hadTag;
+    bool consumed;
+    if (!g_started || StringLength(s) <= 0 || StringFind(s, "----", false) > 0) { return s; }
+    body = s;
+    tag = "";
+    hadTag = false;
+    consumed = false;
+    n = StringLength(s);
+    if (StringSub(s, 1, 3) == "【") {
+        close = StringFind(s, "】", false);
+        if (close >= 5) {
+            hadTag = true;
+            tag = StringSub(s, 4, close - 1);
+            if (close + 3 <= n) {
+                body = StringSub(s, close + 3, n);
+            }
+            else {
+                body = "";
+            }
+            while (StringLength(body) > 0 && StringSub(body, 1, 1) == " ") {
+                if (StringLength(body) <= 1) {
+                    body = "";
+                }
+                else {
+                    body = StringSub(body, 2, StringLength(body));
+                }
+            }
+            if (StringLength(body) >= 3 && StringSub(body, 1, 3) == "：") {
+                body = StringSub(body, 4, StringLength(body));
+            }
+            else if (StringLength(body) > 0 && StringSub(body, 1, 1) == ":") {
+                body = StringSub(body, 2, StringLength(body));
+            }
+            while (StringLength(body) > 0 && StringSub(body, 1, 1) == " ") {
+                if (StringLength(body) <= 1) {
+                    body = "";
+                }
+                else {
+                    body = StringSub(body, 2, StringLength(body));
+                }
+            }
+        }
+    }
+    if (hadTag) {
+        cat = BOTC_SysCatOfTag(tag);
+        consumed = BOTC_SysConsumeOldTag(tag);
+        if (cat < 0) {
+            cat = BOTC_SysOldTagCat(tag, route, body);
+        }
+    }
+    else {
+        cat = BOTC_SysPhraseCat(body);
+        consumed = true;
+    }
+    if (forceCat >= 0) { cat = forceCat; }
+    if (cat < 0) {
+        if (route == 5) {
+            cat = c_sysInfo;
+        }
+        else if (route == 6) {
+            cat = c_sysResult;
+        }
+        else if (route == 1 || route == 2) {
+            cat = c_sysRemind;
+        }
+        else {
+            cat = c_sysFlow;
+        }
+    }
+    if (hadTag && !consumed && StringLength(tag) > 0) {
+        body = tag + "：" + body;
+    }
+    s = "【" + BOTC_SysTagName(cat) + "】";
+    if (StringLength(body) > 0) {
+        s = s + body;
+    }
+    return BOTC_SysPunct(s);
+}
+
+string BOTC_SysNormalize (int route, string s) {
+    return BOTC_SysNormalizeCat(route, s, -1);
+}
+
+int BOTC_SysCatOfText (string s) {
+    if (BOTC_SysStarts(s, "【流程】")) { return c_sysFlow; }
+    if (BOTC_SysStarts(s, "【信息】")) { return c_sysInfo; }
+    if (BOTC_SysStarts(s, "【提醒】")) { return c_sysRemind; }
+    if (BOTC_SysStarts(s, "【交互】")) { return c_sysInteract; }
+    if (BOTC_SysStarts(s, "【警告】")) { return c_sysWarn; }
+    if (BOTC_SysStarts(s, "【结果】")) { return c_sysResult; }
+    if (BOTC_SysStarts(s, "【审计】")) { return c_sysAudit; }
+    return -1;
+}
+
+text BOTC_SysSubText (string s) {
+    s = BOTC_SysNormalize(3, s);
+    return BOTC_SysTagColor(BOTC_NameSubst(s));
+}
+
 void BOTC_PubAnnounce (string s) {
+    s = BOTC_SysNormalize(0, s);
     BOTC_ChatShowAll(s);
     BOTC_PubLogStore(s);
-    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_NameSubst(s));
+    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText(s));
 }
 
 // 【预着色系统公告】（用户 2026-11-11）：整行已经自带 <c val="..."> 颜色，
@@ -6367,12 +6666,18 @@ void BOTC_PubAnnounce (string s) {
 //   who = -1 标记「系统行，但跳过关键词上色」。
 void BOTC_PubAnnouncePlain (string s) {
     int bak;
+    s = BOTC_SysNormalize(0, s);
     bak = g_chatWhoNow;
     g_chatWhoNow = -1;
     BOTC_ChatShowAll(s);
     BOTC_PubLogStore(s);
     g_chatWhoNow = bak;
-    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_NameSubst(s));
+    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText(s));
+}
+
+void BOTC_PubLineRaw (string s) {
+    BOTC_ChatShowAll(s);
+    BOTC_PubLogStore(s);
 }
 
 // 【长公告换行】（用户 2026-11-03；2026-11-07 改为按可见宽度）：公聊每行都是固定高度，
@@ -6384,12 +6689,24 @@ void BOTC_PubAnnounceWrap (string head, string msg) {
     int end;
     int prefW;
     int cap;
+    int cat;
     bool first;
     string part;
+    string all;
+    all = head + msg;
+    if (StringFind(all, "----", false) <= 0) {
+        msg = BOTC_SysPunct(msg);
+    }
+    all = head + msg;
+    all = BOTC_SysNormalize(0, all);
+    if (StringFind(all, "----", false) <= 0) {
+        cat = BOTC_SysCatOfText(all);
+        head = BOTC_SysNormalizeCat(0, head, cat);
+    }
     n = StringLength(msg);
     if (n <= 0) {
         BOTC_PubLine(head);
-        UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_NameSubst(head));
+        UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText(head));
         return;
     }
     prefW = BOTC_TextWidth(head);
@@ -6408,15 +6725,15 @@ void BOTC_PubAnnounceWrap (string head, string msg) {
         if (end < pos) { break; }          // 【防死循环】断行函数异常返回时不推进位置
         part = StringSub(msg, pos, end);
         if (first) {
-            BOTC_PubLine(head + part);
+            BOTC_PubLineRaw(head + part);
             first = false;
         }
         else {
-            BOTC_PubLine(BOTC_Spaces(prefW) + part);
+            BOTC_PubLineRaw(BOTC_Spaces(prefW) + part);
         }
         pos = end + 1;
     }
-    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_NameSubst(head + msg));
+    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText(all));
 }
 
 // 【调试总开关】测试播报：只有 g_debugOn 为真才播（关掉之后公聊就是干净的正式局样子）
@@ -6474,8 +6791,8 @@ bool BOTC_IsPeriodMark (string s) {
 }
 
 void BOTC_PubLine (string s) {
-    BOTC_ChatShowAll(s);
-    BOTC_PubLogStore(s);
+    s = BOTC_SysNormalize(0, s);
+    BOTC_PubLineRaw(s);
 }
 
 // 【起名播报不加座位号】（用户 2026-11-13）：整行就是玩家填写的名字，
@@ -6503,6 +6820,7 @@ string BOTC_PeriodStr () {
 // 时段分隔标记：公聊日志 + 每个玩家的私聊日志 + 投票统计日志各写一行
 void BOTC_PeriodRecord (string s) {
     int p;
+    s = BOTC_SysNormalize(4, s);
     g_chatWhoNow = 0;              // 分隔标记不属于任何人：不加名字前缀，也不会被当成某个人的发言
     BOTC_PubLogStore(s);
     BOTC_VoteLogAdd(s);
@@ -6528,6 +6846,7 @@ void BOTC_PeriodRecord (string s) {
 void BOTC_VoteLogAdd (string s) {
     int p;
     int slot;
+    s = BOTC_SysNormalize(6, s);
     // 【环形缓冲】（用户 2026-11-21）：写满后覆盖最旧一格，不搬移整段记录。
     slot = BOTC_RingSlot(g_voteLogBase, g_voteLogCount, c_voteLogCap);
     g_voteLog[slot] = s;
@@ -6663,6 +6982,10 @@ void BOTC_PmStore (int p, string s) {
     int prefW;
     int cap;
     string part;
+    // 玩家聊天保留原文；系统行在转发公聊、去重和换行之前完成归一化。
+    if (g_chatWhoNow <= 0) {
+        s = BOTC_SysNormalize(1, s);
+    }
     // 【剧本以外 · 系统信息走公聊】（用户 2026-11-13）：私聊频道在选板 / 取名 / 自定义剧本页面不开放
     if (BOTC_PmOff()) {
         // 【去重】（用户 2026-11-21）：同一名玩家同一条取名阶段提示只播一次，防止刷屏
@@ -7741,6 +8064,7 @@ void BOTC_AppendPm (int p, string s) {
 
 void BOTC_Notice (int p, string s) {
     bool onlyBak;
+    s = BOTC_SysNormalize(2, s);
     // 【剧本以外 · 系统信息走公聊】（用户 2026-11-13）：私聊频道在这几个页面关闭
     if (BOTC_PmOff()) {
         // 【去重】（用户 2026-11-21）：同一名玩家同一条取名阶段提示只播一次，防止刷屏
@@ -7762,12 +8086,13 @@ void BOTC_Notice (int p, string s) {
         BOTC_PmStore(p, s);
         g_pmBoxOnlyNow = onlyBak;
     }
-    UIDisplayMessage(PlayerGroupSingle(p), c_messageAreaSubtitle, BOTC_NameSubst(s));   // 提示条换成真名（用户 2026-09-19）
+    UIDisplayMessage(PlayerGroupSingle(p), c_messageAreaSubtitle, BOTC_SysSubText(s));   // 提示条换成真名（用户 2026-09-19）
 }
 
 // 跟 Notice 一样，但**不管是不是在点界面，都写进私聊日志**
 //   （用户 2026-09-30：「已与 X 建立私聊」这种要留档）
 void BOTC_NoticeKeep (int p, string s) {
+    s = BOTC_SysNormalize(2, s);
     // 【剧本以外 · 系统信息走公聊】（用户 2026-11-13）
     if (BOTC_PmOff()) {
         // 【去重】（用户 2026-11-21）：同一名玩家同一条取名阶段提示只播一次，防止刷屏
@@ -7778,13 +8103,14 @@ void BOTC_NoticeKeep (int p, string s) {
         return;
     }
     BOTC_PmStore(p, s);
-    UIDisplayMessage(PlayerGroupSingle(p), c_messageAreaSubtitle, BOTC_NameSubst(s));
+    UIDisplayMessage(PlayerGroupSingle(p), c_messageAreaSubtitle, BOTC_SysSubText(s));
 }
 
 // 【跟 Notice 一样，但只进私聊框、不进日志】（用户 2026-09-30）：点按钮那类即时反馈用它 ----
 //   不管在不在点击里都打上 g_pmBoxOnly 标记 →【日志 → 我的私聊 / 系统消息】里不出现，左边私聊框照常显示。
 void BOTC_NoticeBox (int p, string s) {
     bool onlyBak;
+    s = BOTC_SysNormalize(2, s);
     // 【剧本以外 · 系统信息走公聊】（用户 2026-11-13）
     if (BOTC_PmOff()) {
         // 【去重】（用户 2026-11-21）：同一名玩家同一条取名阶段提示只播一次，防止刷屏
@@ -7798,13 +8124,14 @@ void BOTC_NoticeBox (int p, string s) {
     g_pmBoxOnlyNow = true;
     BOTC_PmStore(p, s);
     g_pmBoxOnlyNow = onlyBak;
-    UIDisplayMessage(PlayerGroupSingle(p), c_messageAreaSubtitle, BOTC_NameSubst(s));
+    UIDisplayMessage(PlayerGroupSingle(p), c_messageAreaSubtitle, BOTC_SysSubText(s));
 }
 
 // 【操作反馈恢复写私聊框】（用户 2026-11-17）：点按钮 / 选身份 / 技能确认 / 说书人答题框这些高频反馈
 //   恢复走 BOTC_Notice —— 点击路径自动打 g_pmBoxOnly 标记，照常显示在左边私聊框、但不进日志页
 //   （不占日志 40000 条上限），非点击路径仍正常留档。
 void BOTC_NoticeSub (int p, string s) {
+    s = BOTC_SysNormalize(2, s);
     // 【高频反馈合并】（用户 2026-11-18）：连点 / 宏会在一小段时间内连发几百条完全相同的
     //   操作反馈，每条都写私聊框 + 重画 14 行 + 弹字幕；这里对同一玩家连续两条完全相同的
     //   消息只显示一次、其余跳过，避免同帧累积大量 UI 文本写入诱发时停。
@@ -15879,16 +16206,16 @@ void BOTC_ChatModeSet (int m) {
     }
     if (m == 1) {
         BOTC_PubAnnounce("【时段】私聊时间：现在只能私聊，公聊暂时关闭。");
-        UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("私聊时间（只能私聊）"));
+        UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("私聊时间（只能私聊）"));
     }
     else {
         if (m == 2) {
             BOTC_PubAnnounce("【时段】公聊时间：现在只能公聊，私聊暂时关闭。");
-            UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("公聊时间（只能公聊）"));
+            UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("公聊时间（只能公聊）"));
         }
         else {
             BOTC_PubAnnounce("【时段】自由发言：公聊和私聊都可以。");
-            UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("自由发言时间"));
+            UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("自由发言时间"));
         }
     }
     BOTC_ChatBtnRender();
@@ -18732,7 +19059,7 @@ void BOTC_NightGo () {
         // 新的一天：快进票重新投（昨天那几票不带过来）
         BOTC_SkipReset();
         libNtve_gf_SetDialogItemText(g_nightBtn, StringToText("进入夜晚"), PlayerGroupSingle(g_teller));
-        UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("天亮了"));
+        UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("天亮了"));
         // 天亮那声 baitian（音效）：放出来，4 秒后淡出停掉 ---- 刚好接上 4 秒后进来的白天音乐
         BOTC_PlaySfxTimed(g_sfxDayName, 4.0);
         // 屏幕中上方弹**黄色**大字「白天 X」（跟「夜晚 X」同一套位置；准备阶段号码是 0 就不弹）
@@ -18832,7 +19159,7 @@ void BOTC_NightGo () {
         // 【变脸师（117）】（用户 2026-11-10）：进入下一个夜晚立刻变回原身份并移除「是变脸师」标记。
         BOTC_FaceNightRevert();
         libNtve_gf_SetDialogItemText(g_nightBtn, StringToText("进入白天"), PlayerGroupSingle(g_teller));
-        UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("天黑了"));
+        UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("天黑了"));
         if (g_nightNum > 0) {
             BOTC_PeriodRecord("---- 第" + IntToString(g_nightNum) + "夜 ----");
         }
@@ -20356,10 +20683,10 @@ void BOTC_GameStartGo () {
     //   电脑座位已取消参与（见 BOTC_BuildSeatList），不再作为测试模式判据。
     BOTC_BuildSeatList();
     g_testGame = g_fakeSeatsOn;
+    g_started = true;
     if (g_testGame) {
         BOTC_PubAnnounce("【测试模式】本局人数不足 6 人（说书人 + 5 名玩家），不记录场次统计、积分与说书人评分。");
     }
-    g_started = true;
     g_isNight = true;
     // 【天使 · 萌新提醒】仅开局前已添加天使时，在进入首夜时私聊说书人。
     if (first) {
@@ -20391,7 +20718,7 @@ void BOTC_GameStartGo () {
     else {
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "（游戏正式开始重新锁定身份）----");
     }
-    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("游戏正式开始"));
+    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("游戏正式开始"));
     // 【伪装身份按钮已删除】（用户 2026-10-06 要求「直接删了吧」）：不再显示那颗按钮。
     //   （原来这里调 BOTC_ClaimBtnRender()；相关面板/逻辑保留在脚本里没删，只是不出现入口，
     //     以免误删影响其它引用。）
@@ -40664,7 +40991,7 @@ void BOTC_ExecToggleAt (int q, int rpsOpp) {
         if (g_gameOver) {
             return;
         }
-        UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_PlayerNameText(q) + StringToText(" 被处决（他本来就是尸体）"));
+        UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("【结果】" + BOTC_NameStr(q) + " 被处决（他本来就是尸体）"));
     BOTC_PubAnnounce("【处决】" + BOTC_NameStr(q) + " 被处决");
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 被处决（尸体）----");
         // 【镜像双子（64）】（用户 2026-09-21）：处决的是「两个双子里的善良一方」→ 邪恶获胜 ----
@@ -48147,6 +48474,7 @@ string BOTC_InfoWrap (string s) {
 //   镜像只写入说书人的私聊窗 / 日志，不弹全桌字幕，也不会把原信息误发给其他玩家。
 void BOTC_PmMirrorInfo (int p, string s) {
     int whoBak;
+    int close;
     bool boxBak;
     if (!g_pmInfoMirrorOn || p == g_teller || p < 1 || p > 13) {
         return;
@@ -48154,27 +48482,35 @@ void BOTC_PmMirrorInfo (int p, string s) {
     if (StringLength(s) <= 0) {
         return;
     }
+    if (g_started && BOTC_PmOff()) {
+        return;
+    }
     whoBak = g_chatWhoNow;
     boxBak = g_pmBoxOnlyNow;
     g_chatWhoNow = 0;
     g_pmBoxOnlyNow = false;
-    BOTC_PmStore(g_teller, "【私聊镜像·" + BOTC_NameStr(BOTC_PosOf(p)) + "】" + s);
+    if (g_started) {
+        if (BOTC_SysCatOfText(s) >= 0) {
+            close = StringFind(s, "】", false);
+            s = StringSub(s, close + 3, StringLength(s));
+        }
+        s = "【审计】私聊镜像·" + BOTC_NameStr(BOTC_PosOf(p)) + "：" + s;
+    }
+    else {
+        s = "【私聊镜像·" + BOTC_NameStr(BOTC_PosOf(p)) + "】" + s;
+    }
+    BOTC_PmStore(g_teller, s);
     g_chatWhoNow = whoBak;
     g_pmBoxOnlyNow = boxBak;
 }
 
 void BOTC_PmInfo (int p, string s) {
     int whoBak;
-    int pos;
     if (p < 1 || p > 13) {
         return;
     }
-    // 所有统一写作「你得知…」的角色结果自动加绿色【信息】标签；操作提示不强行套标签。
-    pos = StringFind(s, "你得知", false);
-    // StringFind 命中首字符时返回 1（未命中 -1），0 只是兼容写法。
-    if (pos == 0 || pos == 1) {
-        s = BOTC_InfoText(s);
-    }
+    // BOTC_SysPhraseCat 已把「你得知…」归入【信息】，这里继续统一正文格式。
+    s = BOTC_SysNormalize(5, s);
     // 【信息】你得知… 正文统一包进「」，是 / 否 单独成句时分别上蓝 / 红。
     s = BOTC_InfoWrap(s);
     // 信息是系统行：保存时把说话人清 0，聊天窗才会走绿色关键词渲染。
@@ -52492,8 +52828,9 @@ void BOTC_GolemKill (int q) {
     if (!BOTC_DeathSfxMute(q)) {
         BOTC_PlaySfx("Marine_Death");
     }
-    // 公屏只播「X 死亡」（不提魔像，用户 2026-09-26）
-    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_PlayerNameText(q) + StringToText(" 死亡"));
+    // 公屏和字幕只播「X 死亡」（不提魔像，用户 2026-09-26）
+    BOTC_PubAnnounce("【死亡】" + BOTC_NameStr(q) + " 死亡");
+    BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 死亡 ----");
     BOTC_PmStore(g_teller, "【魔像】" + BOTC_NameStr(q) + " 因魔像的能力死亡。");
     for (ob = 1; ob <= 13; ob += 1) {
         BOTC_GrimRender(ob);
@@ -70274,6 +70611,10 @@ int BOTC_SkinDeathHook (int q) {
         }
         g_skinNoRefresh = false;
         BOTC_SkinLinkClear(p, false);
+        if (wasVisibleDead) {
+            BOTC_PubAnnounce("【复活】" + BOTC_NameStr(q) + " 复活");
+            BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 复活 ----");
+        }
         BOTC_PmInfo(g_who[p], "【画皮】你阻止了 " + BOTC_NameStr(q) + " 的死亡，重获能力。");
         if (g_isNight) {
             g_insertWake[p] = true;
@@ -74870,8 +75211,9 @@ void BOTC_WitchNomCheck (int by) {
     for (ob = 1; ob <= 13; ob += 1) {
         BOTC_GrimRender(ob);
     }
-    // 公屏只播「X 死亡」（不提女巫，谁都不知道是他干的，用户 2026-09-21）
-    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_PlayerNameText(by) + StringToText(" 死亡"));
+    // 公屏和字幕只播「X 死亡」（不提女巫，谁都不知道是他干的，用户 2026-09-21）
+    BOTC_PubAnnounce("【死亡】" + BOTC_NameStr(by) + " 死亡");
+    BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(by) + " 死亡 ----");
     BOTC_PmStore(g_teller, "【女巫】" + BOTC_NameStr(by) + " 因诅咒死亡（他的提名照常继续）。");
     BOTC_DiagStore(g_teller, "【诊断】" + BOTC_NameStr(by) + " 被女巫诅咒致死（公屏只播了「死亡」）。");
     BOTC_CheckWin();
@@ -106817,7 +107159,7 @@ void BOTC_NomOpen () {
     BOTC_GrimFlagAll(true);
     // 延迟 4 秒再开放【发起提名】，中间留给"现在是提名阶段"的大提示。
     TimerStart(g_tNomPop, 4.0, false, c_timeGame);
-    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("提名环节开始"));
+    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("提名环节开始"));
     // 屏幕正中演「提名开始」4 个大字（一个一个浮现 → 3.75 秒一起收掉），同时放 timingkaishi
     BOTC_NomBigShow();
     // 提名阶段换一首音乐（白天才会换；夜里由 NightToggle 统一放夜晚那首）
@@ -106882,7 +107224,7 @@ void BOTC_NomCloseEx (bool toNight) {
         BOTC_LegionExecReminder();
     }
     BOTC_PhaseSet(0);
-    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("提名环节结束"));
+    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("提名环节结束"));
     // 提名结束：回到公聊那首（如果紧接着就入夜，NightToggle 会再换成夜晚那首）
     if (g_started && !g_isNight) {
         BOTC_MusicDropPrio(1);               // 先放弃提名那一层的优先级
@@ -107116,7 +107458,7 @@ void BOTC_NomPick (int p, int q, bool force) {
         BOTC_TokMarkRole(52, 88, BOTC_NameStr(p) + " 是爪牙，今天提名过");
     }
     BOTC_PubLine("【提名】" + BOTC_NameStr(p) + " 提名 " + BOTC_NameStr(q));
-    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_PlayerNameText(p) + StringToText(" 提名 ") + BOTC_PlayerNameText(q));
+    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("【提名】" + BOTC_NameStr(p) + " 提名 " + BOTC_NameStr(q)));
     if (BOTC_HasAbility(p, 81)) {
         g_tokOn[(((g_teller * 14) + p) * 256) + 101] = true;
         BOTC_GrimRender(g_teller);
@@ -107435,7 +107777,7 @@ void BOTC_VoteDone () {
     if (g_nomDayCount >= BOTC_NomDayMax()) {
         BOTC_LegionExecReminder();
     }
-    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("投票结束"));
+    UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, BOTC_SysSubText("投票结束"));
 }
 
 void BOTC_NomReset () {

@@ -6,6 +6,7 @@
 - 周期逻辑：`BOTC_Tick_Func()`。
 - 点击分发：`BOTC_Click_Func()` / `BOTC_ClickDo()`。
 - 聊天分发：`BOTC_Chat_Func()` / `BOTC_ChatDo()`。
+- 系统信息格式：`BOTC_SysNormalize()` / `BOTC_SysNormalizeCat()` / `BOTC_SysSubText()` / `BOTC_PubAnnounce()` / `BOTC_PmStore()` / `BOTC_Notice()`。
 - UI 创建：各界面的 Build 前缀函数，例如 `BOTC_BuildSeatList()`。
 - 座位：`BOTC_PosOf()`、`BOTC_BuildSeatList()`、`BOTC_AfterSeatChange()`。
 - 中途退出 / 说书人退出：`BOTC_LeftCheck()`、`BOTC_TellerLeftHandover()`、`BOTC_ClearLeftSeats()`。
