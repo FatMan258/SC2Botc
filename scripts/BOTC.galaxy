@@ -942,6 +942,31 @@ int         g_brewerNo;
 int         g_brewerYes3;
 int         g_brewerOk;
 int         g_brewerCancel;
+// 【酿酒师预写信息 · 当夜结构化记录】按酿酒师逻辑座位保存；下一夜自动失效。
+int[14]     g_brewRecNight;       // 0 = 无记录
+int[14]     g_brewRecRole;        // 预写的目标角色
+int[14]     g_brewRecWho;         // 提交时的物理玩家，换位后不得错认来源
+bool[14]    g_brewRecOffered;     // 本次唤醒已经询问过，避免刷新面板重复弹窗
+string[14]  g_brewRecEdit1;
+string[14]  g_brewRecEdit2;
+string[14]  g_brewRecEdit3;
+string[14]  g_brewRecEdit4;
+int[14]     g_brewRecFnRole;
+int[14]     g_brewRecRoleA;
+int[14]     g_brewRecRoleB;
+int[14]     g_brewRecRoleC;
+int[14]     g_brewRecRoleD;
+string[14]  g_brewRecMsg;         // 已校验的最终信息文本；无输入框的面板据此提示说书人
+bool        g_brewAskOpen;
+int         g_brewAskBrewer;
+int         g_brewAskTarget;
+int         g_brewAskReturnDlg;
+int         g_brewAskDlg;
+int         g_brewAskTitle;
+int         g_brewAskDesc;
+int         g_brewAskYes;
+int         g_brewAskNo;
+int         g_brewAskX;
 int[14]     g_skinActionNight;
 bool[14]    g_levGoodExec;     // 【利维坦（127）】哪些善良玩家已经计入过一次「被处决」
 int         g_levAnnouncedSeat; // 【利维坦（127）】本个生效阶段已经公开过的那名利维坦座位
@@ -1700,7 +1725,7 @@ int         g_miNote;         // 答题框下面那行小字（用户 2026-09-21
 string      g_miTrue;         // 这一题脚本算出来的「正确答案」，显示成「正确答案→（N）」（不预填输入框）
 int         g_miRoleA;        // 筑梦师：说书人选出来的「善良角色」
 int         g_miRoleB;        // 筑梦师：说书人选出来的「邪恶角色」
-int         g_miFnRole;       // 首夜信息位（洗衣妇/图管/调查员/祖母）说书人选的那个身份索引（0 = 还没选）
+int         g_miFnRole;       // 首夜信息位（洗衣妇/图管/调查员/祖母）说书人选的那个身份索引（-1 = 还没选；0 是洗衣妇）
 int         g_pixiePickRole;  // 小精灵选中的镇民角色（索引 + 1，0 = 还没选；用 +1 区分「洗衣妇 = 0」）
 int[14]     g_philoRoleBy;    // 哲学家选的那个角色 + 1（按座位；之后给在场那个人醉酒。用 +1 区分「洗衣妇 = 0」）
 int[14]     g_philoDrunkChosen; // 【哲学家 · 多名同角色玩家】（用户 2026-11-29）：说书人为该哲学家选定的醉酒目标座位；0 = 未选定，按座位号取第一个。
@@ -3439,6 +3464,11 @@ void   BOTC_BrewerPickResult (int p, int idx);
 string BOTC_BrewerChoiceText (int choice);
 void   BOTC_BrewerSubmit (int p);
 bool   BOTC_BrewerRoleAllowed (int r);
+void   BOTC_BrewerRecResetAll ();
+void   BOTC_BrewerRecClear (int b);
+void   BOTC_BrewerOffer (int q, int panel);
+bool   BOTC_BrewerAskClick (int p, int c);
+void   BOTC_BrewerWakeClose (int q);
 int    BOTC_ActorDrunkImmune (int q);
 void   BOTC_GuhuoAbort (int p);
 bool   BOTC_GuhuoRoleAllowed (int r);
@@ -11601,6 +11631,10 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         return true;
     }
     if (p < 1 || p > 13) {
+        return true;
+    }
+    // 酿酒师预写信息询问必须先于原信息面板按钮分发，避免误触原答案或收回唤醒。
+    if (BOTC_BrewerAskClick(p, c)) {
         return true;
     }
     // 【取名阶段 · 确认】（用户 2026-11-13）：输入框留空则随机取名。
@@ -19987,6 +20021,7 @@ void BOTC_KingOpen (int p) {
     libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("选择一个角色"), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消"), PlayerGroupSingle(g_teller));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_BrewerOffer(p, g_pickDlg);
 }
 
 // 【国王 · 把答案发出去】：格式与送葬者 / 守鸦人一致。
@@ -20582,11 +20617,14 @@ void BOTC_HatDeath (int q) {
     if (!BOTC_HasAbility(q, 120)) {
         return;
     }
-    // 【今晚茶会（209）】（用户 2026-11-11）：帽匠死亡且清醒健康时放在角色标记旁，茶会结算完再移除。
-    if (BOTC_AbilityWorks(q, 120)) {
-        g_tokOn[(((g_teller * 14) + q) * 256) + 209] = true;
-        BOTC_GrimRender(g_teller);
+    // 中毒 / 醉酒时死亡能力不生效，不能登记或开启茶会。
+    if (!BOTC_AbilityWorks(q, 120)) {
+        BOTC_PmStore(g_teller, "【帽匠】" + BOTC_NameStr(q) + " 死亡时能力失效（中毒 / 醉酒等）→ 本次不开启茶会，也不进入换角流程。");
+        return;
     }
+    // 【今晚茶会（209）】（用户 2026-11-11）：帽匠死亡且清醒健康时放在角色标记旁，茶会结算完再移除。
+    g_tokOn[(((g_teller * 14) + q) * 256) + 209] = true;
+    BOTC_GrimRender(g_teller);
     if (g_isNight) {
         // 【本次行动之后立即插入】（用户 2026-11-04）：夜间被击杀的帽匠不再等全部击杀角色行动完，
         //   直接以当前正在行动的夜序为界，下一个唤醒位就开茶会。
@@ -21701,6 +21739,7 @@ void BOTC_ResetGameVars () {
     g_phase = 0;
     g_dayNum = 0;
     g_nightNum = 0;
+    BOTC_BrewerRecResetAll();
     g_zealotWarnDay = 0;           // 【狂热者】每个白天一次的改票提醒不能跨局
     for (i = 0; i <= 13; i += 1) {
         g_seatFirstNight[i] = 1;
@@ -40649,6 +40688,10 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
             g_halfSlot = 0;
             g_halfOriginal = 0;
         }
+        if (g_brewAskOpen && (g_brewAskBrewer == seat || g_brewAskTarget == seat)) {
+            BOTC_BrewerWakeClose(g_brewAskTarget);
+        }
+        BOTC_BrewerRecClear(seat);
         BOTC_SourceGoneCleanup(seat, false);
         // 【变脸师（117）】（用户 2026-11-10）：变脸期间被真正改身份 → 结束临时变脸，
         //   否则下个夜晚会把说书人刚改的新身份换回原身份。
@@ -42682,6 +42725,21 @@ void BOTC_BrewerSubmit (int p) {
     if (StringLength(msg) <= 0) {
         return;
     }
+    // 在临时选角状态清空前保存结构化答案；原面板确认时仍走既有校验与结算。
+    g_brewRecNight[seat] = g_nightNum;
+    g_brewRecRole[seat] = role;
+    g_brewRecWho[seat] = p;
+    g_brewRecOffered[seat] = false;
+    g_brewRecEdit1[seat] = libNtve_gf_DialogItemEditValue(g_brewerEdit, p);
+    g_brewRecEdit2[seat] = libNtve_gf_DialogItemEditValue(g_brewerEdit2, p);
+    g_brewRecEdit3[seat] = libNtve_gf_DialogItemEditValue(g_brewerEdit3, p);
+    g_brewRecEdit4[seat] = "";
+    g_brewRecFnRole[seat] = g_brewerFnRole;
+    g_brewRecRoleA[seat] = g_brewerRoleA;
+    g_brewRecRoleB[seat] = g_brewerRoleB;
+    g_brewRecRoleC[seat] = g_brewerRoleC;
+    g_brewRecRoleD[seat] = g_brewerRoleD;
+    g_brewRecMsg[seat] = msg;
     DialogSetVisible(g_brewerDlg, PlayerGroupSingle(p), false);
     g_brewerOpenSeat = 0;
     g_brewerRole = -1;
@@ -51044,6 +51102,7 @@ void BOTC_UtPickOpen (int q) {
     if (!BOTC_MonkSafe(q) && g_tokOn[(((g_teller * 14) + q) * 256) + 84]) {
         BOTC_PmStore(g_teller, "【送葬者】" + BOTC_NameStr(q) + " 带「信息错误（涡流）」：必须给他错误的信息。");
     }
+    BOTC_BrewerOffer(q, g_pickDlg);
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -51471,6 +51530,7 @@ void BOTC_YydOpen (int q) {
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("确定（发送）"), PlayerGroupSingle(p));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(p), true);
     BOTC_PmStore(g_teller, "【阴阳师】请给 " + BOTC_NameStr(q) + " 选 2 个善良角色和 2 个邪恶角色；再点已选角色可取消，选满后点【确定（发送）】。");
+    BOTC_BrewerOffer(q, g_pickDlg);
 }
 
 
@@ -53437,6 +53497,7 @@ void BOTC_SgOpen (int seat) {
     DialogControlSetVisible(g_sgB1, PlayerGroupSingle(g_teller), true);
     DialogControlSetVisible(g_sgB2, PlayerGroupSingle(g_teller), true);
     DialogSetVisible(g_sgDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_BrewerOffer(seat, g_sgDlg);
 }
 
 // v = 1 顺时针 / 2 逆时针
@@ -55458,6 +55519,23 @@ void BOTC_BuildManInfo () {
     g_farmX = BOTC_NewButton(g_farmDlg, 30, 26, 640, 6, "X");
     // 【右上角 X 保持默认可见】（用户 2026-11-14）：父弹窗只对说书人显示，X 不再按建图时的
     //   g_teller 单独隐藏，避免说书人不是物理玩家 1 时 X 消失。
+    // 酿酒师预写信息的独立询问框；不能复用原信息框按钮，以免直接发送或收回唤醒。
+    DialogCreate(684, 216, c_anchorRight, 185, -70, false);
+    g_brewAskDlg = DialogLastCreated();
+    DialogSetVisible(g_brewAskDlg, PlayerGroupAll(), false);
+    g_brewAskTitle = BOTC_NewLabel(g_brewAskDlg, 648, 56, 18, 14, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_brewAskTitle, "ModLeftSize20", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_brewAskTitle, false, PlayerGroupAll());
+    g_brewAskYes = BOTC_NewButton(g_brewAskDlg, 216, 47, 117, 79, "使用预写");
+    g_brewAskNo = BOTC_NewButton(g_brewAskDlg, 216, 47, 351, 79, "自行填写");
+    g_brewAskX = BOTC_NewButton(g_brewAskDlg, 30, 26, 640, 6, "X");
+    DialogControlSetVisible(g_brewAskYes, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_brewAskNo, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_brewAskYes, PlayerGroupSingle(g_teller), true);
+    DialogControlSetVisible(g_brewAskNo, PlayerGroupSingle(g_teller), true);
+    g_brewAskDesc = BOTC_NewLabel(g_brewAskDlg, 648, 52, 18, 128, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_brewAskDesc, "ModLeftSize16", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_brewAskDesc, false, PlayerGroupAll());
     g_miSeat = 0;
     g_miRole = -1;
     g_miExtra = "";
@@ -55719,6 +55797,7 @@ void BOTC_ManInfoOpen (int seat, int role, string extra) {
         DialogControlSetVisible(g_miNo, PlayerGroupSingle(g_teller), false);
     }
     DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_BrewerOffer(seat, g_miDlg);
 }
 
 // 【引路人（156）· 自动检测】（用户 2026-11-24）：
@@ -55858,6 +55937,7 @@ void BOTC_GuideOpen (int seat, string extra, int autoHit) {
     DialogControlSetVisible(g_miYes, PlayerGroupSingle(g_teller), true);
     DialogControlSetVisible(g_miNo, PlayerGroupSingle(g_teller), true);
     DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_BrewerOffer(seat, g_miDlg);
 }
 
 // 筑梦师（48）：脚本按规则自动配好「真身 + 一个对立大类的陪衬」，弹框让说书人过目再发（用户 2026-09-21）
@@ -55949,7 +56029,7 @@ void BOTC_ManInfoDreamer (int seat, int target) {
 // 【答题框 · 重新显示】（用户 2026-09-21）：唤醒流程走完（开了私聊 / 魔典 / 技能面板）之后，
 //   再把答题框显示一次，保证它不会被那些窗口盖住。
 void BOTC_ManInfoReShow () {
-    if (g_miRole < 0 || g_miSeat < 1 || g_miSeat > 13) {
+    if (g_miRole < 0 || g_miSeat < 1 || g_miSeat > 13 || g_brewAskOpen) {
         return;
     }
     DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);
@@ -55967,7 +56047,7 @@ void BOTC_MiFnRefresh () {
         }
     }
     else {
-        if (g_miFnRole > 0) {
+        if (g_miFnRole >= 0) {
             s = s + g_roleName[g_miFnRole];
         }
         else {
@@ -55976,7 +56056,9 @@ void BOTC_MiFnRefresh () {
     }
     libNtve_gf_SetDialogItemText(g_miNote, StringToText(s), PlayerGroupSingle(g_teller));
     DialogControlSetVisible(g_miNote, PlayerGroupSingle(g_teller), true);
-    DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);
+    if (!g_brewAskOpen) {
+        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);
+    }
 }
 
 void BOTC_MiFnOpen (int seat, int role) {
@@ -55987,7 +56069,7 @@ void BOTC_MiFnOpen (int seat, int role) {
     BOTC_MiSeatFieldsReset();
     g_miSeat = seat;
     g_miRole = 60 + role;
-    g_miFnRole = 0;
+    g_miFnRole = -1;
     if (role == 26) {
         // 【小精灵】（用户 2026-11-10）：不填座位号，改为点【选镇民】弹身份网格；
         //   网格只列在场且活着、真实身份是镇民的角色，选中后再点确定。
@@ -56005,6 +56087,7 @@ void BOTC_MiFnOpen (int seat, int role) {
         libNtve_gf_SetDialogItemText(g_miNote, StringToText("已选身份：（还没选）"), PlayerGroupSingle(g_teller));
         DialogControlSetVisible(g_miNote, PlayerGroupSingle(g_teller), true);
         DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);
+        BOTC_BrewerOffer(seat, g_miDlg);
         return;
     }
     // 【选身份】按钮无条件摆到最右边（用户 2026-09-21：它原来压在左边那个输入框上；祖母 / 洗衣妇两条路都要走这一句）
@@ -56061,6 +56144,7 @@ void BOTC_MiFnOpen (int seat, int role) {
     // 【取消键】（用户 2026-09-21）：除非特殊说明，技能面板不给取消
     DialogControlSetVisible(g_miCancel, PlayerGroupSingle(g_teller), false);
     BOTC_MiFnRefresh();
+    BOTC_BrewerOffer(seat, g_miDlg);
 }
 
 // 点【选镇民 / 选外来者 / 选爪牙 / 选善良角色】：弹过滤好的身份网格（模式 12）
@@ -56222,7 +56306,7 @@ void BOTC_MiFnSend () {
         BOTC_Notice(g_teller, "要填一个座位号（1~12 = 玩家 1~12）。");
         return;
     }
-    if (g_miFnRole <= 0) {
+    if (g_miFnRole < 0) {
         BOTC_Notice(g_teller, "请选择一个角色。");
         return;
     }
@@ -56336,14 +56420,14 @@ void BOTC_MiFnSend () {
 void BOTC_MiDreamerRefresh () {
     string s;
     s = "已选：";
-    if (g_miRoleA > 0) {
+    if (g_miRoleA >= 0) {
         s = s + g_roleName[g_miRoleA];
     }
     else {
         s = s + "（善良角色未选）";
     }
     s = s + "　";
-    if (g_miRoleB > 0) {
+    if (g_miRoleB >= 0) {
         s = s + g_roleName[g_miRoleB];
     }
     else {
@@ -56351,7 +56435,9 @@ void BOTC_MiDreamerRefresh () {
     }
     libNtve_gf_SetDialogItemText(g_miNote, StringToText(s), PlayerGroupSingle(g_teller));
     DialogControlSetVisible(g_miNote, PlayerGroupSingle(g_teller), true);
-    DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);        // 网格关掉以后再把框显示回来（用户 2026-09-21）
+    if (!g_brewAskOpen) {
+        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);        // 网格关掉以后再把框显示回来（用户 2026-09-21）
+    }
 }
 
 void BOTC_ManInfoOpenDreamer (int seat, int target) {
@@ -56362,8 +56448,8 @@ void BOTC_ManInfoOpenDreamer (int seat, int target) {
     BOTC_MiSeatFieldsReset();
     g_miSeat = seat;
     g_miRole = 42;
-    g_miRoleA = 0;
-    g_miRoleB = 0;
+    g_miRoleA = -1;
+    g_miRoleB = -1;
     g_miExtra = BOTC_NameStr(target);
     g_dreamerTarget = target;          // 数学家核对用（用户 2026-09-21）
     libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【筑梦师】给 " + BOTC_NameStr(seat) + " 选两个角色：一个是 " + BOTC_NameStr(target) + " 的真身（可直接点魔典座位更换目标）")), PlayerGroupSingle(g_teller));
@@ -56381,6 +56467,7 @@ void BOTC_ManInfoOpenDreamer (int seat, int target) {
     DialogControlSetVisible(g_miCancel, PlayerGroupSingle(g_teller), false);
     DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);
     BOTC_MiDreamerRefresh();
+    BOTC_BrewerOffer(seat, g_miDlg);
 }
 
 // 点【选善良角色】/【选邪恶角色】：弹对应的身份网格（模式 10 / 11）
@@ -56415,7 +56502,7 @@ void BOTC_MiDreamerSend () {
         return;
     }
     seat = g_miSeat;
-    if (g_miRoleA <= 0 || g_miRoleB <= 0) {
+    if (g_miRoleA < 0 || g_miRoleB < 0) {
         BOTC_Notice(g_teller, "两个角色都选好再发送。");
         return;
     }
@@ -56434,6 +56521,209 @@ void BOTC_MiDreamerSend () {
     g_miSeat = 0;
     g_miRole = -1;
 }
+// 【酿酒师预写信息】记录只保留当夜的一份结构化答案。
+void BOTC_BrewerRecClear (int b) {
+    if (b < 1 || b > 13) {
+        return;
+    }
+    g_brewRecNight[b] = 0;
+    g_brewRecRole[b] = -1;
+    g_brewRecWho[b] = 0;
+    g_brewRecOffered[b] = false;
+    g_brewRecEdit1[b] = "";
+    g_brewRecEdit2[b] = "";
+    g_brewRecEdit3[b] = "";
+    g_brewRecEdit4[b] = "";
+    g_brewRecFnRole[b] = -1;
+    g_brewRecRoleA[b] = -1;
+    g_brewRecRoleB[b] = -1;
+    g_brewRecRoleC[b] = -1;
+    g_brewRecRoleD[b] = -1;
+    g_brewRecMsg[b] = "";
+}
+
+void BOTC_BrewerRecResetAll () {
+    int b;
+    for (b = 1; b <= 13; b += 1) {
+        BOTC_BrewerRecClear(b);
+    }
+    g_brewAskOpen = false;
+    g_brewAskBrewer = 0;
+    g_brewAskTarget = 0;
+    g_brewAskReturnDlg = 0;
+    if (g_brewAskDlg > 0) {
+        DialogSetVisible(g_brewAskDlg, PlayerGroupAll(), false);
+    }
+}
+
+bool BOTC_BrewerRecUsable (int b, int q, int role) {
+    int who;
+    if (b < 2 || b > 13 || q < 2 || q > 13) {
+        return false;
+    }
+    if (g_brewRecNight[b] != g_nightNum || g_nightNum <= 0) {
+        return false;
+    }
+    if (g_brewRecRole[b] != role) {
+        return false;
+    }
+    who = g_brewRecWho[b];
+    if (who < 1 || who > 13 || who != g_who[b]) {
+        return false;
+    }
+    if (g_leftKeepP[who]) {
+        return false;
+    }
+    if (BOTC_SeatDead(b) || !BOTC_HasAbility(b, 172)) {
+        return false;
+    }
+    return true;
+}
+
+void BOTC_BrewerOffer (int q, int panel) {
+    int b;
+    int role;
+    if (!g_isNight || g_nightNum <= 0 || panel <= 0) {
+        return;
+    }
+    if (g_brewAskOpen) {
+        // 同一唤醒可能重复调用 opener；它末尾刚显示原面板时，在这里重新隐藏，避免盖住询问框。
+        if (g_brewAskTarget == q && g_brewAskReturnDlg == panel) {
+            DialogSetVisible(panel, PlayerGroupSingle(g_teller), false);
+        }
+        return;
+    }
+    if (q < 2 || q > 13 || !g_awake[q]) {
+        return;
+    }
+    role = BOTC_ActRoleOf(q);
+    if (role < 0) {
+        return;
+    }
+    for (b = 2; b <= 13; b += 1) {
+        if (g_brewRecNight[b] != g_nightNum || g_brewRecRole[b] != role) {
+            continue;
+        }
+        if (!BOTC_BrewerRecUsable(b, q, role)) {
+            BOTC_BrewerRecClear(b);
+            continue;
+        }
+        if (g_brewRecOffered[b]) {
+            continue;
+        }
+        g_brewRecOffered[b] = true;
+        g_brewAskOpen = true;
+        g_brewAskBrewer = b;
+        g_brewAskTarget = q;
+        g_brewAskReturnDlg = panel;
+        libNtve_gf_SetDialogItemText(g_brewAskTitle,
+            StringToText("【酿酒师】" + BOTC_NameStr(b) + " 为 " + BOTC_NameStr(q) + " 的「" + g_roleName[role] + "」预写了信息，是否使用？"),
+            PlayerGroupSingle(g_teller));
+        libNtve_gf_SetDialogItemText(g_brewAskDesc,
+            StringToText("预写内容：" + g_brewRecMsg[b]), PlayerGroupSingle(g_teller));
+        DialogControlSetVisible(g_brewAskYes, PlayerGroupSingle(g_teller), true);
+        DialogControlSetVisible(g_brewAskNo, PlayerGroupSingle(g_teller), true);
+        DialogSetVisible(panel, PlayerGroupSingle(g_teller), false);
+        DialogSetVisible(g_brewAskDlg, PlayerGroupSingle(g_teller), true);
+        return;
+    }
+}
+
+void BOTC_BrewerRecApply (int b, int q, int panel) {
+    int p;
+    if (panel == g_nobleDlg) {
+        libNtve_gf_SetDialogItemEditorValue(g_nobleE1, g_brewRecEdit1[b], PlayerGroupSingle(g_teller));
+        libNtve_gf_SetDialogItemEditorValue(g_nobleE2, g_brewRecEdit2[b], PlayerGroupSingle(g_teller));
+        libNtve_gf_SetDialogItemEditorValue(g_nobleE3, g_brewRecEdit3[b], PlayerGroupSingle(g_teller));
+    }
+    else if (panel == g_pickDlg && g_pickMode[g_teller] == 56) {
+        p = g_teller;
+        g_yydSeat = q;
+        g_yydRole[(p * 4) + 0] = g_brewRecRoleA[b];
+        g_yydRole[(p * 4) + 1] = g_brewRecRoleB[b];
+        g_yydRole[(p * 4) + 2] = g_brewRecRoleC[b];
+        g_yydRole[(p * 4) + 3] = g_brewRecRoleD[b];
+        BOTC_PickRepaint(p);
+        BOTC_YydTitle(p);
+    }
+    else if (panel == g_miDlg) {
+        if (g_miRole == 42) {
+            g_miRoleA = g_brewRecRoleA[b];
+            g_miRoleB = g_brewRecRoleB[b];
+            BOTC_MiDreamerRefresh();
+        }
+        else if (g_miRole >= 60 && g_miRole <= 86) {
+            g_miFnRole = g_brewRecFnRole[b];
+            if (g_miRole == 86) {
+                g_pixiePickRole = g_brewRecFnRole[b] + 1;
+            }
+            BOTC_MiFnRefresh();
+        }
+        else {
+            libNtve_gf_SetDialogItemEditorValue(g_miEdit, g_brewRecEdit1[b], PlayerGroupSingle(g_teller));
+            libNtve_gf_SetDialogItemEditorValue(g_miEdit2, g_brewRecEdit2[b], PlayerGroupSingle(g_teller));
+            libNtve_gf_SetDialogItemEditorValue(g_miEdit3, g_brewRecEdit3[b], PlayerGroupSingle(g_teller));
+            libNtve_gf_SetDialogItemEditorValue(g_miEdit4, g_brewRecEdit4[b], PlayerGroupSingle(g_teller));
+        }
+    }
+    DialogSetVisible(panel, PlayerGroupSingle(g_teller), true);
+    BOTC_PmStore(g_teller, "【酿酒师】已取出 " + BOTC_NameStr(b) + " 的预写内容：" + g_brewRecMsg[b] + "。请在原面板核对或修改，再按原流程发送。");
+}
+
+bool BOTC_BrewerAskClick (int p, int c) {
+    int b;
+    int q;
+    int panel;
+    int role;
+    bool useRec;
+    if (!g_brewAskOpen || p != g_teller) {
+        return false;
+    }
+    if (c != g_brewAskYes && c != g_brewAskNo && c != g_brewAskX) {
+        return false;
+    }
+    b = g_brewAskBrewer;
+    q = g_brewAskTarget;
+    panel = g_brewAskReturnDlg;
+    useRec = (c == g_brewAskYes);
+    DialogSetVisible(g_brewAskDlg, PlayerGroupSingle(g_teller), false);
+    g_brewAskOpen = false;
+    g_brewAskBrewer = 0;
+    g_brewAskTarget = 0;
+    g_brewAskReturnDlg = 0;
+    if (useRec) {
+        role = BOTC_ActRoleOf(q);
+        if (BOTC_BrewerRecUsable(b, q, role) && g_awake[q] && panel > 0) {
+            BOTC_BrewerRecApply(b, q, panel);
+        }
+        else if (panel > 0) {
+            DialogSetVisible(panel, PlayerGroupSingle(g_teller), true);
+        }
+    }
+    else if (panel > 0 && g_awake[q]) {
+        DialogSetVisible(panel, PlayerGroupSingle(g_teller), true);
+    }
+    BOTC_BrewerRecClear(b);
+    if (g_awake[q] && panel > 0) {
+        BOTC_BrewerOffer(q, panel);
+    }
+    return true;
+}
+
+void BOTC_BrewerWakeClose (int q) {
+    int b;
+    if (!g_brewAskOpen || g_brewAskTarget != q) {
+        return;
+    }
+    b = g_brewAskBrewer;
+    DialogSetVisible(g_brewAskDlg, PlayerGroupSingle(g_teller), false);
+    g_brewAskOpen = false;
+    g_brewAskBrewer = 0;
+    g_brewAskTarget = 0;
+    g_brewAskReturnDlg = 0;
+    BOTC_BrewerRecClear(b);
+}
+
 // 【真人说书 · 脚本答案提示】答案只发给说书人，不写入答题框；是否发给玩家仍由说书人手动填写。
 // 即使能力失效也始终提示真实答案；中毒 / 醉酒 / 酒鬼 / 提线木偶等情况额外提醒说书人。
 void BOTC_ManInfoOpenAnswer (int seat, int role, string extra, string answer) {
@@ -57717,6 +58007,7 @@ void BOTC_NobleOpen (int seat) {
     DialogControlSetVisible(g_nobleOk, PlayerGroupAll(), false);
     DialogControlSetVisible(g_nobleOk, PlayerGroupSingle(g_teller), true);
     DialogSetVisible(g_nobleDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_BrewerOffer(seat, g_nobleDlg);
 }
 
 void BOTC_NobleSend () {
@@ -57772,6 +58063,7 @@ void BOTC_MezeOpen (int seat) {
     DialogControlSetVisible(g_miOk, PlayerGroupSingle(g_teller), true);
     DialogControlSetVisible(g_miCancel, PlayerGroupSingle(g_teller), false);
     DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_BrewerOffer(seat, g_miDlg);
 }
 
 // 【工程师（78）】（用户 2026-11-09）：改为工程师本人选择。
@@ -63443,6 +63735,7 @@ void BOTC_ManInfoOpenSeats (int seat, string title, int kind) {
         DialogControlSetVisible(g_miCancel, PlayerGroupSingle(g_teller), false);
     }
     DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_BrewerOffer(seat, g_miDlg);
 }
 
 // 固定座位框共用同一套点选习惯：空格顺序填入，再点已填座位清除；填满后先清除再改选。
@@ -68737,6 +69030,7 @@ void BOTC_WakeActionPanelsClose (int q) {
     if (q < 2 || q > 13) {
         return;
     }
+    BOTC_BrewerWakeClose(q);
     act = BOTC_ActRoleOf(q);
     // ① 说书人手上的身份网格：只认夜间行动用到的模式，模式 0（改身份）绝不能走取消
     mode = g_pickMode[g_teller];
@@ -69351,6 +69645,7 @@ void BOTC_WakeApply (int q, bool manual) {
         libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("选择一个角色"), PlayerGroupSingle(g_teller));
         DialogControlSetVisible(g_pickClear, PlayerGroupSingle(g_teller), false);
         DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
+        BOTC_BrewerOffer(q, g_pickDlg);
     }
     // 【保留角色】骑士首次夜晚填两名非恶魔；鸩弹「只列镇民」的角色网格。
     // 【偃师（171）】（用户 2026-11-29）：夜里被杀死后，在自己的行动轮次选择一名存活爪牙交换身份。
@@ -74847,6 +75142,7 @@ string BOTC_MinionListStr () {
 // 清掉这一夜的记录（新局、天亮结算完都调用）
 void BOTC_NightSkillReset () {
     int i;
+    BOTC_BrewerRecResetAll();
     BOTC_TaotieClear();
     g_hagNoDemonKill = false;          // 【麻脸巫婆】恶魔刀无效只算造出恶魔的那一晚（用户 2026-09-21）
     g_lycanNoDemon = false;            // 【半兽人（107）】「今晚恶魔不造成死亡」只算今晚（用户 2026-10-10 补）
@@ -83658,6 +83954,12 @@ void BOTC_SeatSwap (int x, int y) {
     if (x < 1 || x > 13 || y < 1 || y > 13 || x == y) {   // 【测试·换座位】允许格子 1（说书人格）
         return;
     }
+    if (g_brewAskOpen && (g_brewAskBrewer == x || g_brewAskBrewer == y ||
+        g_brewAskTarget == x || g_brewAskTarget == y)) {
+        BOTC_BrewerWakeClose(g_brewAskTarget);
+    }
+    BOTC_BrewerRecClear(x);
+    BOTC_BrewerRecClear(y);
     // 【换位前冻结双方原始「座位 + 名字」】（用户 2026-11-15）：播报 / 留档都用换位前的人，
     //   不能等换完再按格子取名字（那时已经是新坐进来的人了）。
     nx = BOTC_FixedPlayerName(x);
