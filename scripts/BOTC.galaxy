@@ -13428,9 +13428,19 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             return true;
         }
         if (c == g_pickClose) {
-            // 【阴阳师】取消多选时直接清掉本次选择。
+            // 【阴阳师】有「多重能力」父面板时返回，否则直接取消本次选择。
             if (g_pickMode[p] == 56) {
-                BOTC_YydAbort(p);
+                if (BOTC_TellerPickBack(p)) {
+                    BOTC_YydClearSeat(p);
+                }
+                else {
+                    BOTC_YydAbort(p);
+                }
+                return true;
+            }
+            // 【麻脸巫婆】右上角取消与底部取消一样，返回她的技能面板。
+            if (g_pickMode[p] == 16) {
+                BOTC_PickChoose(p, -1);
                 return true;
             }
             // 【酿酒师】从身份网格返回预写信息面板。
@@ -14788,9 +14798,19 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         return true;
     }
     if (c == g_pickClose) {
-        // 【阴阳师】取消多选时直接清掉本次选择。
+        // 【阴阳师】有「多重能力」父面板时返回，否则直接取消本次选择。
         if (g_pickMode[p] == 56) {
-            BOTC_YydAbort(p);
+            if (BOTC_TellerPickBack(p)) {
+                BOTC_YydClearSeat(p);
+            }
+            else {
+                BOTC_YydAbort(p);
+            }
+            return true;
+        }
+        // 【麻脸巫婆】右上角取消与底部取消一样，返回她的技能面板。
+        if (g_pickMode[p] == 16) {
+            BOTC_PickChoose(p, -1);
             return true;
         }
         // 【说书人弹窗返回上一级】（用户 2026-11-25）：先还给被收起的父面板
@@ -39763,14 +39783,23 @@ void BOTC_PickChoose (int ob, int idx) {
             BOTC_HagBelieve(idx);
             return;
         }
-        // 【夜间弹窗返回上一级】（用户 2026-11-25）：取消「认知身份」选择 → 回到麻脸巫婆技能面板重新选择，
-        //   而不是让所有弹窗一起消失、这一次改造白白作废。
+        // 【夜间弹窗返回上一级】：取消「认知身份」选择 → 回到麻脸巫婆技能面板，
+        //   并恢复刚才已选的目标与改造角色，而不是让所有弹窗一起消失。
         if (g_hagBelieveActor >= 2 && g_hagBelieveActor <= 13) {
-            BOTC_PmStore(g_teller, "【麻脸巫婆】取消选择认知身份 → 她需要重新选择目标与角色。");
+            q = g_hagBelieveActor;
+            BOTC_PmStore(g_teller, "【麻脸巫婆】取消选择认知身份 → 返回技能面板，可调整目标与角色后再次确认。");
             g_hagPick = false;
             g_hagConfirmOk = false;
             g_hagActor = 0;
-            BOTC_SkillOpen(g_hagBelieveActor);
+            BOTC_SkillOpen(q);
+            g_skillT1[q] = g_hagWho;
+            if (g_cerenRole == 175) {
+                g_skillRoleSel[q] = 175;   // 隐士的疯子认知仍对应角色 174
+            }
+            else {
+                g_skillRoleSel[q] = g_cerenRole + 1;
+            }
+            BOTC_SkillRender(q);
         }
         return;
     }
@@ -50108,22 +50137,22 @@ void BOTC_PickFilter (int p, bool goodOnly) {
     g_pickTeam = -1;          // 过滤是一次性的：用完立刻还原成「不过滤」（用户 2026-09-21）
     g_pickAlign = -1;
     // 【取消键】（用户 2026-09-21）：除非特殊说明，技能面板不给「取消」----
-    //   筑梦师 / 首夜信息位 / 洗脑师 / 麻脸巫婆（含认知覆盖）/ 赌徒猜身份都必须选完，不给取消；
+    //   筑梦师 / 首夜信息位 / 洗脑师 / 麻脸巫婆普通改造 / 赌徒猜身份都必须选完，不给取消；
     //   侍臣（不发动技能）/ 哲学家（这夜先不选）/ 说书人改身份 / 测试 / 杂耍艺人那一行保留。
     // 【右下角按钮默认显示】（用户 2026-11-10）：失忆者 / 食人族 / 小精灵的选能力面板会临时藏掉它，
     //   其余面板在这里统一恢复，避免上一次的隐藏状态或文案残留到下一个面板。
     DialogControlSetVisible(g_pickClose, PlayerGroupSingle(p), true);
     libNtve_gf_SetDialogItemText(g_pickClose, StringToText("取消"), PlayerGroupSingle(p));
     // 【瘟疫医生】模式 39 / 40 只能通过选角色或底部【取消】结束，否则会留下没人收尾的相克状态；
-    // 【阴阳师】模式 56 必须选满后发送，同样不提供右上角关闭。
-    if (g_pickMode[p] == 39 || g_pickMode[p] == 40 || g_pickMode[p] == 56) {
+    // 【阴阳师】模式 56 保留右上角取消：有「多重能力」父面板时返回，否则直接取消本次选择。
+    if (g_pickMode[p] == 39 || g_pickMode[p] == 40) {
         DialogControlSetVisible(g_pickClose, PlayerGroupSingle(p), false);
     }
     show = true;
     if (g_pickMode[p] == 4 || g_pickMode[p] == 10 || g_pickMode[p] == 11 || g_pickMode[p] == 12) {
         show = false;
     }
-    if (g_pickMode[p] == 14 || g_pickMode[p] == 15 || g_pickMode[p] == 16) {
+    if (g_pickMode[p] == 14 || g_pickMode[p] == 15) {
         show = false;
     }
     // 声称 / 死后声称（模式 3）：只保留右下角【取消】关闭面板，不再显示底部按钮。
