@@ -1588,12 +1588,14 @@ int         g_lunFakeNight;  // 发假能力的夜号，当作这份假能力的
 int         g_lunFakeActed;  // 假能力已经行动过的夜号（同一夜不重复唤醒）
 int         g_lunFakeEditSeat; // 正在为其挑选假能力的疯子座位
 bool[14]    g_lunFakeAct;    // 这个座位正在按假能力唤醒 / 行动（按中毒 / 醉酒处理：面板照常，效果不生效）
-// 【疯子信息合批】（用户 2026-11-10）：爪牙 / 提线木偶 / 假疯子这三条先攒起来，
-//   等整条链填完之后在同一拍里连发，和真恶魔一次性收到多条信息的节奏一致，
-//   避免疯子通过消息到达的间隔察觉异样。
-string[4]   g_lunInfoLine;
+// 【首夜情报合批】：恶魔与疯子的爪牙 / 提线木偶 / 国王 / 书生等信息先按原夜序收集，
+//   到第 20 位书生信息处理完后各合成一条私聊，避免从消息到达顺序分辨信息来源。
+string[8]   g_lunInfoLine;    // 疯子：假爪牙 / 假提线 / 假国王 / 假书生 / 假疯子
 int         g_lunInfoN;
 int         g_lunInfoTo;
+bool        g_lunInfoHold;    // 普通首夜链：等第 20 位统一发送；罂粟等独立链仍在链末发送
+string[14]  g_demonInfoLine;  // 真恶魔：按逻辑座位保存待合并的信息正文子句
+bool        g_demonInfoBatch; // 普通首夜链正在收集；false 时新增信息仍立即发送
 int         g_miKind;         // 41 模式发哪种格式：0 = 爪牙（告诉恶魔 / 疯子），1 = 恶魔（告诉爪牙）
 int[14]     g_skillBtnDlg;   // 每个玩家的【使用技能】按钮（外层对话）
 int[14]     g_skillBtn;
@@ -1918,6 +1920,10 @@ bool[14]    g_lunPickSent;     // 这个恶魔今晚已经收到
 bool        g_twinPick;        // 说书人正在面板上点：给镜像双子指定对立双子
 int         g_twinA;           // 镜像双子（爪牙那只）坐在哪（0 = 没有）
 int         g_twinB;           // 对立双子（善良那只）坐在哪
+bool        g_twinRemake;      // 双方变为同阵营：旧配对作废，等待镜像双子在自己的夜序重选
+int         g_twinInfoB;       // 等待单独唤醒告知能力信息的对立双子（0 = 没有）
+int         g_twinInfoActive;  // 正在进行双子能力信息唤醒的对立双子（0 = 没有）
+int         g_twinInfoARole;   // 这次要告诉对立双子的镜像双子身份（保留面板原来指定的口径）
 int         g_witchFrom;       // 女巫坐在哪
 int         g_witchCurse;      // 今晚被诅咒的座位（0 = 没有）
 bool        g_witchLost;       // 女巫到达「只剩 3 人存活」后，本局能力永久失效
@@ -2509,6 +2515,7 @@ int         g_pickPageNext;        // 左下角：下一页
 int         g_pickPageLbl;         // 左下角：页码文字
 // 【手动配板】面板（用户 2026-09-19）：说书人自己挑本局出场的角色，再一键发给座位
 bool[1200]    g_rsPick;             // 每个身份有没有被选中（下标 = 身份索引；长度必须 ≥ 角色上限 +1，1000..1199 = 自定义角色）
+bool        g_rsApplied;          // 本次面板已经成功下发，防止关闭面板后的重复点击再次清局发牌
 int[4]      g_rsQuota;            // 当前名额：0 镇民 / 1 外来者 / 2 爪牙 / 3 恶魔
 int         g_rsKazOut;           // 【卡扎力（135）/ 堤丰之首（111）】（用户 2026-11-14）：随机发放掷到的外来者数量（-1 = 不启用）
 bool        g_rsBaseOutPlus;      // 基础外来者为 0 时，本次手动随机是否掷到 75% 的 +1
@@ -2869,7 +2876,12 @@ void   BOTC_GossipSubmit (int p);
 void   BOTC_MalfLunCheck ();            // 相克规则：疯子打得和真恶魔不一样 → 给数学家记一格
 bool   BOTC_TwinBlocksGood ();          // 镜像双子（64）：两个双子都活着 → 善良不能获胜
 bool   BOTC_TwinBadInfo (int a);         // 【镜像双子这一格中毒/信息错误？】（用户 2026-10-14）：只查镜像双子本人那一格
-void   BOTC_TwinNightInfo ();           // 镜像双子（64）：【清醒时】把两人的身份互相告诉对方（用户 2026-10-14 恢复成照旧发两边）
+void   BOTC_TwinNightInfo ();           // 镜像双子（64）：告知镜像双子，并安排对立双子单独唤醒告知
+void   BOTC_TwinTellB (int b, int aRole); // 镜像双子（64）：把镜像双子一方的信息告诉指定对立双子
+void   BOTC_TwinQueueB (int aRole);     // 镜像双子（64）：把对立双子排入下一次额外信息唤醒
+void   BOTC_TwinInfoFlush ();           // 镜像双子（64）：入夜结束前补发尚未唤醒的对立双子信息
+void   BOTC_TwinAlignSync ();           // 任一阵营变化后，检查旧双子配对是否已变成同阵营
+bool   BOTC_TwinAlignOK (int a, int b); // 两名双子的真实阵营是否仍相反
 void   BOTC_TwinPickAt (int q);         // 说书人指定谁当对立双子
 void   BOTC_WitchApply (int p, int q);  // 女巫（65）：诅咒某一格（她自己面板确认后进来）
 void   BOTC_WitchCurseClear (string why);
@@ -3122,7 +3134,7 @@ void   BOTC_MiUserCancelApply ();             // 仅玩家点击【取消】/ X�
 void   BOTC_InfoPopupClosePending ();          // 首夜固定信息弹窗（疯子假爪牙 / 书生等人）随唤离场时按取消收掉
 void   BOTC_TestHag (int role);                // 【测试】-熬恶魔 / -熬疯子 / -熬酒鬼 / -熬双子 / -熬钟表匠
 void   BOTC_SeatDump (int q);                  // 【测试】-看1 ~ -看12：查看某个座位的身份 / 阵营 / 标记
-void   BOTC_TwinPair (int q, int role);        // 镜像双子（64）：说书人填对立双子座位号 + 他的身份
+bool   BOTC_TwinPair (int q, int role);        // 镜像双子（64）：说书人填对立双子座位号 + 他的身份
 void   BOTC_ChangeRoleMsg (int q, int role);   // 统一的「你的身份转变：X的Y」提示（67 用）
 void   BOTC_BuildJuggler ();            // 杂耍艺人（58）：5 组「座位号 + 身份」的公开猜测面板
 void   BOTC_JugglerOpen (int p);
@@ -3647,7 +3659,11 @@ bool   BOTC_ZealotMustVote (int p);          // 狂热者（110）：现在这�
 bool   BOTC_KingConditionOK ();             // 国王（104）：现在满足「死亡数 ≥ 存活数」吗
 void   BOTC_KingOpen (int p);               // 国王（104）：弹身份网格，得到一个角色
 void   BOTC_KingAnswer (int p, int role);   // 国王（104）：把得知的角色私聊发给他
-void   BOTC_KingAnnounce ();                // 国王（104）首夜那一步：把「谁是国王」告诉恶魔（含疯子）
+void   BOTC_KingAnnounce ();                // 国王（104）首夜那一步：把「谁是国王」并入恶魔首夜情报
+void   BOTC_DemonInfoBegin ();              // 开始收集普通首夜的恶魔合并情报
+void   BOTC_DemonInfoAdd (int seat, string line); // 合批时追加子句，否则立即发送
+void   BOTC_DemonInfoFlush ();              // 把每名恶魔的待发子句合成一条私聊
+void   BOTC_DemonInfoClean ();              // 新局清空未发送的恶魔情报
 void   BOTC_WakeApply (int q, bool manual);
 void   BOTC_WakeToggle (int q);
 void   BOTC_WakeManualToggle ();
@@ -3676,6 +3692,7 @@ void   BOTC_AutoWakeReset ();
 void   BOTC_QueueWakeInsert (int q, int refOrd, int newOrd);
 int    BOTC_EvilSeatAt (int idx);
 void   BOTC_ManInfoOpenSeats (int seat, string title, int kind);
+bool   BOTC_TellerSeatFormClick (int q);
 void   BOTC_NobleOpen (int seat);
 void   BOTC_NobleOpen (int seat);
 void   BOTC_NobleSend ();
@@ -3968,10 +3985,13 @@ void   BOTC_TokToggle (int ob, int idx);
 void   BOTC_TokToggleAt (int ob, int seat, int t);
 void   BOTC_TokClearAll (int ob);
 void   BOTC_Deal ();
+void   BOTC_DealLoadPlayers (int n);
 void   BOTC_ConfirmDeal ();
 void   BOTC_CancelDeal ();      // 【取消下发】收回所有玩家的身份标记（用户 2026-11-10）
 void   BOTC_BuildBluff ();
 void   BOTC_BluffRender ();
+bool   BOTC_BluffRoleValid (int v);
+void   BOTC_BluffClearForDeal ();
 void   BOTC_BluffRowRender (int who);
 void   BOTC_BluffRoll ();
 void   BOTC_BluffOpenPick (int ob, int slot);
@@ -12056,6 +12076,14 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
         }
     }
+    // 说书人的固定 1~3 座信息框：直接点魔典座位填入既有输入框，原确认校验不变。
+    if (p == g_teller) {
+        for (b = 2; b <= 13; b += 1) {
+            if (c == g_grimSeat[b] && BOTC_TellerSeatFormClick(b)) {
+                return true;
+            }
+        }
+    }
     // 【炼金术士 × 间谍/寡妇】：已经先选好间谍/寡妇，再点一名存活玩家 → 立即结算
     if (p >= 1 && p <= 13 && g_alcPick[p]) {
         for (q = 2; q <= 13; q += 1) {
@@ -19013,6 +19041,8 @@ void BOTC_NightGo () {
         return;
     }
     if (g_isNight) {
+        // 【对立双子】：天亮前仍未排到的额外信息不再等待唤醒，直接私聊补发。
+        BOTC_TwinInfoFlush();
         // 【镇长悬而未决的夜刀】：必须赶在 PhaseUiForceClose 清掉镇长状态之前补落账，
         //   否则这次死亡既没有 token，也没有 pending，天亮会永久漏播报、漏红叉。
         if ((g_mayorAskOn || g_mayorPick || g_mayorHold) && g_mayorAskQ >= 2) {
@@ -19080,6 +19110,7 @@ void BOTC_NightGo () {
         g_manualWakeDoneBefore = false;
         g_autoOn = false;              // 自动唤醒：白天收掉，下一夜从头来
         g_autoLast = 0;
+        g_twinInfoActive = 0;
         g_wakeCd = 0;                  // 白天清掉唤醒按钮的冷却
         g_chatSay[g_teller] = 0;              // 说书人回车切回公聊
         libNtve_gf_SetDialogItemText(g_sayBtnP[g_teller], StringToText("聊天：公聊（Tab切换）"), PlayerGroupSingle(g_teller));
@@ -19964,9 +19995,8 @@ void BOTC_SpecStormPick (int p, int role) {
     BOTC_PmInfo(g_who[p], "【信息】你得知" + BOTC_NameStr(seat) + " 是" + g_roleName[role] + "。");
     BOTC_PmStore(g_teller, "【暴风捕手】已告诉 " + BOTC_NameStr(p) + "：你得知 " + BOTC_NameStr(seat) + " 是" + g_roleName[role] + "。");
 }
-// 【国王 · 首夜那一步】（用户 2026-10-10）：把「谁是国王」告诉**恶魔**
-//   恶魔 = **只发真恶魔**（阵营 3）。疯子那一边用户自己用【发送特定信息 → 国王】补
-//   （用户 2026-10-10：疯子要跟别的「假恶魔信息」一起由说书人自己给，脚本别自动发）。
+// 【国王 · 首夜那一步】：真恶魔只获知真实国王，并与其他首夜情报合并。
+//   疯子由说书人填写一个假国王座位；取消则跳过。
 //   不唤醒国王本人：这一步由 BOTC_AutoWakeNext 在他的夜序位次上替他跑。
 void BOTC_KingAnnounce () {
     int seat;
@@ -19981,15 +20011,14 @@ void BOTC_KingAnnounce () {
     for (i = 2; i <= 13; i += 1) {
         if (!g_seatOn[i]) { continue; }
         if (BOTC_SeatDead(i)) { continue; }
-        if (BOTC_SeatTeam(i) != 3) { continue; }                              // 只发真恶魔（疯子那边手动）
-        BOTC_PmInfo(g_who[i], "【信息】你得知" + BOTC_NameStr(seat) + "是国王。");
+        if (BOTC_SeatTeam(i) != 3) { continue; }
+        BOTC_DemonInfoAdd(i, BOTC_NameStr(seat) + " 是国王");
         n = n + 1;
     }
-    BOTC_Notice(g_teller, "【国王】已告诉恶魔：国王是 " + BOTC_NameStr(seat) + "。");
-    // 【疯子 × 国王】（用户 2026-11-02）：和书生一致，弹窗由说书人决定是否也告诉疯子「国王在场」。
+    BOTC_Notice(g_teller, "【国王】国王是 " + BOTC_NameStr(seat) + "，已处理 " + IntToString(n) + " 名恶魔的国王信息。");
     lu = BOTC_RealLunaticSeat();
     if (lu >= 2) {
-        BOTC_ManInfoOpenSeats(lu, "【国王】要不要告诉疯子「国王在场」？【确认】= 告诉，【取消】= 不告诉", 18);
+        BOTC_ManInfoOpenSeats(lu, "【国王·假信息】可输入一个座位告诉疯子「该玩家是国王」；【确认】= 告诉，【取消】= 不告诉", 21);
     }
 }
 
@@ -21246,6 +21275,10 @@ void BOTC_ResetGameVars () {
     g_twinA = 0;
     g_twinB = 0;
     g_twinPick = false;
+    g_twinRemake = false;
+    g_twinInfoB = 0;
+    g_twinInfoActive = 0;
+    g_twinInfoARole = 0;
     g_witchFrom = 0;
     g_witchCurse = 0;
     g_witchLost = false;
@@ -35871,7 +35904,7 @@ void BOTC_SpecSeatRender () {
             DialogControlSetPosition(g_specRoleIcon[i], PlayerGroupAll(), c_anchorTopLeft, x, 126);
             DialogControlSetPosition(g_specRoleName[i], PlayerGroupAll(), c_anchorTopLeft, x + 4, 202);
             libNtve_gf_SetDialogItemText(g_specRoleBtn[i], StringToText(""), PlayerGroupAll());
-            if (g_specRoleSel[i] > 0 && g_specRoleSel[i] <= 172) {
+            if (BOTC_BluffRoleValid(g_specRoleSel[i])) {
                 s = g_roleName[g_specRoleSel[i] - 1];
                 libNtve_gf_SetDialogItemImage(g_specRoleIcon[i], BOTC_IconName(g_specRoleSel[i] - 1), PlayerGroupAll());
             }
@@ -36216,7 +36249,7 @@ void BOTC_MBluffRender () {
     for (i = 0; i < 3; i += 1) {
         libNtve_gf_SetDialogItemText(g_mbRoleBtn[i], StringToText(""), PlayerGroupSingle(g_teller));
         v = g_specRoleSel[i];
-        if (v >= 1 && v <= 172) {
+        if (BOTC_BluffRoleValid(v)) {
             s = g_roleName[v - 1];
             libNtve_gf_SetDialogItemImage(g_mbRoleIcon[i], BOTC_IconName(v - 1), PlayerGroupSingle(g_teller));
         }
@@ -36248,7 +36281,7 @@ void BOTC_MBluffSend () {
     }
     for (i = 0; i < 3; i += 1) {
         v = g_specRoleSel[i];
-        if (v < 1 || v > 172) {
+        if (!BOTC_BluffRoleValid(v)) {
             BOTC_Notice(g_teller, "请先把 3 个不在场身份选满（第 " + IntToString(i + 1) + " 个还是空的）。");
             return;
         }
@@ -36314,7 +36347,7 @@ void BOTC_SpecBluffSend () {
     }
     for (i = 0; i < 3; i += 1) {
         v = g_specRoleSel[i];
-        if (v < 1 || v > 172) {
+        if (!BOTC_BluffRoleValid(v)) {
             BOTC_Notice(g_teller, "请先把 3 个不在场身份选满（第 " + IntToString(i + 1) + " 个还是空的）。");
             return;
         }
@@ -38136,19 +38169,24 @@ bool BOTC_RsStandardRole (int r) {
     return false;
 }
 
+// Rs 选择、计数、回填和最终收集的唯一合法范围；手动发送不在场身份也复用这套角色边界。
+bool BOTC_RsSelectableRole (int r) {
+    if (BOTC_RsStandardRole(r)) {
+        return true;
+    }
+    if (r >= 1000 && r <= 1199 && g_roleName[r] != "") {
+        return true;
+    }
+    return false;
+}
+
 int BOTC_RsPickedCount (int team) {
-    int i;
-    int b;
     int c;
     int r;
-    b = g_board;
-    if (b < 1 || b > 17) {
-        b = 1;
-    }
+
     c = 0;
-    for (i = 0; i < g_boardRoleN[b]; i += 1) {
-        r = g_boardRole[(b * 256) + i];
-        if (BOTC_RsStandardRole(r) && BOTC_RoleTeam(r) == team && g_rsPick[r]) {
+    for (r = 0; r < 1200; r += 1) {
+        if (BOTC_RsSelectableRole(r) && BOTC_RoleTeam(r) == team && g_rsPick[r]) {
             c = c + 1;
         }
     }
@@ -38178,7 +38216,7 @@ void BOTC_RsRandomSyncOutsiders () {
         k = 0;
         for (i = 0; i < g_boardRoleN[b]; i += 1) {
             r = g_boardRole[(b * 256) + i];
-            if (BOTC_RsStandardRole(r) && BOTC_RoleTeam(r) == 1 && !g_rsPick[r]) {
+            if (BOTC_RsSelectableRole(r) && BOTC_RoleTeam(r) == 1 && !g_rsPick[r]) {
                 k = k + 1;
                 if (RandomInt(1, k) == 1) { add = r; }
             }
@@ -38186,7 +38224,7 @@ void BOTC_RsRandomSyncOutsiders () {
         k = 0;
         for (i = 0; i < g_boardRoleN[b]; i += 1) {
             r = g_boardRole[(b * 256) + i];
-            if (BOTC_RsStandardRole(r) && BOTC_RoleTeam(r) == 0 && g_rsPick[r] && r != 72 && r != 77) {
+            if (BOTC_RsSelectableRole(r) && BOTC_RoleTeam(r) == 0 && g_rsPick[r] && r != 72 && r != 77) {
                 k = k + 1;
                 if (RandomInt(1, k) == 1) { drop = r; }
             }
@@ -38205,7 +38243,7 @@ void BOTC_RsRandomSyncOutsiders () {
         k = 0;
         for (i = 0; i < g_boardRoleN[b]; i += 1) {
             r = g_boardRole[(b * 256) + i];
-            if (BOTC_RsStandardRole(r) && BOTC_RoleTeam(r) == 1 && g_rsPick[r]) {
+            if (BOTC_RsSelectableRole(r) && BOTC_RoleTeam(r) == 1 && g_rsPick[r]) {
                 k = k + 1;
                 if (RandomInt(1, k) == 1) { drop = r; }
             }
@@ -38213,7 +38251,7 @@ void BOTC_RsRandomSyncOutsiders () {
         k = 0;
         for (i = 0; i < g_boardRoleN[b]; i += 1) {
             r = g_boardRole[(b * 256) + i];
-            if (BOTC_RsStandardRole(r) && BOTC_RoleTeam(r) == 0 && !g_rsPick[r] && r != 72 && r != 77) {
+            if (BOTC_RsSelectableRole(r) && BOTC_RoleTeam(r) == 0 && !g_rsPick[r] && r != 72 && r != 77) {
                 k = k + 1;
                 if (RandomInt(1, k) == 1) { add = r; }
             }
@@ -38275,6 +38313,7 @@ void BOTC_RsOpen (int p) {
     if (p != g_teller) {
         return;
     }
+    g_rsApplied = false;
     // 教父（39）的配比 50/50：只决定随机选择的初始方向，说书人仍可手动改成另一方向。
     // 【气球驾驶员（72）】（用户 2026-09-23）：跟教父一样每局掷一次 50/50（+0 / +1 外来者）
     if (g_balPlusSeeded == false) {
@@ -38305,7 +38344,7 @@ void BOTC_RsOpen (int p) {
     }
     BOTC_GrimRelayout();
     // 先把「场上已经有的身份」勾上（先随机发牌过的话，这里就是 √ 的状态）
-    for (r = 0; r <= 174; r += 1) {
+    for (r = 0; r < 1200; r += 1) {
         g_rsPick[r] = false;
     }
     g_rsKazOut = -1;               // 【卡扎力 / 堤丰之首】（用户 2026-11-14）：手动勾选时不用随机外来者数量
@@ -38315,7 +38354,7 @@ void BOTC_RsOpen (int p) {
     }
     for (q = 2; q <= 13; q += 1) {
         r = g_mark[(g_teller * 14) + q] - 1;
-        if (BOTC_RsStandardRole(r)) {
+        if (BOTC_RsSelectableRole(r)) {
             g_rsPick[r] = true;
         }
     }
@@ -38356,6 +38395,9 @@ void BOTC_RsToggle (int p, int slot) {
         return;
     }
     r = g_gridSlot[slot];          // 格子序号 → 身份（网格按板子动态排）
+    if (!BOTC_RsSelectableRole(r)) {
+        return;
+    }
     if (g_rsPick[r]) {
         g_rsPick[r] = false;
         BOTC_RsRender(p);
@@ -38418,7 +38460,7 @@ void BOTC_RsRandom (int p) {
                 // 【自定义角色放行】（用户 2026-12-05）：g_gridCatRole 里已含 1000..1199 自定义角色，
                 //   旧过滤 >172 会把它们排除在随机配板之外；普通角色另按 BOTC_RsStandardRole 放行（含 174）。
                 r = g_gridCatRole[(t * 128) + k];
-                if (r < 0 || (!BOTC_RsStandardRole(r) && r < 1000) || r > 1199) {
+                if (!BOTC_RsSelectableRole(r)) {
                     continue;
                 }
                 if (g_rsPick[g_gridCatRole[(t * 128) + k]]) {
@@ -38459,6 +38501,34 @@ void BOTC_RsRandom (int p) {
 }
 
 // 把选中的角色随机分给场上每个座位（之后照旧点魔典上的【确认发放】）
+int BOTC_RsWeightedSeat (int r, int roleTeam, int start, int n) {
+    int i;
+    int q;
+    int total;
+    int roll;
+    int pick;
+
+    total = 0;
+    for (i = start; i < n; i += 1) {
+        q = g_scrSeat[i];
+        total = total + BOTC_JrWeight(g_dealJoin[q], r, roleTeam);
+    }
+    pick = start;
+    if (total <= 0) {
+        return pick;
+    }
+    roll = RandomInt(1, total);
+    for (i = start; i < n; i += 1) {
+        q = g_scrSeat[i];
+        roll = roll - BOTC_JrWeight(g_dealJoin[q], r, roleTeam);
+        if (roll <= 0) {
+            pick = i;
+            break;
+        }
+    }
+    return pick;
+}
+
 void BOTC_RsApply (int p) {
     int cnt;
     int r;
@@ -38466,22 +38536,21 @@ void BOTC_RsApply (int p) {
     int k;
     int s;
     int pos;
+    int team;
+    int rt;
+    int pick;
     int[64] roles;
 
     if (p != g_teller) {
         return;
     }
-    // 【已下发状态点随机配板 → 先自动取消下发】（用户 2026-11-10）
-    if (g_dealConfirmed) {
-        BOTC_CancelDeal();
+    if (g_rsApplied) {
+        return;
     }
-    BOTC_ResetGameVars();          // 换局：先把上一局的记录清干净
-    BOTC_GrimRelayout();
-    BOTC_GrimResetPerPlayer();     // 【玩家自己那份也清空】（用户 2026-10-18）：不然会留着上一把别人的身份
+    // 先只统计、校验，数量不对时绝不能取消或清空当前对局。
     cnt = 0;
-    for (r = 0; r <= 174; r += 1) {
-        if (BOTC_RsStandardRole(r) && g_rsPick[r]) {
-            roles[cnt] = r;
+    for (r = 0; r < 1200; r += 1) {
+        if (BOTC_RsSelectableRole(r) && g_rsPick[r]) {
             cnt = cnt + 1;
         }
     }
@@ -38489,17 +38558,51 @@ void BOTC_RsApply (int p) {
         BOTC_Notice(g_teller, "现在选了 " + IntToString(cnt) + " 个角色，场上却有 " + IntToString(g_seatN) + " 个座位：数量要一样才能发。");
         return;
     }
+    if (cnt > 64) {
+        BOTC_Notice(g_teller, "本次选择的角色超过 64 个，无法处理。");
+        return;
+    }
+    k = 0;
+    for (r = 0; r < 1200; r += 1) {
+        if (BOTC_RsSelectableRole(r) && g_rsPick[r]) {
+            roles[k] = r;
+            k = k + 1;
+        }
+    }
+    // 【已下发状态点随机配板 → 先自动取消下发】（用户 2026-11-10）
+    if (g_dealConfirmed) {
+        BOTC_CancelDeal();
+    }
+    g_rsApplied = true;
+    BOTC_ResetGameVars();          // 换局：先把上一局的记录清干净
+    BOTC_GrimRelayout();
+    BOTC_GrimResetPerPlayer();     // 【玩家自己那份也清空】（用户 2026-10-18）：不然会留着上一把别人的身份
+    BOTC_BluffClearForDeal();
     for (i = 0; i < g_seatN; i += 1) {
         g_scrSeat[i] = g_seatList[i];
     }
-    for (i = 0; i < g_seatN; i += 1) {
-        k = RandomInt(i, g_seatN - 1);
-        s = g_scrSeat[i];
-        g_scrSeat[i] = g_scrSeat[k];
-        g_scrSeat[k] = s;
-    }
-    for (i = 0; i < cnt; i += 1) {
-        BOTC_SetSeatRole(g_teller, g_scrSeat[i], roles[i]);
+    BOTC_DealLoadPlayers(cnt);
+    // 恶魔、爪牙先按竞选权重选座，再处理外来者、镇民及其它阵营；角色入板概率不受权重影响。
+    pos = 0;
+    for (team = 3; team >= -1; team -= 1) {
+        for (k = 0; k < cnt; k += 1) {
+            r = roles[k];
+            rt = BOTC_RoleTeam(r);
+            if (team >= 0) {
+                if (rt != team) {
+                    continue;
+                }
+            }
+            else if (rt >= 0 && rt <= 3) {
+                continue;
+            }
+            pick = BOTC_RsWeightedSeat(r, rt, pos, cnt);
+            s = g_scrSeat[pos];
+            g_scrSeat[pos] = g_scrSeat[pick];
+            g_scrSeat[pick] = s;
+            BOTC_SetSeatRole(g_teller, g_scrSeat[pos], r);
+            pos = pos + 1;
+        }
     }
     // 【疯子（38）· 随机配板兜底】（用户 2026-12-08）：疯子不能作为普通真身直接发下座位。
     //   魔典改为他认知中的恶魔（优先本局已有的恶魔），并打「是疯子」token(49)；
@@ -44060,6 +44163,10 @@ void BOTC_SourceGoneCleanup (int q, bool dying) {
         g_twinA = 0;
         g_twinB = 0;
         g_twinPick = false;
+        g_twinRemake = false;
+        g_twinInfoB = 0;
+        g_twinInfoActive = 0;
+        g_twinInfoARole = 0;
     }
     // 【女巫（65）】她死亡 / 离场 / 换身份：诅咒和「只剩三人失效」记录一起作废；
     // 如果之后又有新的女巫进入游戏，会按当时人数重新判断。
@@ -49499,6 +49606,9 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
         return false;
     }
     mode = g_pickMode[p];
+    if (mode == 29 && g_specBluffOn) {
+        return BOTC_BluffRoleValid(r + 1);
+    }
     // 【麻脸巫婆 × 戏子（改）】她的创造面板直接不显示戏子；相克身份也不能被硬造出来。
     if (mode == 18 && g_hagActor >= 1 && r == 169) {
         return false;
@@ -49695,7 +49805,7 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     }
     // 【首夜不在场身份弹窗】（用户 2026-11-04）：只列不在场的镇民 / 外来者
     if (mode == 50) {
-        return (BOTC_RoleTeam(r) <= 1 && !BOTC_RoleInPlay(r));
+        return (BOTC_BluffRoleValid(r + 1) && BOTC_RoleTeam(r) <= 1 && !BOTC_RoleInPlay(r));
     }
     // 【全员追忆 · 猜角色】（用户 2026-11-06）：排除全员追忆占位身份 143..146
     // 【帽匠 · 茶会换角色】（用户 2026-11-09）：模式 54 同样排除全员追忆占位身份 143..146。
@@ -50311,6 +50421,11 @@ bool BOTC_CanWakeAt (int q) {
             }
         }
     }
+    // 【镜像双子】阵营不再相反后的重选，仍走镜像双子自己的首夜夜序；
+    //   这里只绕过「首夜被动 / 后续夜晚无位次」的限制，上面的死亡、离场和失去能力限制仍然有效。
+    if (q == g_twinA && g_twinRemake) {
+        return true;
+    }
     // 【唱诗男孩（108）】（用户 2026-10-10）：平时不唤醒；国王身上带着「死亡（恶魔）」token 时才允许唤醒
     if (r == 108 && BOTC_HasAbility(q, 108)) {
         return BOTC_ChoirboyKingDead();
@@ -50505,6 +50620,11 @@ int BOTC_NightOrderOf (int q) {
     // 【逆臣】处决后的待结算固定走逆臣的其他夜夜序，包括本人已死亡或借用能力来源已失效的情况。
     if (q == g_tcSeat && g_tcPending >= 2 && g_tcPending <= 13) {
         return BOTC_NoOtherOf(119);
+    }
+    // 【镜像双子】旧配对因同阵营作废后，重选步骤固定使用角色 64 自己的首夜夜序，
+    //   即使当前已经是第二夜或更晚，也不能因为普通夜序表没有第二夜位次而漏醒。
+    if (q == g_twinA && g_twinRemake) {
+        return BOTC_NoFirstOf(64);
     }
     r = g_mark[(g_teller * 14) + q] - 1;
     // 【中毒 / 醉酒浪费能力的哲学家】（用户 2026-11-23）：他没有真的获得能力，一次性机会也已经用掉；
@@ -51598,7 +51718,7 @@ void BOTC_WidowPoison (int q) {
     // 【寡妇清醒下毒后 · 在场告知】（用户 2026-11-02）：由说书人弹窗选择一名善良玩家得知「寡妇在场」。
     //   寡妇中毒 / 醉酒 / 提线木偶时（含把自己毒了的情况）不弹窗。
     if (p >= 2 && p <= 13) {
-        BOTC_ManInfoOpenSeats(p, "【寡妇】选择一名善良玩家，让他得知「寡妇在场」；点【取消】= 不告知", 17);
+        BOTC_ManInfoOpenSeats(p, "【寡妇】点选或填写一名善良玩家，让他得知「寡妇在场」；点【取消】= 不告知", 17);
     }
 }
 
@@ -55851,18 +55971,18 @@ void BOTC_MiFnOpen (int seat, int role) {
     if (role == 22 || role == 23 || role == 24 || role == 25) {
         // 1 个座位号 + 选身份：祖母 / 镜像双子配对 / 麻脸巫婆 / 洗脑师（用户 2026-09-21）
         if (role == 23) {
-            libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【镜像双子】填对立双子的座位号，再选他的身份")), PlayerGroupSingle(g_teller));
+            libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【镜像双子】填对立双子的座位号，再选他的身份（可直接点魔典填座）")), PlayerGroupSingle(g_teller));
         }
         else {
             if (role == 24) {
-                libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【麻脸巫婆】填要改造的座位号，再选身份")), PlayerGroupSingle(g_teller));
+                libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【麻脸巫婆】填要改造的座位号，再选身份（可直接点魔典填座）")), PlayerGroupSingle(g_teller));
             }
             else {
                 if (role == 25) {
-                    libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【洗脑师】填要洗脑的座位号，再选善良角色")), PlayerGroupSingle(g_teller));
+                    libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【洗脑师】填要洗脑的座位号，再选善良角色（可直接点魔典填座）")), PlayerGroupSingle(g_teller));
                 }
                 else {
-                    libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【祖母】" + BOTC_NameStr(seat) + "：填孙子的座位号，再选他的身份")), PlayerGroupSingle(g_teller));
+                    libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【祖母】" + BOTC_NameStr(seat) + "：填孙子的座位号，再选他的身份（可直接点魔典填座）")), PlayerGroupSingle(g_teller));
                 }
             }
         }
@@ -55871,7 +55991,7 @@ void BOTC_MiFnOpen (int seat, int role) {
         DialogControlSetVisible(g_miEdit2, PlayerGroupSingle(g_teller), false);
     }
     else {
-        libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【" + g_roleName[role] + "】" + BOTC_NameStr(seat) + "：填两个座位号，再选一个身份")), PlayerGroupSingle(g_teller));
+        libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【" + g_roleName[role] + "】" + BOTC_NameStr(seat) + "：填两个座位号，再选一个身份（可直接点魔典填座）")), PlayerGroupSingle(g_teller));
         DialogControlSetPosition(g_miEdit, PlayerGroupSingle(g_teller), c_anchorTopLeft, 27, 83);
         DialogControlSetPosition(g_miEdit2, PlayerGroupSingle(g_teller), c_anchorTopLeft, 221, 83);
         DialogControlSetVisible(g_miEdit, PlayerGroupSingle(g_teller), true);
@@ -56065,11 +56185,16 @@ void BOTC_MiFnSend () {
         BOTC_Notice(g_teller, "请选择一个角色。");
         return;
     }
-    DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+    if (role != 23) {
+        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
+    }
     // 【祖母】只报孙子：打「孙子（祖母）」token + 一句话
     // 【镜像双子配对】（用户 2026-09-21）：填的是对立双子的座位号 + 他的身份
     if (role == 23) {
-        BOTC_TwinPair(a, g_miFnRole);
+        if (!BOTC_TwinPair(a, g_miFnRole)) {
+            return;
+        }
+        DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
         g_miSeat = 0;
         g_miRole = -1;
         return;
@@ -56200,7 +56325,7 @@ void BOTC_ManInfoOpenDreamer (int seat, int target) {
     g_miRoleB = 0;
     g_miExtra = BOTC_NameStr(target);
     g_dreamerTarget = target;          // 数学家核对用（用户 2026-09-21）
-    libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【筑梦师】给 " + BOTC_NameStr(seat) + " 选两个角色：一个是 " + BOTC_NameStr(target) + " 的真身")), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【筑梦师】给 " + BOTC_NameStr(seat) + " 选两个角色：一个是 " + BOTC_NameStr(target) + " 的真身（可直接点魔典座位更换目标）")), PlayerGroupSingle(g_teller));
     DialogControlSetVisible(g_miEdit, PlayerGroupSingle(g_teller), false);
         DialogControlSetVisible(g_miEdit2, PlayerGroupSingle(g_teller), false);
     libNtve_gf_SetDialogItemText(g_miYes, StringToText("选善良角色"), PlayerGroupSingle(g_teller));
@@ -56728,8 +56853,7 @@ void BOTC_PedantDealInfo () {
             continue;
         }
         g_pedantKnown[q] = true;
-        BOTC_PmInfo(g_who[q], "【信息】你得知书生在场。");
-        BOTC_PmStore(g_teller, "【书生】已告诉 " + BOTC_NameStr(q) + "：「你得知书生在场。」");
+        BOTC_DemonInfoAdd(q, "书生在场");
     }
     // 【书生 × 疯子】是否告知由说书人决定；弹窗选择按座位持久记录，避免中途同步反复弹出。
     lu = BOTC_RealLunaticSeat();
@@ -56744,9 +56868,15 @@ void BOTC_FakePedantAsk () {
     BOTC_ManInfoOpenSeats(BOTC_RealLunaticSeat(), "【书生·假信息】本局剧本里有书生但不在场：要不要告诉疯子「书生在场」？【确认】= 告诉，【取消】= 不告诉", 16);
 }
 
-// 【剧本里有国王但不在场】（用户 2026-11-04）：说书人可选择给所有恶魔发假信息「某玩家是国王」。
+// 【剧本里有国王但不在场】：真恶魔只收到真实信息；这里仅询问要告诉疯子的假国王座位。
 void BOTC_FakeKingAsk () {
-    BOTC_ManInfoOpenSeats(2, "【国王·假信息】本局剧本里有国王但不在场：输入座位号，确认后告诉所有恶魔「该玩家是国王」；【取消】= 不说", 21);
+    int lu;
+    lu = BOTC_RealLunaticSeat();
+    if (lu >= 2) {
+        BOTC_ManInfoOpenSeats(lu, "【国王·假信息】本局剧本里有国王但不在场：输入座位号，确认后告诉疯子「该玩家是国王」；【取消】= 不说", 21);
+        return;
+    }
+    BOTC_PmStore(g_teller, "【国王】国王不在场，且没有疯子；不发送国王信息。");
 }
 
 // 【书生（152）】已猜测 token 在书生夜序触发一次普通单目标刀人。
@@ -57202,7 +57332,7 @@ void BOTC_PhiloPick (int p, int role) {
         }
         else if (candN >= 2 && p >= 2 && p <= 13) {
             g_philoDrunkPickSeat = p;
-            BOTC_ManInfoOpenSeats(p, "【哲学家】" + BOTC_NameStr(p) + " 获得了「" + g_roleName[role] + "」的能力。\n场上共有 " + IntToString(candN) + " 名「" + g_roleName[role] + "」：" + candHint + "。\n请填写要让哪一名玩家醉酒（输入座位号）。", 28);
+            BOTC_ManInfoOpenSeats(p, "【哲学家】" + BOTC_NameStr(p) + " 获得了「" + g_roleName[role] + "」的能力。\n场上共有 " + IntToString(candN) + " 名「" + g_roleName[role] + "」：" + candHint + "。\n请填写要让哪一名玩家醉酒（可直接点魔典，也可输入座位号）。", 28);
         }
     }
     // ② 认知覆盖类（酒鬼 / 疯子 / 悟道者）：由**说书人**再选一次「他以为自己是哪个角色」（用户 2026-09-21 / 2026-10-16）
@@ -57538,7 +57668,7 @@ void BOTC_NobleOpen (int seat) {
     if (BOTC_SeatImpaired(seat)) {
         BOTC_PmStore(g_teller, "【贵族】" + BOTC_NameStr(seat) + " 中毒/酒鬼 → 按规则能力失效，这三个人里有没有邪恶你可以随便给。");
     }
-    libNtve_gf_SetDialogItemText(g_nobleTitle, StringToText("【贵族】" + BOTC_NameStr(seat) + "：填 3 个座位号（1~12）"), PlayerGroupSingle(g_teller));
+    libNtve_gf_SetDialogItemText(g_nobleTitle, StringToText("【贵族】" + BOTC_NameStr(seat) + "：点选或填写 3 个座位（可直接点魔典）"), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemEditorValue(g_nobleE1, "", PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemEditorValue(g_nobleE2, "", PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemEditorValue(g_nobleE3, "", PlayerGroupSingle(g_teller));
@@ -58194,10 +58324,10 @@ void BOTC_FarmerOpen (int seat, bool viaLevi) {
     g_farmSeat = seat;
     g_farmViaLevi = viaLevi;
     if (viaLevi) {
-        libNtve_gf_SetDialogItemText(g_farmTitle, StringToText("【农夫×利维坦】" + BOTC_NameStr(seat) + " 的能力被触发：填一个存活善良玩家的座位号（1~12），他会变成农夫"), PlayerGroupSingle(g_teller));
+        libNtve_gf_SetDialogItemText(g_farmTitle, StringToText("【农夫×利维坦】" + BOTC_NameStr(seat) + " 的能力被触发：填一个存活善良玩家的座位号（1~12，也可直接点魔典），他会变成农夫"), PlayerGroupSingle(g_teller));
     }
     else {
-        libNtve_gf_SetDialogItemText(g_farmTitle, StringToText("【农夫】" + BOTC_NameStr(seat) + " 夜里死了：填一个存活善良玩家的座位号（1~12），他会变成农夫"), PlayerGroupSingle(g_teller));
+        libNtve_gf_SetDialogItemText(g_farmTitle, StringToText("【农夫】" + BOTC_NameStr(seat) + " 夜里死了：填一个存活善良玩家的座位号（1~12，也可直接点魔典），他会变成农夫"), PlayerGroupSingle(g_teller));
     }
     libNtve_gf_SetDialogItemEditorValue(g_farmEdit, "", PlayerGroupSingle(g_teller));
     // 【换座位出来的说书人也要有确认键】（用户 2026-10-18）：同上
@@ -58801,16 +58931,14 @@ void BOTC_ManInfoOk () {
             }
             DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
             s2 = "【信息】你得知" + BOTC_NameStr(g_evilA) + " 是提线木偶。";
-            // 【提线木偶行动轮次】：这条此时单独发送，不再和爪牙信息合批。
-            BOTC_PmInfo(g_who[seat], s2);
-            BOTC_PmStore(g_teller, "【疯子·假提线】已发给 " + BOTC_NameStr(seat) + "：「" + s2 + "」");
-            // 【私货商人·疯子助手（175）】（用户 2026-12-04）：把这条假提线信息同步发给所有真恶魔 + 真爪牙。
-            if (g_legacyOn[175]) {
-                BOTC_LunInfoShareToEvil(s2);
-            }
+            BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + " 是提线木偶");
+            BOTC_PmStore(g_teller, "【疯子·假提线】已记录 " + BOTC_NameStr(seat) + "：「" + s2 + "」");
             g_miSeat = 0;
             g_miRole = -1;
             g_miKind = 0;
+            if (!g_lunInfoHold) {
+                BOTC_LunInfoFlush();
+            }
             return;
         }
         // 【哲学家 · 多名同角色玩家选醉酒目标】（用户 2026-11-29）：
@@ -58882,15 +59010,17 @@ void BOTC_ManInfoOk () {
             }
             DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
             s2 = "【信息】你得知" + BOTC_NameStr(g_evilA) + " 是疯子。";
-            // 【疯子信息合批】（用户 2026-11-10）：这是整条链的最后一条，攒完立刻一起发。
-            BOTC_LunInfoAdd(seat, s2);
-            BOTC_PmStore(g_teller, "【疯子·假疯子】已发给 " + BOTC_NameStr(seat) + "：「" + s2 + "」");
+            // 普通首夜先攒着，等国王 / 提线 / 书生全部处理完再合并发送。
+            BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + " 是疯子");
+            BOTC_PmStore(g_teller, "【疯子·假疯子】已记录 " + BOTC_NameStr(seat) + "：「" + s2 + "」");
             g_lunFake = g_evilA;
             g_lunFakeTo = seat;
             g_miSeat = 0;
             g_miRole = -1;
             g_miKind = 0;
-            BOTC_LunInfoFlush();
+            if (!g_lunInfoHold) {
+                BOTC_LunInfoFlush();
+            }
             return;
         }
         // 【疯子 · 假疯子刀人】（用户 2026-11-10）：每晚可告诉疯子「（那名假）疯子杀了谁」。
@@ -58962,34 +59092,38 @@ void BOTC_ManInfoOk () {
             g_miKind = 0;
             return;
         }
-        // 【书生 × 疯子】（用户 2026-11-01）：说书人点【确认】= 也告诉疯子「书生在场」。
+        // 【书生 × 疯子】：确认 = 把「书生在场」加入疯子的合并情报。
         if (kind == 16) {
             DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
-            s2 = "【信息】你得知书生在场。";
-            BOTC_PmInfo(g_who[seat], s2);
-            BOTC_PmStore(g_teller, "【书生】已告诉疯子 " + BOTC_NameStr(seat) + "：「你得知书生在场。」");
+            BOTC_LunInfoAdd(seat, "书生在场");
+            BOTC_PmStore(g_teller, "【书生】已为疯子 " + BOTC_NameStr(seat) + " 记录「书生在场」。");
             g_miSeat = 0;
             g_miRole = -1;
             g_miKind = 0;
+            // 书生是最后一个信息位：此时把恶魔与疯子各自的合并情报一起发出。
+            BOTC_DemonInfoFlush();
+            BOTC_LunInfoFlush();
             return;
         }
-        // 【国王 · 剧本里但不在场】（用户 2026-11-04）：确认 = 给所有恶魔发假信息「某玩家是国王」。
+        // 【国王 · 疯子假信息】：确认 = 只告诉疯子具体座位的假国王；真恶魔只收真实国王。
         if (kind == 21) {
             if (g_evilA < 2) {
                 BOTC_NoticeSub(g_teller, "先填一个 1~12 的座位号。");
                 return;
             }
             DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
-            for (i = 2; i <= 13; i += 1) {
-                if (!g_seatOn[i] || BOTC_SeatDead(i) || !BOTC_IsDemonSeat(i)) {
-                    continue;
-                }
-                BOTC_PmInfo(g_who[i], "【信息】你得知" + BOTC_NameStr(g_evilA) + " 是国王。");
-            }
-            BOTC_PmStore(g_teller, "【国王·假信息】已告诉所有恶魔：「" + BOTC_NameStr(g_evilA) + " 是国王。」");
+            BOTC_LunInfoAdd(seat, BOTC_NameStr(g_evilA) + " 是国王");
+            BOTC_PmStore(g_teller, "【国王·假信息】已为疯子 " + BOTC_NameStr(seat) + " 记录「" + BOTC_NameStr(g_evilA) + " 是国王」。");
+            g_evilA = -1;
+            g_evilB = -1;
+            g_evilC = -1;
+            g_evilD = -1;
             g_miSeat = 0;
             g_miRole = -1;
             g_miKind = 0;
+            if (!g_lunInfoHold) {
+                BOTC_LunInfoFlush();
+            }
             return;
         }
         // 【疯子 × 军团】说书人手动填写这名疯子认为的善良玩家名单。
@@ -59068,7 +59202,7 @@ void BOTC_ManInfoOk () {
                 if (s2 != "") { s2 = s2 + ","; }
                 s2 = s2 + BOTC_NameStr(g_evilD);
             }
-            s2 = "【信息】你得知" + s2 + " 是爪牙。";
+            s2 = s2 + " 是爪牙";
         }
         else {
             s2 = "【信息】你得知";
@@ -59080,8 +59214,8 @@ void BOTC_ManInfoOk () {
             }
         }
         if (kind == 0) {
-            // 【疯子信息合批】（用户 2026-11-10）：先攒着，等提线木偶 / 假疯子都问完再一起发。
             BOTC_LunInfoAdd(seat, s2);
+            s2 = "【信息】你得知" + s2 + "。";
         }
         else {
             BOTC_PmInfo(g_who[seat], s2);
@@ -59100,7 +59234,7 @@ void BOTC_ManInfoOk () {
         // 【疯子 · 假疯子】：假爪牙信息后先追问假疯子；假提线木偶改成等提线木偶行动轮次再问。
         if (kind == 0) {
             g_miKind = 0;
-            if (!BOTC_LunaticFakeAsk(seat)) {
+            if (!BOTC_LunaticFakeAsk(seat) && !g_lunInfoHold) {
                 BOTC_LunInfoFlush();
             }
         }
@@ -59476,8 +59610,8 @@ void BOTC_CourtierPick (int p, int role) {
     if (count > 1) {
         g_courtPick = true;
         g_courtBy = p;
-        BOTC_ManInfoOpenSeats(p, "【侍臣】" + BOTC_NameStr(p) + " 选择了「" + BOTC_RoleNameSafe(role) + "」。\n候选座位：" + candidates + "。\n请输入其中一名玩家的座位号；非法输入会提示并保留弹窗。", 29);
-        BOTC_PmStore(g_teller, "【侍臣】" + BOTC_NameStr(p) + " 选择角色「" + BOTC_RoleNameSafe(role) + "」，候选：" + candidates + "。请在弹窗中输入座位号。");
+        BOTC_ManInfoOpenSeats(p, "【侍臣】" + BOTC_NameStr(p) + " 选择了「" + BOTC_RoleNameSafe(role) + "」。\n候选座位：" + candidates + "。\n可直接点魔典选择其中一名玩家，或输入座位号；非法输入会提示并保留弹窗。", 29);
+        BOTC_PmStore(g_teller, "【侍臣】" + BOTC_NameStr(p) + " 选择角色「" + BOTC_RoleNameSafe(role) + "」，候选：" + candidates + "。请在弹窗中点选或输入座位号。");
         BOTC_GrimRender(g_teller);
         BOTC_SkillBtnRender();
         return;
@@ -61764,10 +61898,10 @@ void BOTC_SageOpen (int q, bool viaLevi) {
         }
     }
     if (viaLevi) {
-        BOTC_ManInfoOpenSeats(q, "【贤者×利维坦】左边填一个人，右边填另一个人（其中一个是利维坦）", 2);
+        BOTC_ManInfoOpenSeats(q, "【贤者×利维坦】点选或填写两名玩家（可直接点魔典；其中一个是利维坦）", 2);
     }
     else {
-        BOTC_ManInfoOpenSeats(q, "【贤者】左边填一个人，右边填另一个人（其中一个是杀死他的恶魔）", 2);
+        BOTC_ManInfoOpenSeats(q, "【贤者】点选或填写两名玩家（可直接点魔典；其中一个是杀死他的恶魔）", 2);
     }
     // EditBox 预填也必须写 EditText 属性（SetDialogItemEditorValue），否则预填进不去框。
     if (dm >= 2) {
@@ -63270,12 +63404,150 @@ void BOTC_ManInfoOpenSeats (int seat, string title, int kind) {
     DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);
 }
 
+// 固定座位框共用同一套点选习惯：空格顺序填入，再点已填座位清除；填满后先清除再改选。
+void BOTC_TellerSeatFill (int e1, int e2, int e3, int count, int q) {
+    int v;
+    int n1;
+    int n2;
+    int n3;
+
+    v = q - 1;
+    n1 = BOTC_TextNum(libNtve_gf_DialogItemEditValue(e1, g_teller));
+    n2 = 0;
+    n3 = 0;
+    if (count >= 2) {
+        n2 = BOTC_TextNum(libNtve_gf_DialogItemEditValue(e2, g_teller));
+    }
+    if (count >= 3) {
+        n3 = BOTC_TextNum(libNtve_gf_DialogItemEditValue(e3, g_teller));
+    }
+    if (n1 == v) {
+        libNtve_gf_SetDialogItemEditorValue(e1, "", PlayerGroupSingle(g_teller));
+        return;
+    }
+    if (count >= 2 && n2 == v) {
+        libNtve_gf_SetDialogItemEditorValue(e2, "", PlayerGroupSingle(g_teller));
+        return;
+    }
+    if (count >= 3 && n3 == v) {
+        libNtve_gf_SetDialogItemEditorValue(e3, "", PlayerGroupSingle(g_teller));
+        return;
+    }
+    if (n1 < 1 || n1 > 12) {
+        libNtve_gf_SetDialogItemEditorValue(e1, IntToString(v), PlayerGroupSingle(g_teller));
+        return;
+    }
+    if (count >= 2 && (n2 < 1 || n2 > 12)) {
+        libNtve_gf_SetDialogItemEditorValue(e2, IntToString(v), PlayerGroupSingle(g_teller));
+        return;
+    }
+    if (count >= 3 && (n3 < 1 || n3 > 12)) {
+        libNtve_gf_SetDialogItemEditorValue(e3, IntToString(v), PlayerGroupSingle(g_teller));
+        return;
+    }
+    BOTC_Notice(g_teller, "座位框已填满；请先点击要替换的已选座位清除，再点新座位。");
+}
+
+bool BOTC_TellerSeatFormClick (int q) {
+    int count;
+
+    if (q < 2 || q > 13) {
+        return false;
+    }
+    if (g_nobleSeat >= 2 && g_nobleSeat <= 13 && DialogIsVisible(g_nobleDlg, g_teller)) {
+        BOTC_TellerSeatFill(g_nobleE1, g_nobleE2, g_nobleE3, 3, q);
+        return true;
+    }
+    if (g_farmSeat >= 2 && g_farmSeat <= 13 && DialogIsVisible(g_farmDlg, g_teller)) {
+        BOTC_TellerSeatFill(g_farmEdit, 0, 0, 1, q);
+        return true;
+    }
+    if (!DialogIsVisible(g_miDlg, g_teller)) {
+        return false;
+    }
+    if (g_miRole == 42 && g_miSeat >= 2 && g_miSeat <= 13) {
+        g_dreamerTarget = q;
+        g_miExtra = BOTC_NameStr(q);
+        libNtve_gf_SetDialogItemText(g_miTitle, BOTC_NameSubstText(StringToText("【筑梦师】给 " + BOTC_NameStr(g_miSeat) + " 选两个角色：一个是 " + BOTC_NameStr(q) + " 的真身（可直接点魔典座位更换目标）")), PlayerGroupSingle(g_teller));
+        return true;
+    }
+    count = 0;
+    if (g_miRole == 815 && g_miSeat >= 2 && g_miSeat <= 13) {
+        count = 1;
+    }
+    // 首夜信息位：60~62 = 洗衣妇 / 图书管理员 / 调查员；82~85 = 祖母 / 双子 / 麻脸巫婆 / 洗脑师。
+    if (g_miRole >= 60 && g_miRole <= 62 && g_miSeat >= 1 && g_miSeat <= 13) {
+        count = 2;
+    }
+    if (g_miRole >= 82 && g_miRole <= 85 && g_miSeat >= 2 && g_miSeat <= 13) {
+        count = 1;
+    }
+    if (g_miRole == 41 && g_miSeat >= 2 && g_miSeat <= 13) {
+        // kind 12 在此只覆盖店小二；半仙改选使用独立的 g_miRole 815。
+        if (g_miKind == 2 || g_miKind == 12 || g_miKind == 13) {
+            count = 2;
+        }
+        if (g_miKind == 14 || g_miKind == 17 || g_miKind == 27 || g_miKind == 28 || g_miKind == 29) {
+            count = 1;
+        }
+    }
+    if (count == 0) {
+        return false;
+    }
+    BOTC_TellerSeatFill(g_miEdit, g_miEdit2, g_miEdit3, count, q);
+    return true;
+}
+
 // 【疯子信息合批】（用户 2026-11-10）：真恶魔在首夜是同一拍一次性收到「爪牙 / 提线木偶 /
 //   恶魔」等多条私聊的。疯子这边分三个弹窗依次填写，如果每填完一个就立刻发，疯子能从
 //   消息到达的间隔看出这几条不是一起给的。所以先攒进 g_lunInfoLine，整条链填完再一起发。
+void BOTC_DemonInfoClean () {
+    int q;
+    for (q = 0; q <= 13; q += 1) {
+        g_demonInfoLine[q] = "";
+    }
+    g_demonInfoBatch = false;
+}
+
+void BOTC_DemonInfoBegin () {
+    BOTC_DemonInfoClean();
+    g_demonInfoBatch = true;
+}
+
+void BOTC_DemonInfoAdd (int seat, string line) {
+    string body;
+    if (seat < 2 || seat > 13 || StringLength(line) <= 0) {
+        return;
+    }
+    if (!g_demonInfoBatch) {
+        body = "【信息】你得知" + line + "。";
+        BOTC_PmInfo(g_who[seat], body);
+        BOTC_PmStore(g_teller, "【邪恶信息】已发给 " + BOTC_NameStr(seat) + "：「" + body + "」");
+        return;
+    }
+    if (StringLength(g_demonInfoLine[seat]) > 0) {
+        g_demonInfoLine[seat] = g_demonInfoLine[seat] + "；";
+    }
+    g_demonInfoLine[seat] = g_demonInfoLine[seat] + line;
+}
+
+void BOTC_DemonInfoFlush () {
+    int q;
+    string body;
+    for (q = 2; q <= 13; q += 1) {
+        if (StringLength(g_demonInfoLine[q]) <= 0) {
+            continue;
+        }
+        body = "【信息】你得知" + g_demonInfoLine[q] + "。";
+        BOTC_PmInfo(g_who[q], body);
+        BOTC_PmStore(g_teller, "【邪恶信息】已合并发给 " + BOTC_NameStr(q) + "：「" + body + "」");
+    }
+    BOTC_DemonInfoClean();
+}
+
 void BOTC_LunInfoClean () {
     int i;
-    for (i = 0; i < 4; i += 1) {
+    for (i = 0; i < 8; i += 1) {
         g_lunInfoLine[i] = "";
     }
     g_lunInfoN = 0;
@@ -63283,14 +63555,14 @@ void BOTC_LunInfoClean () {
 }
 
 void BOTC_LunInfoAdd (int seat, string line) {
-    if (seat < 2 || seat > 13) {
+    if (seat < 2 || seat > 13 || StringLength(line) <= 0) {
         return;
     }
     if (g_lunInfoTo != seat) {
         BOTC_LunInfoClean();
         g_lunInfoTo = seat;
     }
-    if (g_lunInfoN >= 0 && g_lunInfoN < 4) {
+    if (g_lunInfoN >= 0 && g_lunInfoN < 8) {
         g_lunInfoLine[g_lunInfoN] = line;
         g_lunInfoN = g_lunInfoN + 1;
     }
@@ -63300,34 +63572,35 @@ void BOTC_LunInfoFlush () {
     int i;
     int j;
     int sent;
+    string body;
     sent = 0;
-    if (g_lunInfoTo >= 2 && g_lunInfoTo <= 13) {
-        // 【多个疯子】（用户 2026-11-12）：首夜假爪牙 / 提线木偶 / 假疯子这些信息
-        //   发给场上所有真疯子，而不是只发给填表时用的那一个座位。
+    body = "";
+    if (g_lunInfoTo >= 2 && g_lunInfoTo <= 13 && g_lunInfoN > 0) {
+        for (j = 0; j < g_lunInfoN; j += 1) {
+            if (j > 0) {
+                body = body + "；";
+            }
+            body = body + g_lunInfoLine[j];
+        }
+        body = "【信息】你得知" + body + "。";
+        // 多个疯子收到同一份合并情报；没有真疯子时沿用填表座位兜底。
         for (i = 2; i <= 13; i += 1) {
             if (!BOTC_LunaticRealSeat(i)) {
                 continue;
             }
-            for (j = 0; j < g_lunInfoN; j += 1) {
-                BOTC_PmInfo(g_who[i], g_lunInfoLine[j]);
-            }
+            BOTC_PmInfo(g_who[i], body);
             sent = sent + 1;
         }
         if (sent == 0) {
-            // 场上没有真疯子（例如只有哲学家借来的疯子）：沿用原来的单座位发送。
-            for (j = 0; j < g_lunInfoN; j += 1) {
-                BOTC_PmInfo(g_who[g_lunInfoTo], g_lunInfoLine[j]);
-            }
+            BOTC_PmInfo(g_who[g_lunInfoTo], body);
         }
-        // 【私货商人·疯子助手（175）】（用户 2026-12-04）：把疯子收到的每条爪牙 / 提线木偶信息
-        //   同步发给所有真恶魔 + 真爪牙（跳过提线木偶本人、跳过疯子本人，避免重复）。
+        // 私货商人·疯子助手（175）：整条合并信息只同步一次。
         if (g_legacyOn[175]) {
-            for (j = 0; j < g_lunInfoN; j += 1) {
-                BOTC_LunInfoShareToEvil(g_lunInfoLine[j]);
-            }
+            BOTC_LunInfoShareToEvil(body);
         }
     }
     BOTC_LunInfoClean();
+    g_lunInfoHold = false;
 }
 
 // 【私货商人·疯子助手（175）】（用户 2026-12-04）：把一条「疯子收到的信息」转发给
@@ -64406,7 +64679,6 @@ void BOTC_SendFirstNightDemonInfo () {
     int q;
     int n;
     int mag;
-    string s;
     string s2;
     mag = BOTC_MagicianSeatNow();
     for (q = 2; q <= 13; q += 1) {
@@ -64438,13 +64710,12 @@ void BOTC_SendFirstNightDemonInfo () {
             n = n + 1;
         }
         if (n > 0) {
-            s = "【信息】你得知" + s2 + " 是爪牙。";
+            s2 = s2 + " 是爪牙";
         }
         else {
-            s = "【信息】你得知没有爪牙。";
+            s2 = "没有爪牙";
         }
-        BOTC_PmInfo(g_who[q], s);
-        BOTC_PmStore(g_teller, "【邪恶信息】已发给 " + BOTC_NameStr(q) + "：「" + s + "」");
+        BOTC_DemonInfoAdd(q, s2);
     }
 }
 
@@ -64486,8 +64757,7 @@ void BOTC_SendMarionetteToDemons () {
             if (BOTC_SeatTrueRole(q) == 167) {
                 continue;
             }
-            BOTC_PmInfo(g_who[q], "【信息】你得知" + ms + " 是提线木偶。");
-            BOTC_PmStore(g_teller, "【邪恶信息】已发给 " + BOTC_NameStr(q) + "：「你得知" + ms + " 是提线木偶。」");
+            BOTC_DemonInfoAdd(q, ms + " 是提线木偶");
             sent = sent + 1;
         }
         if (sent > 0) {
@@ -64619,7 +64889,9 @@ bool BOTC_AutoWakeEvilStep () {
             // 本局没有真疯子：不占唤醒位，继续判断恶魔信息或更早的角色。
             continue;
         }
-        else if (BOTC_LegionLunatic()) {
+        // 普通首夜链上的假爪牙 / 提线 / 国王 / 书生 / 假疯子统一留到第 20 位后发送。
+        g_lunInfoHold = true;
+        if (BOTC_LegionLunatic()) {
             if (BOTC_LegionOn()) {
                 BOTC_PmStore(g_teller, "【疯子】他以为自己是「军团」→ 已在军团阶段由说书人手动填写善良玩家。");
             }
@@ -64641,6 +64913,7 @@ bool BOTC_AutoWakeEvilStep () {
         // 第 17 位恶魔信息。疯子若还没按第 15 位被正常唤醒，
         // 上面的「更早角色」检查会先放他去行动，等他回来后才会走到这里。
         g_evilStep = g_evilStep + 1;
+        BOTC_DemonInfoBegin();
         if (BOTC_PoppyActive()) {
             BOTC_PmStore(g_teller, "【罂粟种植者】跳过他造成的恶魔互认。");
         }
@@ -67582,6 +67855,7 @@ void BOTC_AutoWakeNext () {
     int bs;
     int mezSeat;
     int mezOrd;
+    int twinB;
     if (!g_isNight) {
         BOTC_Notice(g_teller, "白天不能唤醒：先点【进入夜晚】，夜里才唤醒。");
         return;
@@ -67658,6 +67932,22 @@ void BOTC_AutoWakeNext () {
     //   国王 × 疯子这些框不挂在唤醒座位上，点【唤醒下一个】时必须先按取消收掉，
     //   否则它会一直盖在屏幕上，叠到下一位的面板上面。
     BOTC_InfoPopupClosePending();
+    // 【对立双子·能力信息】：镜像双子配对后，另开一次只接收信息的唤醒。
+    //   不写 g_autoWoke[b]，所以不会跳过他本人的正常角色夜序。
+    twinB = g_twinInfoB;
+    g_twinInfoB = 0;
+    if (twinB >= 2 && twinB <= 13) {
+        if (g_awake[twinB] || !g_seatOn[twinB] || BOTC_SeatDead(twinB)) {
+            BOTC_TwinTellB(twinB, g_twinInfoARole);
+        }
+        else {
+            g_twinInfoActive = twinB;
+            g_autoLast = twinB;
+            BOTC_WakeApply(twinB, true);
+            BOTC_WakeRender();
+            return;
+        }
+    }
     // 【天使 · 首夜夜序】（用户 2026-12-07）：位于全部普通夜序和手动唤醒之前。
     if (g_nightNum == 1 && g_legacyOn[177] && !g_angelFirstNightDone) {
         BOTC_AngelFirstNightStep();
@@ -68601,6 +68891,9 @@ void BOTC_WakeApply (int q, bool manual) {
         return;
     }
     if (g_awake[q]) {
+        if (g_twinInfoActive == q) {
+            g_twinInfoActive = 0;
+        }
         // 【书生】每次普通行动到收回时都记录完成夜号；当夜稍后才猜中时也能查到该状态。
         // 书生自己的额外唤醒和疯子假行动不会覆盖普通行动完成记录。
         if (!g_pedantActing[q] && !g_lunPedantActing[q] && g_autoWoke[q]) {
@@ -68656,6 +68949,22 @@ void BOTC_WakeApply (int q, bool manual) {
         return;
     }
     g_wakeBackSeat = 0;   // 普通唤醒开始 / 收回时都清掉；由「多重能力」菜单进入的会在点击后重新记下
+    // 【对立双子·额外信息唤醒】：只发镜像双子能力带来的信息，不进入他自己的角色技能。
+    if (q == g_twinInfoActive) {
+        g_awake[q] = true;
+        g_wakeCurrentOrd = 0;
+        g_wokeTonight[q] = true;
+        g_skillT1[q] = 0;
+        g_skillT2[q] = 0;
+        g_skillT3[q] = 0;
+        g_skillPicking[q] = false;
+        BOTC_SkillBtnRender();
+        BOTC_PmInfo(g_who[q], "【夜晚】你因镜像双子的能力被唤醒。");
+        BOTC_TwinTellB(q, g_twinInfoARole);
+        BOTC_Notice(g_teller, "已额外唤醒 " + BOTC_NameStr(q) + " 接收镜像双子的阵营信息。");
+        BOTC_TellerPmTo(q);
+        return;
+    }
     // 【疯子·假能力】（用户 2026-11-10）：这一步只把疯子骗过去 ——
     //   照常唤醒、照常开面板让他选人；确认后走正常结算，但 BOTC_SkillWorks 期间返回 false，
     //   所以效果按中毒 / 醉酒处理、一律不生效；这里也顺带不碰任何角色专用面板。
@@ -69004,10 +69313,10 @@ void BOTC_WakeApply (int q, bool manual) {
         BOTC_BrewerPick(q);
     }
     if (r == 122) {
-        BOTC_ManInfoOpenSeats(q, "【骑士】填两名玩家（左 / 右各一个座位号 1~12）", 13);
+        BOTC_ManInfoOpenSeats(q, "【骑士】点选或填写两名玩家（可直接点魔典；左 / 右各一个）", 13);
     }
     if (r == 142) {
-        BOTC_ManInfoOpenSeats(q, "【事务官】填一名玩家（座位号 1~12）", 14);
+        BOTC_ManInfoOpenSeats(q, "【事务官】点选或填写一名玩家（可直接点魔典，也可填 1~12）", 14);
     }
     if (r == 124) {
         BOTC_LimitedAskOpen(q);
@@ -70925,10 +71234,10 @@ bool BOTC_HalfImmortalMaybePrompt (int p) {
         if (g_choiceOrigT1 >= 2) { origList = BOTC_NameStr(g_choiceOrigT1); }
         if (g_choiceOrigT2 >= 2) { if (StringLength(origList) > 0) { origList = origList + "、"; } origList = origList + BOTC_NameStr(g_choiceOrigT2); }
         if (g_choiceOrigT3 >= 2) { if (StringLength(origList) > 0) { origList = origList + "、"; } origList = origList + BOTC_NameStr(g_choiceOrigT3); }
-        BOTC_ManInfoOpenSeats(p, "【半仙改选】施术者原本选了：" + origList + "；输入一名邪恶玩家座位号替换其中的半仙（已死亡的邪恶玩家也可以）；候选：" + names, 12);
+        BOTC_ManInfoOpenSeats(p, "【半仙改选】施术者原本选了：" + origList + "；可直接点魔典或输入一名邪恶玩家座位号替换其中的半仙（已死亡的邪恶玩家也可以）；候选：" + names, 12);
     }
     else {
-        BOTC_ManInfoOpenSeats(p, "【半仙改选】输入一名邪恶玩家座位号作为新的目标（已死亡的邪恶玩家也可以）；候选：" + names, 12);
+        BOTC_ManInfoOpenSeats(p, "【半仙改选】可直接点魔典或输入一名邪恶玩家座位号作为新的目标（已死亡的邪恶玩家也可以）；候选：" + names, 12);
     }
     g_miRole = 815;
     g_miKind = 0;
@@ -73380,6 +73689,9 @@ void BOTC_SkillConfirmCore (int p) {
             return;
         }
         BOTC_TwinPickAt(g_skillT1[p]);
+        if (g_twinPick) {
+            return;
+        }
         g_skillPicking[p] = false;
         g_skillT1[p] = 0;
         g_skillT2[p] = 0;
@@ -75089,6 +75401,104 @@ bool BOTC_TwinBadInfo (int a) {
     }
     return false;
 }
+// 【两名双子的真实阵营必须相反】----
+//   只认真值行上的阵营覆盖 / 角色真身，不能用显示身份或认知覆盖代替。
+bool BOTC_TwinAlignOK (int a, int b) {
+    if (a < 1 || a > 13 || b < 2 || b > 13 || a == b) {
+        return false;
+    }
+    if (BOTC_SeatAlign(a) == BOTC_SeatAlign(b)) {
+        return false;
+    }
+    return true;
+}
+
+// 【任一方变换阵营】：轮询所有真值阵营写点后的最终结果。
+//   一旦变成同阵营，旧对立双子关系立即作废；镜像双子之后在自己的角色 64 夜序重选。
+void BOTC_TwinAlignSync () {
+    int a;
+    int b;
+    a = g_twinA;
+    b = g_twinB;
+    if (a < 2 || a > 13 || b < 2 || b > 13 || a == b) {
+        return;
+    }
+    if (BOTC_SeatAlign(a) != BOTC_SeatAlign(b)) {
+        return;
+    }
+    g_tokOn[(((g_teller * 14) + a) * 256) + 76] = false;
+    g_tokOn[(((g_teller * 14) + b) * 256) + 77] = false;
+    if (g_twinInfoB == b) {
+        g_twinInfoB = 0;
+    }
+    g_twinB = 0;
+    g_twinRemake = true;
+    g_autoWoke[a] = false;
+    g_testWoke[a] = false;
+    BOTC_GrimRender(g_teller);
+    BOTC_PmStore(g_teller, "【镜像双子】" + BOTC_NameStr(a) + " 与 " + BOTC_NameStr(b)
+        + " 已变为同一阵营，旧对立双子关系作废；请在镜像双子自己的夜序重新选择一名相反阵营玩家。");
+}
+
+// 【把镜像双子一方的信息单独告诉对立双子】----
+void BOTC_TwinTellB (int b, int aRole) {
+    int a;
+    a = g_twinA;
+    if (a < 1 || a > 13 || b < 2 || b > 13 || (aRole < 0 || aRole > 174)) {
+        return;
+    }
+    if (a >= 2 && BOTC_SeatTrueRole(a) < 0) {
+        return;
+    }
+    // 【姑获鸟×镜像双子】：新对立双子只知道「姑获鸟在场」，不知道是谁。
+    if (BOTC_HasAbility(a, 168)) {
+        BOTC_PmInfo(g_who[b], "【信息】你得知场上有姑获鸟，但不知道是谁。");
+        BOTC_PmStore(g_teller, "【镜像双子×姑获鸟】" + BOTC_NameStr(b) + " 只被告知「姑获鸟在场」，未获知其座位与角色。");
+    }
+    else {
+        BOTC_PmInfo(g_who[b], "【信息】你得知" + BOTC_NameStr(a) + "是" + g_roleName[aRole] + "。");
+    }
+    BOTC_PmStore(g_teller, "【镜像双子】已单独告知对立双子 " + BOTC_NameStr(b) + "。");
+}
+
+// 【安排对立双子在镜像双子之后额外醒来】----
+//   不写 g_autoWoke[b]，因此不会吃掉他本人随后应有的正常夜序。
+void BOTC_TwinQueueB (int aRole) {
+    int b;
+    int old;
+    int oldRole;
+    b = g_twinB;
+    if (b < 2 || b > 13 || (aRole < 0 || aRole > 174)) {
+        return;
+    }
+    if (g_twinInfoActive == b) {
+        return;
+    }
+    if (g_twinInfoB >= 2 && g_twinInfoB != b) {
+        old = g_twinInfoB;
+        oldRole = g_twinInfoARole;
+        g_twinInfoB = 0;
+        BOTC_TwinTellB(old, oldRole);
+    }
+    if (!g_isNight || g_awake[b] || !g_seatOn[b] || BOTC_SeatDead(b)) {
+        BOTC_TwinTellB(b, aRole);
+        return;
+    }
+    g_twinInfoARole = aRole;
+    g_twinInfoB = b;
+}
+
+void BOTC_TwinInfoFlush () {
+    int b;
+    int aRole;
+    b = g_twinInfoB;
+    aRole = g_twinInfoARole;
+    g_twinInfoB = 0;
+    if (b >= 2) {
+        BOTC_TwinTellB(b, aRole);
+    }
+}
+
 // 【把两人的身份互相告诉对方】（用户 2026-09-21；2026-10-14 恢复「清醒就照旧发两边」）----
 //   ⚠ 带「中毒 / 酒鬼 / 信息错误（涡流）」的镜像双子**不走这里**：那种只发给镜像双子本人（见 BOTC_TwinBadInfo 那两支）。
 void BOTC_TwinNightInfo () {
@@ -75103,16 +75513,9 @@ void BOTC_TwinNightInfo () {
         return;
     }
     BOTC_PmInfo(g_who[g_twinA], "【信息】你得知" + BOTC_NameStr(g_twinB) + "是" + g_roleName[rb] + "。");
-    // 【姑获鸟×镜像双子】（用户 2026-12-08，官方相克）：姑获鸟获得镜像双子能力时，
-    //   新对立双子只知道「姑获鸟在场」，不知道姑获鸟是谁 —— 不能再发 g_twinA 的座位和角色。
-    if (BOTC_HasAbility(g_twinA, 168)) {
-        BOTC_PmInfo(g_who[g_twinB], "【信息】你得知场上有姑获鸟，但不知道是谁。");
-        BOTC_PmStore(g_teller, "【镜像双子×姑获鸟】" + BOTC_NameStr(g_twinB) + " 只被告知「姑获鸟在场」，未获知其座位与角色。");
-    }
-    else {
-        BOTC_PmInfo(g_who[g_twinB], "【信息】你得知" + BOTC_NameStr(g_twinA) + "是" + g_roleName[ra] + "。");
-    }
-    BOTC_PmStore(g_teller, "【镜像双子】已把两人的身份互相告知（" + BOTC_NameStr(g_twinA) + " ↔ " + BOTC_NameStr(g_twinB) + "）。");
+    BOTC_PmStore(g_teller, "【镜像双子】已告知镜像双子 " + BOTC_NameStr(g_twinA)
+        + "；接下来单独唤醒对立双子 " + BOTC_NameStr(g_twinB) + "。");
+    BOTC_TwinQueueB(ra);
 }
 
 void BOTC_TwinPickAt (int q) {
@@ -75127,8 +75530,20 @@ void BOTC_TwinPickAt (int q) {
         BOTC_Notice(g_teller, "不能把他自己当对立双子。");
         return;
     }
+    if (!BOTC_TwinAlignOK(g_twinA, q)) {
+        BOTC_Notice(g_teller, "对立双子必须与镜像双子的真实阵营相反，请重新选择。");
+        return;
+    }
     g_twinPick = false;
+    if (g_twinB >= 2 && g_twinB != q) {
+        g_tokOn[(((g_teller * 14) + g_twinB) * 256) + 77] = false;
+        if (g_twinInfoB == g_twinB) {
+            g_twinInfoB = 0;
+        }
+    }
     g_twinB = q;
+    g_twinRemake = false;
+    BOTC_GrimRender(g_teller);
     if (BOTC_TwinBadInfo(g_twinA)) {
         // 【中毒 / 酒鬼 / 信息错误：只告诉镜像双子一个人】（用户 2026-10-14）：token 不代打，信息只发他本人。
         BOTC_PmInfo(g_who[g_twinA], "【信息】你得知" + BOTC_NameStr(q) + "是" + BOTC_RoleNameSafe(BOTC_SeatTrueRole(q)) + "。");
@@ -75138,7 +75553,6 @@ void BOTC_TwinPickAt (int q) {
     }
     g_tokOn[(((g_teller * 14) + g_twinA) * 256) + 76] = true;    // 镜像双子本人这一格（官方：配对时就打）
     g_tokOn[(((g_teller * 14) + q) * 256) + 77] = true;          // 对立双子
-    BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【镜像双子】说书人指定 " + BOTC_NameStr(q) + " 当对立双子；配对已记下（76 / 77 两枚 token 已打）。");
     // 【清醒：照旧两边都告诉】（用户 2026-10-14）：带毒 / 信息错误的那一支在上面已经 return 了。
     BOTC_TwinNightInfo();
@@ -75649,6 +76063,10 @@ void BOTC_HagApplyReal (int who, int role) {
         g_twinA = who;
         g_twinB = 0;
         g_twinPick = false;
+        g_twinRemake = false;
+        g_twinInfoB = 0;
+        g_twinInfoActive = 0;
+        g_twinInfoARole = 0;
         BOTC_PmStore(g_teller, "【镜像双子】现在场上有镜像双子（" + BOTC_NameStr(who) + "）：请你给他配一名对立双子（身份都能选）。");
         BOTC_MiFnOpen(who, 23);
     }
@@ -76513,6 +76931,13 @@ void BOTC_CannPick (int role) {
 //   ① 所有自动 / 手动发送路径都走这里：3 个身份按**最新一次**整组覆盖旧值，同一玩家只保留最新一份；
 //   ② 同时在私聊频道提醒说书人：哪 3 个身份发给了哪位玩家。
 //==================================================================================================
+bool BOTC_BluffRoleValid (int v) {
+    if (v < 1) {
+        return false;
+    }
+    return BOTC_RsSelectableRole(v - 1);
+}
+
 string BOTC_BluffRoleNames (int r1, int r2, int r3) {
     return g_roleName[r1 - 1] + "," + g_roleName[r2 - 1] + "," + g_roleName[r3 - 1];
 }
@@ -76531,7 +76956,7 @@ void BOTC_BluffGiveTo (int q, int r1, int r2, int r3) {
     if (q < 2 || q > 13) {
         return;
     }
-    if (r1 < 1 || r1 > 172 || r2 < 1 || r2 > 172 || r3 < 1 || r3 > 172) {
+    if (!BOTC_BluffRoleValid(r1) || !BOTC_BluffRoleValid(r2) || !BOTC_BluffRoleValid(r3)) {
         return;
     }
     who = g_who[q];
@@ -77198,7 +77623,7 @@ void BOTC_DxeNewPatronOpen (int seat) {
             b = i;
         }
     }
-    ttl = "【店小二】填一名玩家座位号（1~12）作为新的熟客";
+    ttl = "【店小二】点选或填写一名玩家作为新的熟客（可直接点魔典，也可填 1~12）";
     if (b >= 2) {
         ttl = ttl + "（不能是「醉酒」标记的[" + IntToString(g_lab[b] + g_nameNumShift) + "]）";
     }
@@ -77212,10 +77637,10 @@ void BOTC_DxeNewPatronOpen (int seat) {
 void BOTC_DxeManualOpen (int seat, int mode) {
     g_dxeMode = mode;
     if (mode == 0) {
-        BOTC_ManInfoOpenSeats(seat, "【店小二】填他要得知的两名玩家（左 / 右各一个座位号 1~12）；酒鬼 / 提线木偶假扮，不放任何标记，确认后只发两个座位号", 12);
+        BOTC_ManInfoOpenSeats(seat, "【店小二】点选或填写他要得知的两名玩家（可直接点魔典，左 / 右各一个座位号 1~12）；酒鬼 / 提线木偶假扮，不放任何标记，确认后只发两个座位号", 12);
     }
     else {
-        BOTC_ManInfoOpenSeats(seat, "【店小二】填他要得知的两名玩家（左 / 右各一个座位号 1~12），确认后再选其中一人成为醉酒", 12);
+        BOTC_ManInfoOpenSeats(seat, "【店小二】点选或填写他要得知的两名玩家（可直接点魔典，左 / 右各一个座位号 1~12），确认后再选其中一人成为醉酒", 12);
     }
 }
 
@@ -77621,9 +78046,9 @@ void BOTC_SeatDump (int q) {
 }
 // 【镜像双子 · 配对】（用户 2026-09-21）：说书人在「祖母那种面板」里填座位号 + 选身份（所有角色都能选）。
 //   他中毒 / 酒鬼时按规则两人不该知道对方身份 → 只记下来、不发信息，让说书人自己决定。
-void BOTC_TwinPair (int q, int role) {
+bool BOTC_TwinPair (int q, int role) {
     if (q < 2 || q > 13 || (role < 0 || role > 174)) {
-        return;
+        return false;
     }
     if (g_twinA < 2) {
         // 【-t 测试 / 说书人自己那一格】（用户 2026-09-21）：他自己就是镜像双子时也能配对
@@ -77632,42 +78057,47 @@ void BOTC_TwinPair (int q, int role) {
         }
         else {
             BOTC_Notice(g_teller, "场上还没有镜像双子。");
-            return;
+            return false;
         }
     }
     if (q == g_twinA) {
         BOTC_Notice(g_teller, "不能把他自己当对立双子。");
-        return;
+        return false;
+    }
+    if (!BOTC_TwinAlignOK(g_twinA, q)) {
+        BOTC_Notice(g_teller, "对立双子必须与镜像双子的真实阵营相反，请重新选择。");
+        return false;
+    }
+    if (g_twinB >= 2 && g_twinB != q) {
+        g_tokOn[(((g_teller * 14) + g_twinB) * 256) + 77] = false;
+        if (g_twinInfoB == g_twinB) {
+            g_twinInfoB = 0;
+        }
     }
     g_twinB = q;
+    g_twinRemake = false;
+    BOTC_GrimRender(g_teller);
     if (BOTC_TwinBadInfo(g_twinA)) {
         // 【中毒 / 酒鬼 / 信息错误：只告诉镜像双子一个人】（用户 2026-10-14）----
         //   配对 token 76 / 77 脚本不代打；「你的对立双子是谁」只发给镜像双子本人（说书人填的那个身份），对立双子那边一个字都不发。
         BOTC_PmInfo(g_who[g_twinA], "【信息】你得知" + BOTC_NameStr(q) + "是" + g_roleName[role] + "。");
         BOTC_PmStore(g_teller, "【镜像双子】" + BOTC_NameStr(g_twinA) + " 中毒/酒鬼（或带「信息错误（涡流）」）");
         BOTC_PmStore(g_teller, "请手动用token配对双子。");
-        return;
+        return true;
     }
     g_tokOn[(((g_teller * 14) + g_twinA) * 256) + 76] = true;    // 镜像双子本人这一格（官方：配对时就打）
     g_tokOn[(((g_teller * 14) + q) * 256) + 77] = true;          // 对立双子
-    BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【镜像双子】说书人指定 " + BOTC_NameStr(q) + " 当对立双子（身份：" + g_roleName[role] + "）；配对已记下（76 / 77 两枚 token 已打）。");
     // 【清醒：照旧两边都告诉】（用户 2026-10-14）：带毒 / 信息错误的那一支在上面已经 return 了。
     BOTC_PmInfo(g_who[g_twinA], "【信息】你得知" + BOTC_NameStr(q) + "是" + g_roleName[role] + "。");
-    // 【姑获鸟×镜像双子】：双子方是姑获鸟能力者时，对立双子只得知「姑获鸟在场」，不知是谁。
-    if (BOTC_HasAbility(g_twinA, 168)) {
-        BOTC_PmInfo(g_who[q], "【信息】你得知场上有姑获鸟，但不知道是谁。");
-        BOTC_PmStore(g_teller, "【镜像双子×姑获鸟】" + BOTC_NameStr(q) + " 只被告知「姑获鸟在场」，未获知其座位与角色。");
-    }
-    else {
-        BOTC_PmInfo(g_who[q], "【信息】你得知" + BOTC_NameStr(g_twinA) + "是" + g_roleName[64] + "。");
-    }
-    BOTC_PmStore(g_teller, "【镜像双子】已把两人的身份互相告知（" + BOTC_NameStr(g_twinA) + " ↔ " + BOTC_NameStr(q) + "）。");
+    BOTC_TwinQueueB(64);
+    BOTC_PmStore(g_teller, "【镜像双子】已告知镜像双子 " + BOTC_NameStr(g_twinA) + "；对立双子的信息将在随后的额外唤醒中告知。");
     // 【数学家】（用户 2026-09-21）：说书人填的身份跟那个人的真身 / 登记层都对不上 → 记一格「未正常生效」
     //   （挂在镜像双子那一格：是他这条能力给出去的信息不对）
     if (BOTC_SeatTrueRole(q) != role && BOTC_RegRoleOf(q) != role) {
         BOTC_MalfNote(g_twinA, "镜像双子配对时填的身份和真身（含登记层）都不符");
     }
+    return true;
 }
 bool BOTC_TargetMustBeLiving (int p) {
     int r;
@@ -83010,6 +83440,15 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     else { if (g_gossipBy == y) { g_gossipBy = x; } }
     if (g_autoLast == x) { g_autoLast = y; }
     else { if (g_autoLast == y) { g_autoLast = x; } }
+    // 【镜像双子】配对和待执行的额外唤醒也存逻辑座位，换座时必须一起映射。
+    if (g_twinA == x) { g_twinA = y; }
+    else if (g_twinA == y) { g_twinA = x; }
+    if (g_twinB == x) { g_twinB = y; }
+    else if (g_twinB == y) { g_twinB = x; }
+    if (g_twinInfoB == x) { g_twinInfoB = y; }
+    else if (g_twinInfoB == y) { g_twinInfoB = x; }
+    if (g_twinInfoActive == x) { g_twinInfoActive = y; }
+    else if (g_twinInfoActive == y) { g_twinInfoActive = x; }
     for (i = 1; i <= 3; i += 1) {
         t = g_wardenPick[(x * 4) + i];
         g_wardenPick[(x * 4) + i] = g_wardenPick[(y * 4) + i];
@@ -102405,24 +102844,13 @@ int BOTC_DealSeatWeight (int which, int tot, int joinPct) {
 //   【删除软换边】（用户 2026-11-15）：不再读取上一场阵营，也不再按 ×1.2 给善良玩家加权。
 //   军团（94）没有单独的恶魔位，卡扎力（135）的爪牙位会被换成善良角色，这两种情况跳过对应偏好；
 //   小怪宝（112）的恶魔位实际会改成爪牙，所以按爪牙偏好挑人。
-void BOTC_DealSeatOrder (int demonRole) {
-    int n;
+void BOTC_DealLoadPlayers (int n) {
     int i;
-    int j;
-    int best;
-    int bestScore;
-    int sc;
-    int tmp;
     int q;
     int pid;
     int t;
-    int take;
-    int minionN;
     int jm;
-    int[16] tot;
-    int[16] join;
 
-    n = g_seatN;
     for (q = 1; q <= 13; q += 1) {
         g_dealStatT[q] = 0;
         g_dealJoin[q] = 0;                 // 没有 bank 的座位按不竞选处理
@@ -102445,10 +102873,32 @@ void BOTC_DealSeatOrder (int demonRole) {
             //   刚点【关闭（保存）】的选项立即参与加权；只读不写回 g_bank 缓存。
             jm = BOTC_JrFreshLoad(pid);
         }
-        tot[i] = t;
-        join[i] = jm;
         g_dealStatT[q] = t;
         g_dealJoin[q] = jm;
+    }
+}
+
+void BOTC_DealSeatOrder (int demonRole) {
+    int n;
+    int i;
+    int j;
+    int best;
+    int bestScore;
+    int sc;
+    int tmp;
+    int take;
+    int minionN;
+    int[16] tot;
+    int[16] join;
+
+    n = g_seatN;
+    BOTC_DealLoadPlayers(n);
+    if (n <= 1) {
+        return;
+    }
+    for (i = 0; i < n; i += 1) {
+        tot[i] = g_dealStatT[g_scrSeat[i]];
+        join[i] = g_dealJoin[g_scrSeat[i]];
     }
     // 恶魔位（军团 / 小怪宝跳过）
     if (demonRole != 94 && demonRole != 112 && BOTC_RoleTeam(demonRole) == 3) {
@@ -102568,6 +103018,38 @@ int BOTC_GoodCatPct (int b, int c) {
         return 30;
     }
     return 0;
+}
+
+void BOTC_BluffClearForDeal () {
+    int i;
+
+    // 【不在场身份也要清空】：上一把恶魔 / 疯子那 3 个不在场身份会留到下一把。
+    //   玩家手上那份是同一个对话框按玩家渲染的，除了清数据，还要刷空并收起旧面板。
+    for (i = 0; i < 3; i += 1) {
+        g_bluffPick[i] = 0;
+        g_bluffOut[i] = 0;
+    }
+    for (i = 1; i <= 13; i += 1) {
+        g_bluffGiveRole[(i * 3)] = 0;
+        g_bluffGiveRole[(i * 3) + 1] = 0;
+        g_bluffGiveRole[(i * 3) + 2] = 0;
+    }
+    // 【发送给所有恶魔】不记 g_bluffTarget，所以把 2..13 全刷一遍。
+    for (i = 2; i <= 13; i += 1) {
+        BOTC_BluffRowRender(i);
+        DialogSetVisible(g_bluffDlg, PlayerGroupSingle(i), false);
+        g_bluffGot[i] = false;
+    }
+    DialogSetVisible(g_bluffTgtDlg, PlayerGroupAll(), false);
+    g_bluffSent = false;
+    g_bluffTarget = 0;
+    g_bluffTargetL = 0;
+    g_bluffTargetC = 0;
+    g_bluffTargetP = 0;
+    g_availN = 0;
+    BOTC_BluffRender();
+    // 保留说书人右下角的手动发送入口。
+    DialogSetVisible(g_bluffDlg, PlayerGroupSingle(g_teller), true);
 }
 
 // 随机发牌（说书人用）：按人数配比抽身份；抽到酒鬼时多抽一个镇民当他看到的身份，并打上"是酒鬼"
@@ -102695,36 +103177,7 @@ void BOTC_Deal () {
     BOTC_RevCancelDeal();          // 撤销上一轮的共同阵营裁定；搭档关系与每局次数仍保留
     BOTC_GrimShareRender();        // 重新发牌时先收起上一轮的测试发送按钮
     BOTC_KickEnd();                // 【投票踢人】换局收尾：清状态 + 收起那个对话框（用户 2026-10-02）
-    // 【不在场身份也要清空】（用户 2026-10-02）：上一把恶魔 / 疯子那 3 个不在场身份会留到下一把 ----
-    //   注意：玩家（恶魔 / 疯子 / 食人族）手上那份**是同一个对话框按玩家渲染的**，所以除了清数据，
-    //   还要把「收到过」的那几个玩家那份**刷空 + 收掉**，否则下一把还挂着旧的三格（用户报的就是这个）。
-    for (i = 0; i < 3; i += 1) {
-        g_bluffPick[i] = 0;
-        g_bluffOut[i] = 0;
-    }
-    // 【最新一份也要清】（用户 2026-11-04）：上一局按玩家记下的 3 个身份不能带进下一局
-    for (i = 1; i <= 13; i += 1) {
-        g_bluffGiveRole[(i * 3)] = 0;
-        g_bluffGiveRole[(i * 3) + 1] = 0;
-        g_bluffGiveRole[(i * 3) + 2] = 0;
-    }
-    // ⚠【发送给所有恶魔】会一次发给好几个玩家、不记 g_bluffTarget，所以这里干脆把 2..13 全刷一遍：
-    //   先把他们那份刷成空的 3 格（数据已经清了），再把面板收掉。
-    for (i = 2; i <= 13; i += 1) {
-        BOTC_BluffRowRender(i);
-        DialogSetVisible(g_bluffDlg, PlayerGroupSingle(i), false);
-        g_bluffGot[i] = false;
-    }
-    DialogSetVisible(g_bluffTgtDlg, PlayerGroupAll(), false);
-    g_bluffSent = false;
-    g_bluffTarget = 0;
-    g_bluffTargetL = 0;
-    g_bluffTargetC = 0;
-    g_bluffTargetP = 0;
-    g_availN = 0;
-    BOTC_BluffRender();                                        // 收到过不在场身份的玩家那份：刷成空的 3 格
-    // 【保留右下角不在场身份面板】（用户 2026-11-05）：手动发送入口继续使用这块面板。
-    DialogSetVisible(g_bluffDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_BluffClearForDeal();
     // 【气球驾驶员（72）】（用户 2026-09-23）：跟教父一样每局掷一次 50/50（+0 / +1 外来者）
     if (g_balPlusSeeded == false) {
         g_balPlus = (RandomInt(1, 2) == 1);
@@ -105024,7 +105477,7 @@ void BOTC_BluffRowRender (int who) {
     int v;
     for (i = 0; i < 3; i += 1) {
         v = g_bluffPick[i];
-        if (v > 0) {
+        if (BOTC_BluffRoleValid(v)) {
             libNtve_gf_SetDialogItemImage(g_bluffIcon[i], BOTC_IconName(v - 1), PlayerGroupSingle(who));
             libNtve_gf_SetDialogItemText(g_bluffName[i], StringToText(g_roleName[v - 1]), PlayerGroupSingle(who));
             libNtve_gf_SetDialogItemStyle(g_bluffName[i], "ModLeftSize20", PlayerGroupSingle(who));
@@ -105138,9 +105591,8 @@ void BOTC_BluffRoll () {
     }
     for (i = 0; i < g_boardRoleN[b]; i += 1) {
         r = g_boardRole[(b * 256) + i];
-        // 【自定义角色放行】（用户 2026-12-05 反馈「自定义剧本随机发放三个不在场角色，应该也会出现自定义不在场镇民/外来者」）：
-        //   旧过滤 r>174 把 1000..1199 自定义角色排除在随机不在场身份外。现在放行 0..1199。
-        if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
+        // 与手动选择、显示和发送使用同一合法范围；自定义角色还必须已有角色名。
+        if (!BOTC_BluffRoleValid(r + 1)) {
             continue;
         }
         if (BOTC_RoleTeam(r) != 0 && BOTC_RoleTeam(r) != 1) {
@@ -106378,7 +106830,7 @@ void BOTC_BluffAskRender () {
     libNtve_gf_SetDialogItemText(g_bluffAskHint, StringToText("点【随机 3 个】自动填充，或点身份格手动选；【发送】给当前收件人，【取消】后可从右下角面板手动发送。"), PlayerGroupSingle(g_teller));
     for (i = 0; i < 3; i += 1) {
         libNtve_gf_SetDialogItemText(g_bluffAskBtn[i], StringToText(""), PlayerGroupSingle(g_teller));
-        if (g_bluffPick[i] > 0 && g_bluffPick[i] <= 172) {
+        if (BOTC_BluffRoleValid(g_bluffPick[i])) {
             s = g_roleName[g_bluffPick[i] - 1];
             libNtve_gf_SetDialogItemImage(g_bluffAskIcon[i], BOTC_IconName(g_bluffPick[i] - 1), PlayerGroupSingle(g_teller));
         }
@@ -106427,7 +106879,7 @@ void BOTC_BluffAskSend () {
         return;
     }
     for (i = 0; i < 3; i += 1) {
-        if (g_bluffPick[i] <= 0 || g_bluffPick[i] > 172) {
+        if (!BOTC_BluffRoleValid(g_bluffPick[i])) {
             BOTC_Notice(g_teller, "请先选满 3 个不在场身份（可以点【随机 3 个】）。");
             return;
         }
@@ -108627,6 +109079,8 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
     BOTC_DWVoteTick();
     // 【革命者】同意倒计时（超时默认同意）、伪装同步与单方面阵营变化监控每拍运行。
     BOTC_RevTick();
+    // 【镜像双子】真值阵营可能由身份、革命者或全局效果改变；这里幂等检查旧配对是否仍相反。
+    BOTC_TwinAlignSync();
     nomUiRefresh = false;
     // 【界面兜底】（用户 2026-11-20）：选板页 / 取名页以外，任何一名真人的功能按钮栏
     //   都应该看得见。若不可见，说明某条「隐藏 → 恢复」被错误中断了（初始化或某次切界面
