@@ -753,21 +753,25 @@ class BoardPaginationTests(unittest.TestCase):
         self.assertIn("r == 174", standard)
         self.assertNotIn("r <= 174", standard)
 
+        selectable = body("bool BOTC_RsSelectableRole (int r)")
+        self.assertIn("BOTC_RsStandardRole(r)", selectable)
+        self.assertIn("r >= 1000 && r <= 1199", selectable)
+
         picked = body("int BOTC_RsPickedCount (int team)")
         sync = body("void BOTC_RsRandomSyncOutsiders ()")
-        self.assertIn("BOTC_RsStandardRole(r)", picked)
-        self.assertGreaterEqual(sync.count("BOTC_RsStandardRole(r)"), 4)
+        self.assertIn("BOTC_RsSelectableRole(r)", picked)
+        self.assertGreaterEqual(sync.count("BOTC_RsSelectableRole(r)"), 4)
 
         open_body = body("void BOTC_RsOpen (int p)")
-        self.assertIn("for (r = 0; r <= 174; r += 1)", open_body)
-        self.assertIn("BOTC_RsStandardRole(r)", open_body)
+        self.assertIn("for (r = 0; r < 1200; r += 1)", open_body)
+        self.assertIn("BOTC_RsSelectableRole(r)", open_body)
 
         random_body = body("void BOTC_RsRandom (int p)")
-        self.assertIn("!BOTC_RsStandardRole(r) && r < 1000", random_body)
+        self.assertIn("if (!BOTC_RsSelectableRole(r))", random_body)
 
         apply_body = body("void BOTC_RsApply (int p)")
-        self.assertIn("for (r = 0; r <= 174; r += 1)", apply_body)
-        self.assertIn("BOTC_RsStandardRole(r) && g_rsPick[r]", apply_body)
+        self.assertIn("for (r = 0; r < 1200; r += 1)", apply_body)
+        self.assertIn("BOTC_RsSelectableRole(r) && g_rsPick[r]", apply_body)
 
         # 全员追忆仍由 i >= 151 的政策排除 174，不能随 Rs 一起放宽。
         self.assertIn("if (i >= 151)", source)
@@ -1189,9 +1193,14 @@ class BluffPanelRegressionTests(unittest.TestCase):
         deal_start = source.index("void BOTC_Deal () {")
         deal_end = source.index("\nvoid ", deal_start + 1)
         deal = source[deal_start:deal_end]
+        self.assertIn("BOTC_BluffClearForDeal();", deal)
+
+        clear_start = source.index("void BOTC_BluffClearForDeal () {")
+        clear_end = source.index("\n}\n", clear_start)
+        clear_for_deal = source[clear_start:clear_end]
         self.assertIn(
             "DialogSetVisible(g_bluffDlg, PlayerGroupSingle(g_teller), true);",
-            deal,
+            clear_for_deal,
         )
 
         self.assertGreaterEqual(

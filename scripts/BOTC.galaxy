@@ -49732,6 +49732,10 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     if (mode == 63 && (r > 174 || r == 143)) {
         return false;
     }
+    if (mode == 63 && g_brewerRole == 95 && (r == 18 || r == 75)) {
+        // 与炼金术士原面板一致：间谍、寡妇不能成为其借来的爪牙能力。
+        return false;
+    }
     // 【获得能力的技能不能获得自身能力】（用户 2026-11-24 / 2026-11-26）：
     //   哲学家 / 失忆者 / 食人族 / 变脸师 / 炼金术士 / 瘟疫医生 / 小精灵都不能选回自己；
     //   能力被其他角色借走时，还要同时排除借用者自己的真身角色，避免通过借能力绕回自己。
@@ -56636,6 +56640,12 @@ void BOTC_BrewerRecApply (int b, int q, int panel) {
         libNtve_gf_SetDialogItemEditorValue(g_nobleE2, g_brewRecEdit2[b], PlayerGroupSingle(g_teller));
         libNtve_gf_SetDialogItemEditorValue(g_nobleE3, g_brewRecEdit3[b], PlayerGroupSingle(g_teller));
     }
+    else if (panel == g_pickDlg && g_pickMode[g_teller] == 21 && g_brewRecFnRole[b] >= 0) {
+        // 角色网格没有待确认的选中状态；把预写角色显示在标题里，由说书人点原答案按钮或改选。
+        libNtve_gf_SetDialogItemText(g_pickTitle,
+            StringToText("【炼金术士】预写角色：" + g_roleName[g_brewRecFnRole[b]] + "。请核对后点击该角色，也可改选其他角色"),
+            PlayerGroupSingle(g_teller));
+    }
     else if (panel == g_pickDlg && g_pickMode[g_teller] == 56) {
         p = g_teller;
         g_yydSeat = q;
@@ -56647,6 +56657,24 @@ void BOTC_BrewerRecApply (int b, int q, int panel) {
         BOTC_YydTitle(p);
     }
     else if (panel == g_miDlg) {
+        if (g_miRole == 41 && g_miKind == 22) {
+            // 正常夜间确认只会发送当前 135 / 136 标记。采用预写时转入同一个店小二双座位输入流程，
+            // 确认后按 kind 12 的原分支只发送预写座位，不改动醉酒和熟客 token。
+            g_miKind = 12;
+            g_dxeMode = 0;
+            libNtve_gf_SetDialogItemText(g_miTitle,
+                StringToText("【店小二】核对或修改预写的两名玩家（左 / 右各一个座位号 1~12）；确认后只发送这两个座位，不改动当前标记"),
+                PlayerGroupSingle(g_teller));
+            DialogControlSetSize(g_miEdit, PlayerGroupSingle(g_teller), 180, 41);
+            DialogControlSetSize(g_miEdit2, PlayerGroupSingle(g_teller), 162, 41);
+            DialogControlSetPosition(g_miEdit, PlayerGroupSingle(g_teller), c_anchorTopLeft, 153, 83);
+            DialogControlSetPosition(g_miEdit2, PlayerGroupSingle(g_teller), c_anchorTopLeft, 369, 83);
+            DialogControlSetVisible(g_miEdit, PlayerGroupSingle(g_teller), true);
+            DialogControlSetVisible(g_miEdit2, PlayerGroupSingle(g_teller), true);
+            DialogControlSetVisible(g_miEdit3, PlayerGroupSingle(g_teller), false);
+            DialogControlSetVisible(g_miEdit4, PlayerGroupSingle(g_teller), false);
+            DialogControlSetVisible(g_miCancel, PlayerGroupSingle(g_teller), false);
+        }
         if (g_miRole == 42) {
             g_miRoleA = g_brewRecRoleA[b];
             g_miRoleB = g_brewRecRoleB[b];
@@ -56654,6 +56682,8 @@ void BOTC_BrewerRecApply (int b, int q, int panel) {
         }
         else if (g_miRole >= 60 && g_miRole <= 86) {
             g_miFnRole = g_brewRecFnRole[b];
+            libNtve_gf_SetDialogItemEditorValue(g_miEdit, g_brewRecEdit1[b], PlayerGroupSingle(g_teller));
+            libNtve_gf_SetDialogItemEditorValue(g_miEdit2, g_brewRecEdit2[b], PlayerGroupSingle(g_teller));
             if (g_miRole == 86) {
                 g_pixiePickRole = g_brewRecFnRole[b] + 1;
             }
@@ -58063,7 +58093,6 @@ void BOTC_MezeOpen (int seat) {
     DialogControlSetVisible(g_miOk, PlayerGroupSingle(g_teller), true);
     DialogControlSetVisible(g_miCancel, PlayerGroupSingle(g_teller), false);
     DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), true);
-    BOTC_BrewerOffer(seat, g_miDlg);
 }
 
 // 【工程师（78）】（用户 2026-11-09）：改为工程师本人选择。
@@ -99054,6 +99083,7 @@ void BOTC_AlcBorrowOpen (int p) {
     libNtve_gf_SetDialogItemText(g_pickTitle, StringToText("选择一个角色"), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemText(g_pickClear, StringToText("取消"), PlayerGroupSingle(g_teller));
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_BrewerOffer(p, g_pickDlg);
 }
 void BOTC_AlchemistAsk (int p) {
     int q;
