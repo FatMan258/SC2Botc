@@ -19063,10 +19063,12 @@ void BOTC_NightGo () {
     if (g_isNight) {
         // 【对立双子】：天亮前仍未排到的额外信息不再等待唤醒，直接私聊补发。
         BOTC_TwinInfoFlush();
-        // 首夜若提前天亮，已确认的国王 / 提线 / 书生 / 假信息也不能留在缓存里进入白天。
+        // 首夜合并信息只在当夜有效：进入白天直接丢弃未发送内容，不做天亮补发。
+        // LunInfoClean 不会清 hold，这里必须显式复位；后续夜晚不再处理这套首夜合批。
         if (g_nightNum == 1) {
-            BOTC_DemonInfoFlush();
-            BOTC_LunInfoFlush();
+            BOTC_DemonInfoClean();
+            BOTC_LunInfoClean();
+            g_lunInfoHold = false;
         }
         // 【镇长悬而未决的夜刀】：必须赶在 PhaseUiForceClose 清掉镇长状态之前补落账，
         //   否则这次死亡既没有 token，也没有 pending，天亮会永久漏播报、漏红叉。
@@ -68428,7 +68430,7 @@ void BOTC_AutoWakeNext () {
         }
     }
     // 【首夜邪恶情报合批收口】：书生固定在第 20 位；即使剧本没有书生 / 书生不在场，
-    //   也要等这个位置过后发送，不能把缓存漏到天亮或下一局。
+    //   也要等这个位置过后发送。若提前进入白天，则由 NightGo 直接清空，不做天亮补发。
     if (g_nightNum == 1 && (g_demonInfoBatch || g_lunInfoHold)) {
         if (best < 2 || 200 <= bestOrd) {
             BOTC_DemonInfoFlush();
