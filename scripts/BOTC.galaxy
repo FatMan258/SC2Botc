@@ -4076,6 +4076,7 @@ void   BOTC_InviteClearSess (int s);   // 【邀请加入·会话结束清理】
 string BOTC_PmWaitMsg (int who);             // 【私聊等待提示统一】（用户 2026-11-27）：不向发起人暴露内部状态
 void   BOTC_PmFailNotice (int p, int sec, int coolTo);   // 【私聊失败提示】（用户 2026-11-27）：送达时才记 5 秒冷却
 void   BOTC_PmWaitFailNotice (int p, int sec, int coolTo);   // 同上，但发起人送达时已在私聊中就丢弃
+bool   BOTC_PmStageBlocked ();
 void   BOTC_PmCoolShort (int from, int to);  // 【私聊发起冷却】（用户 2026-11-17）：统一 5 秒
 int    BOTC_PmCoolTarget (int s, int tell);  // 【冷却归属】（用户 2026-11-17）：记在被发起私聊的玩家身上
 void   BOTC_Leave (int p);
@@ -4171,6 +4172,11 @@ void   BOTC_RevMaskButton (int choice);
 void   BOTC_RevPickRole (int role);
 bool   BOTC_RevIsPair (int q);
 int    BOTC_RevOther (int q);
+bool   BOTC_RevPmPair (int a, int b);
+bool   BOTC_RevPmRoom (int s);
+bool   BOTC_RevPmJoin (int p, int s);
+bool   BOTC_RevCommonAllowed (int align);
+void   BOTC_RevRestoreCommon ();
 bool   BOTC_RevSeatValid (int q);
 void   BOTC_RevBuildDialogs ();
 void   BOTC_RevTokSync ();
@@ -8283,6 +8289,8 @@ void BOTC_RefreshSessList (int p) {
     int longB;
     bool first;
     bool blindEntry;
+    bool revEntry;
+    bool revRoom;
     DialogControlRemoveAllItems(g_sessList[p], PlayerGroupSingle(p));
     k = 0;
     maxSkip = 0;
@@ -8302,21 +8310,30 @@ void BOTC_RefreshSessList (int p) {
             //   【说书人的房间匿名可见】（用户 2026-11-05）：只要这条私聊里有说书人，对其他玩家
             //   一律只显示「说书人」，房主和其他成员都不可见 ---- 让全场知道说书人正在与人私聊。
             blindEntry = false;
+            revEntry = false;
+            revRoom = false;
             if (p != g_teller && !g_member[(s * 14) + p]) {
+                revRoom = BOTC_RevPmRoom(s);
                 if (!g_member[(s * 14) + g_teller]) {
                     if (!g_pmVisOn) {
-                        continue;
+                        if (revRoom && !g_isNight && (g_chatMode == 2 || g_phase != 0)) {
+                            revEntry = true;
+                        }
+                        else {
+                            continue;
+                        }
                     }
                 }
                 else {
                     blindEntry = true;
                 }
             }
-            // 【夜里别暴露说书人】夜里说书人是在私聊里给被唤醒的人发信息的 ----
+            // 【夜里别暴露说书人和革命者同伴】夜里说书人是在私聊里给被唤醒的人发信息的 ----
             //   有说书人参与的私聊一旦出现在这份列表里，等于告诉大家「刚才谁被叫去说话了」。
-            //   所以**夜里对别的玩家**隐藏这些会话（说书人自己那份照旧看得见，他要用来发信息）。
-            if (g_isNight && p != g_teller && g_member[(s * 14) + g_teller] && !g_member[(s * 14) + p]) {
-                continue;                       // 【自己就在这条私聊里就别藏】（用户 2026-10-19 报「在私聊里但显示不在」）
+            //   革命者二人房也不能在夜里暴露；成员和说书人自己仍照常看见。
+            if (g_isNight && p != g_teller && !g_member[(s * 14) + p]
+                && (g_member[(s * 14) + g_teller] || revRoom)) {
+                continue;
             }
             // 【小怪宝 · 恶人频道】（用户 2026-10-11）：这条群聊只给**里面的人 + 说书人**看 ----
             //   不然全场都会在「进行中的私聊」里看到「哪几个玩家在一起私聊」= 直接暴露恶人。
@@ -8329,9 +8346,12 @@ void BOTC_RefreshSessList (int p) {
             tot = 0;
             o = g_sessOwner[s];
             if (blindEntry) {
-                // 匿名条目只列说书人，其他成员不进入名字行。
+                // 说书人匿名优先于“革命者房间”，继续只列说书人。
                 lv_ord[0] = g_teller;
                 tot = 1;
+            }
+            else if (revEntry) {
+                tot = 0;
             }
             else {
                 if (o >= 1 && o <= 13 && g_member[(s * 14) + o]) {
@@ -8384,6 +8404,10 @@ void BOTC_RefreshSessList (int p) {
             if (blindEntry) {
                 desc = desc + "（成员不可见）";
                 full = full + "（成员不可见）";
+            }
+            else if (revEntry) {
+                desc = desc + "革命者房间";
+                full = full + "革命者房间";
             }
             if (StringLength(full) > longB) {
                 longB = StringLength(full);
@@ -9527,16 +9551,16 @@ void BOTC_SendPm (int p) {
     //   只要这条私聊里含玩家1，公聊时间照样能收发。
     if (g_chatMode == 2 && !g_cultOn && p != g_teller) {
         s = g_mySess[p];
-        if (s == 0 || !g_member[(s * 14) + g_teller]) {
-            BOTC_Notice(p, "现在是公聊时间，先别私聊；等私聊时间再单独找人聊（跟说书人的私聊可以）。");
+        if (s == 0 || (!g_member[(s * 14) + g_teller] && !BOTC_RevPmRoom(s))) {
+            BOTC_Notice(p, "现在是公聊时间，先别私聊；等私聊时间再单独找人聊（说书人或革命者同伴的专属私聊可以）。");
             return;
         }
     }
     // 提名环节：说书人照样能私聊；异教领袖的教派投票不属于提名，私聊也照常开放。
     if (g_phase != 0 && !g_cultOn && p != g_teller) {
         s = g_mySess[p];
-        if (s == 0 || !g_member[(s * 14) + g_teller]) {
-            BOTC_Notice(p, "提名环节进行中，暂时不能私聊（跟说书人的私聊可以）。");
+        if (s == 0 || (!g_member[(s * 14) + g_teller] && !BOTC_RevPmRoom(s))) {
+            BOTC_Notice(p, "提名环节进行中，暂时不能私聊（说书人或革命者同伴的专属私聊可以）。");
             return;
         }
     }
@@ -9602,12 +9626,14 @@ void BOTC_SayPmText (int p, string msg) {
         BOTC_Notice(p, "你当前没有私聊对象：这条内容没有发出去（不会进公聊）。想公聊请按 Tab 或点【聊天：公聊】切换，想私聊请先发起或加入。");
         return;
     }
-    if (g_chatMode == 2 && !g_cultOn && p != g_teller && !g_member[(s * 14) + g_teller]) {
-        BOTC_Notice(p, "现在是公聊时间，先别私聊（跟说书人的私聊除外）。");
+    if (g_chatMode == 2 && !g_cultOn && p != g_teller && !g_member[(s * 14) + g_teller]
+        && !BOTC_RevPmRoom(s)) {
+        BOTC_Notice(p, "现在是公聊时间，先别私聊（说书人或革命者同伴的专属私聊除外）。");
         return;
     }
-    if (g_phase != 0 && !g_cultOn && p != g_teller && !g_member[(s * 14) + g_teller]) {
-        BOTC_Notice(p, "提名环节进行中，暂时不能私聊（跟说书人的私聊可以）。");
+    if (g_phase != 0 && !g_cultOn && p != g_teller && !g_member[(s * 14) + g_teller]
+        && !BOTC_RevPmRoom(s)) {
+        BOTC_Notice(p, "提名环节进行中，暂时不能私聊（说书人或革命者同伴的专属私聊可以）。");
         return;
     }
     tag = "[私聊] ";
@@ -9803,8 +9829,9 @@ void BOTC_ShareGrim (int p) {
         BOTC_Notice(p, "你现在不在私聊里：先发起或加入私聊，再发送魔典。");
         return;
     }
-    if (g_chatMode == 2 && p != g_teller && !g_member[(s * 14) + g_teller]) {
-        BOTC_Notice(p, "现在是公聊时间，当前私聊不能发送；跟说书人的私聊除外。");
+    if (g_chatMode == 2 && p != g_teller && !g_member[(s * 14) + g_teller]
+        && !BOTC_RevPmRoom(s)) {
+        BOTC_Notice(p, "现在是公聊时间，当前私聊不能发送；说书人或革命者同伴的专属私聊除外。");
         return;
     }
     n = 0;
@@ -9889,6 +9916,7 @@ void BOTC_PmTellWant (int p) {
 
 
 void BOTC_RequestChat (int p, int q) {
+    bool revPair;
     // 【结算阶段禁用发起私聊】（用户 2026-11-15）：胜负已分，任何路径都不再新建私聊。
     if (g_gameOver) {
         BOTC_NoticeSub(p, "游戏已结算：不能再发起私聊，复盘阶段只能公聊。");
@@ -9908,7 +9936,8 @@ void BOTC_RequestChat (int p, int q) {
     //   夜里要聊，一律由说书人自己发起。
     //   【夜晚找说书人只提醒】（用户 2026-11-04）：玩家可以在夜里选说书人，但不建会话，
     //   只把「某人想与你私聊」提醒给说书人，由说书人自己决定什么时候去找他。
-    if (g_isNight && p != g_teller) {
+    revPair = BOTC_RevPmPair(p, q);
+    if (g_isNight && p != g_teller && !revPair) {
         if (q == g_teller) {
             if (g_mySess[p] != 0) {
                 BOTC_NoticeSub(p, "你正在私聊中，请先退出。");
@@ -9930,11 +9959,11 @@ void BOTC_RequestChat (int p, int q) {
     // 发言时段限制（跟 BOTC_SendPm 同一套）：
     //   ① 公聊时间不许发起私聊 ---- 但**跟说书人（玩家1）的私聊是破例允许的**（用户 2026-09-16 明确）；
     //   ② 提名环节进行中不发新的私聊请求（跟「提名时不能私聊」保持一致）。
-    if (g_chatMode == 2 && !g_cultOn && p != g_teller && q != g_teller) {
+    if (g_chatMode == 2 && !g_cultOn && p != g_teller && q != g_teller && !revPair) {
         BOTC_NoticeSub(p, "现在是公聊时间，先别私聊；等私聊时间再单独找人聊（找说书人是可以的）。");
         return;
     }
-    if (g_phase != 0 && !g_cultOn && p != g_teller && q != g_teller) {
+    if (g_phase != 0 && !g_cultOn && p != g_teller && q != g_teller && !revPair) {
         BOTC_NoticeSub(p, "提名环节进行中，暂时不能和别人发起私聊（找说书人可以）。");
         return;
     }
@@ -10457,6 +10486,15 @@ void BOTC_AcceptInvite (int p) {
         BOTC_PmRequestTimeoutNotice(from, sec);
         return;
     }
+    // 邀请不能绕过当前阶段；只有仍符合组成条件的革命者二人房可以例外。
+    if (p != g_teller && !g_member[(s * 14) + g_teller] && BOTC_PmStageBlocked()
+        && !BOTC_RevPmJoin(p, s)) {
+        if (from >= 1 && from <= 13) {
+            BOTC_PmRequestTimeoutNotice(from, sec);
+        }
+        BOTC_NoticeSub(p, "当前时段不能接受这份私聊邀请，邀请已失效。");
+        return;
+    }
     // 【房间人数上限】（用户 2026-11-14）：等待同意期间房间可能已经满员 → 自动拒绝；
     //   说书人邀请或说书人本人加入不受影响。
     if (p != g_teller && from != g_teller && BOTC_SessFull(s)) {
@@ -10657,8 +10695,10 @@ void BOTC_DissolveAllSess (bool keepTeller) {
         if (!g_sessAlive[s]) {
             continue;
         }
-        if (keepTeller && g_sessOwner[s] == g_teller && g_member[(s * 14) + g_teller]) {
+        if (keepTeller && g_sessOwner[s] == g_teller && g_member[(s * 14) + g_teller]
+            && !BOTC_RevPmRoom(s)) {
             // 【只保留说书人当房主的私聊】（用户 2026-11-05）：说书人只是成员时照样解散。
+            // 革命者专属房即使由说书人当房主，也必须在阶段切换时解散。
             g_joinPending[s] = false;
             g_joinWho[s] = 0;
             continue;
@@ -10813,7 +10853,7 @@ void BOTC_Leave (int p) {
     }
     // 【夜间说书人退出私聊 = 解散】（用户 2026-11-03）：无论房间里有几个人，
     //   说书人一退出就整个房间结束，不允许把房主转给玩家后留下无说书人的私聊。
-    if (g_isNight && p == g_teller) {
+    if (g_isNight && p == g_teller && !BOTC_RevPmRoom(s)) {
         g_member[(s * 14) + p] = false;
         g_mySess[p] = 0;
         BOTC_SayRender(p);
@@ -10956,7 +10996,7 @@ void BOTC_OnYes (int p) {
     }
     // 【阶段拦截】：白天遗留下来的请求在夜里 / 公聊 / 提名阶段一率不能同意。
     //   说书人例外：他要随时能给玩家发私聊（跟「说书人的私聊不清算」同一条口径）。
-    if (p != g_teller && BOTC_PmStageBlocked()) {
+    if (p != g_teller && BOTC_PmStageBlocked() && !BOTC_RevPmPair(p, from)) {
         g_reqFrom[p] = 0;
         BOTC_ClearReq(p);
         BOTC_Notice(p, "当前时段不能接受私聊请求，已自动拒绝。");
@@ -11019,7 +11059,8 @@ void BOTC_RequestJoin (int p) {
     }
     // 【点说书人所在的房间 ≠ 加入房间】（用户 2026-11-05）：只视为想和说书人单独私聊，
     //   只提醒说书人，不给房主弹加入审批；要加入房间请发起私聊后点房主或其他成员。
-    if (p != g_teller && !g_member[(s * 14) + p] && g_member[(s * 14) + g_teller]) {
+    if (p != g_teller && !g_member[(s * 14) + p] && g_member[(s * 14) + g_teller]
+        && !BOTC_RevPmJoin(p, s)) {
         BOTC_PmTellWant(p);
         return;
     }
@@ -11059,9 +11100,9 @@ void BOTC_RequestJoinSessTo (int p, int s, int tell) {
     // 【非私聊阶段只能找说书人】（用户 2026-11-18）：公聊 / 提名 / 夜晚阶段，对非说书人发起私聊
     //   一律拦下 ---- 只提示发起人，不给房主和被点的成员发请求 / 提醒；含说书人的房间也不再例外。
     //   夜里找说书人仍走 BOTC_PmTellWant 的「只提醒说书人」。
-    if (p != g_teller && BOTC_PmStageBlocked()) {
+    if (p != g_teller && BOTC_PmStageBlocked() && !BOTC_RevPmJoin(p, s)) {
         if (g_isNight) {
-            BOTC_NoticeSub(p, "现在是夜晚：只能找说书人私聊，等说书人来找你。");
+            BOTC_NoticeSub(p, "现在是夜晚：只能找说书人或革命者同伴私聊，等对方回应。");
         }
         else if (g_chatMode == 2) {
             BOTC_NoticeSub(p, "现在是公聊时间，不能加入别人的私聊；等私聊时间再找人聊（找说书人是可以的）。");
@@ -11197,7 +11238,7 @@ void BOTC_JoinMemberYes (int p) {
     g_joinAskFrom[p] = 0; g_joinAskSess[p] = 0;
     BOTC_ClearReq(p);
     if (from < 1 || from > 13 || s < 1 || s > 13 || !g_joinPending[s] || g_joinWho[s] != from) { return; }
-    if (BOTC_BlockEither(p, from) || (p != g_teller && BOTC_PmStageBlocked()) || g_mySess[from] != 0 || (from != g_teller && BOTC_SessFull(s))) {
+    if (BOTC_BlockEither(p, from) || (p != g_teller && BOTC_PmStageBlocked() && !BOTC_RevPmJoin(from, s)) || g_mySess[from] != 0 || (from != g_teller && BOTC_SessFull(s))) {
         BOTC_JoinVoid(s, 0, 0);
         return;
     }
@@ -11256,7 +11297,7 @@ void BOTC_VoteJoin (int p, bool yes, bool timeout) {
         BOTC_Notice(p, "你们之间存在屏蔽关系，加入请求已自动拒绝。");
         return;
     }
-    if (p != g_teller && BOTC_PmStageBlocked()) {
+    if (p != g_teller && BOTC_PmStageBlocked() && !BOTC_RevPmJoin(g_joinWho[s], s)) {
         BOTC_RejectJoin(s, false, sec);
         BOTC_Notice(p, "当前时段不能接受加入私聊的请求，已自动拒绝。");
         return;
@@ -11283,6 +11324,11 @@ void BOTC_FinishJoin (int s, int sec) {
         return;
     }
     if (g_mySess[who] != 0) {
+        BOTC_PmWaitFailNotice(who, sec, 0);
+        return;
+    }
+    // 【革命者同伴】：审批期间若阶段或成员构成已变化，最终入房仍要重新检查。
+    if (who != g_teller && BOTC_PmStageBlocked() && !BOTC_RevPmJoin(who, s)) {
         BOTC_PmWaitFailNotice(who, sec, 0);
         return;
     }
@@ -66390,6 +66436,73 @@ int BOTC_RevOther (int q) {
     return 0;
 }
 
+// 私聊成员使用物理玩家号；g_revA/g_revB 使用魔典逻辑座位。
+bool BOTC_RevPmPair (int a, int b) {
+    int qa;
+    int qb;
+    if (a < 1 || a > 13 || b < 1 || b > 13 || a == b) {
+        return false;
+    }
+    qa = BOTC_PosOf(a);
+    qb = BOTC_PosOf(b);
+    if (qa < 2 || qa > 13 || qb < 2 || qb > 13 || g_who[qa] != a || g_who[qb] != b) {
+        return false;
+    }
+    return BOTC_RevIsPair(qa) && BOTC_RevOther(qa) == qb;
+}
+
+// 说书人不计入“第三人”；一旦加入任一非说书人的第三方，房间立即失去专属例外。
+bool BOTC_RevPmRoom (int s) {
+    int p;
+    int q;
+    int companions;
+    if (s < 1 || s > 13 || !g_sessAlive[s]) {
+        return false;
+    }
+    companions = 0;
+    for (p = 1; p <= 13; p += 1) {
+        if (!g_member[(s * 14) + p] || p == g_teller) {
+            continue;
+        }
+        q = BOTC_PosOf(p);
+        if (q < 2 || q > 13 || g_who[q] != p || !BOTC_RevIsPair(q)) {
+            return false;
+        }
+        companions += 1;
+    }
+    return companions >= 1;
+}
+
+// 仅用于尚未入房的申请人：另一同伴必须在房，且房内没有其他非说书人。
+bool BOTC_RevPmJoin (int p, int s) {
+    int q;
+    int other;
+    int op;
+    int i;
+    if (p < 1 || p > 13 || s < 1 || s > 13 || !g_sessAlive[s]
+        || g_member[(s * 14) + p]) {
+        return false;
+    }
+    q = BOTC_PosOf(p);
+    if (q < 2 || q > 13 || g_who[q] != p || !BOTC_RevIsPair(q)) {
+        return false;
+    }
+    other = BOTC_RevOther(q);
+    if (other < 2 || other > 13) {
+        return false;
+    }
+    op = g_who[other];
+    if (op < 1 || op > 13 || !g_member[(s * 14) + op]) {
+        return false;
+    }
+    for (i = 1; i <= 13; i += 1) {
+        if (g_member[(s * 14) + i] && i != g_teller && i != op) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool BOTC_RevSeatValid (int q) {
     // 测试模式会补出不绑定真实客户端的座位（g_who 可能为电脑或 0）。
     // 革命者需要能在单人测试中选择这些座位；正式局仍只认当前在座且未退出的座位。
@@ -66820,6 +66933,7 @@ void BOTC_RevPairEstablish () {
     g_revFirstNightPending = false;
     BOTC_PubAnnounce("【革命者】" + BOTC_NameStr(a) + " 与 " + BOTC_NameStr(b)
         + " 已公开结为同伴，本局始终保持同一阵营。");
+    BOTC_PubAnnounce("【革命者】两名同伴的二人专属私聊在公聊、提名和夜晚不受普通阶段限制；仍需正常申请并经对方同意，第三名非说书人加入后失效。");
     BOTC_RevTokSync();
     BOTC_RevCacheBump();
     BOTC_GrimRender(g_teller);
@@ -66958,6 +67072,38 @@ void BOTC_RevPairClearCache () {
     }
 }
 
+// 共同阵营会让两名同伴一起计入邪恶；先扣除他们当前的有效计数，再检查两个最终名额。
+bool BOTC_RevCommonAllowed (int align) {
+    int outside;
+    if (align != 1 || !g_started || !BOTC_HolySoulOn()) {
+        return true;
+    }
+    if (!BOTC_RevIsPair(g_revA) || !BOTC_RevIsPair(g_revB)) {
+        return false;
+    }
+    outside = BOTC_EvilTotalAll();
+    if (g_seatOn[g_revA] && BOTC_SeatAlign(g_revA) == 1) {
+        outside = outside - 1;
+    }
+    if (g_seatOn[g_revB] && BOTC_SeatAlign(g_revB) == 1) {
+        outside = outside - 1;
+    }
+    return outside + 2 <= g_startEvilN + 1;
+}
+
+// 取消单名同伴的阵营变化时，两个人都必须回到 g_revAlign 记录的旧共同阵营。
+void BOTC_RevRestoreCommon () {
+    int align;
+    align = g_revAlign;
+    if (align < 0 || align > 1 || !BOTC_RevIsPair(g_revA) || !BOTC_RevIsPair(g_revB)) {
+        return;
+    }
+    BOTC_RevForceAlign(g_revA, align);
+    BOTC_RevForceAlign(g_revB, align);
+    g_revRawA = BOTC_RawSeatAlign(g_revA);
+    g_revRawB = BOTC_RawSeatAlign(g_revB);
+}
+
 void BOTC_RevTellerRefresh () {
     string title;
     string goodText;
@@ -66977,10 +67123,15 @@ void BOTC_RevTellerRefresh () {
         cancelText = "重新检查";
     }
     else if (g_revChoiceMode == 4) {
-        title = "检测到只有一名同伴的阵营被改变。可让这次改变无效，或让两人一起改变。";
-        goodText = "让改变无效";
-        evilText = "两人一起改变";
-        cancelText = "稍后处理";
+        title = "检测到只有一名同伴的阵营被改变。请选择取消并恢复旧共同阵营，或让两人一起改变。";
+        if (g_revChoiceAlign == 0) {
+            goodText = "两人一起变为善良";
+            evilText = "取消并恢复旧阵营";
+        } else {
+            goodText = "取消并恢复旧阵营";
+            evilText = "两人一起变为邪恶";
+        }
+        cancelText = "";
     }
     else {
         show = false;
@@ -66993,6 +67144,11 @@ void BOTC_RevTellerRefresh () {
     libNtve_gf_SetDialogItemText(g_revTellerGood, StringToText(goodText), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemText(g_revTellerEvil, StringToText(evilText), PlayerGroupSingle(g_teller));
     libNtve_gf_SetDialogItemText(g_revTellerCancel, StringToText(cancelText), PlayerGroupSingle(g_teller));
+    if (g_revChoiceMode == 4) {
+        DialogSetVisible(g_revTellerCancel, PlayerGroupSingle(g_teller), false);
+    } else {
+        DialogSetVisible(g_revTellerCancel, PlayerGroupSingle(g_teller), true);
+    }
     DialogSetVisible(g_revTellerDlg, PlayerGroupSingle(g_teller), true);
 }
 
@@ -67020,6 +67176,10 @@ void BOTC_RevTellerClose () {
 void BOTC_RevApplyCommon (int align) {
     string alignText;
     if (align < 0 || align > 1 || !BOTC_RevIsPair(g_revA)) {
+        return;
+    }
+    if (align == 1 && !BOTC_RevCommonAllowed(1)) {
+        BOTC_Notice(g_teller, "【圣洁之魂】剩余邪恶名额不足，不能让两名同伴同时转为邪恶；请选择共同善良。");
         return;
     }
     g_revAlign = align;
@@ -67141,6 +67301,11 @@ void BOTC_RevDealPrepare () {
         BOTC_RevTellerOpen(3, 0, -1);
         return;
     }
+    if (target == 1 && !BOTC_RevCommonAllowed(1)) {
+        BOTC_Notice(g_teller, "【圣洁之魂】邪恶名额不足，不能通过换牌让两名同伴同时转为邪恶；请直接指定共同善良。");
+        BOTC_RevTellerOpen(3, 0, -1);
+        return;
+    }
     tmpMark = g_mark[(g_teller * 14) + replaceSeat];
     g_mark[(g_teller * 14) + replaceSeat] = g_mark[(g_teller * 14) + external];
     g_mark[(g_teller * 14) + external] = tmpMark;
@@ -67192,7 +67357,6 @@ void BOTC_RevTellerClick (int choice) {
     int mode;
     int seat;
     int other;
-    int oldAlign;
     int newAlign;
     if (g_revChoiceMode == 0) {
         return;
@@ -67213,9 +67377,10 @@ void BOTC_RevTellerClick (int choice) {
             BOTC_RevDealPrepare();
         }
         else {
-            g_revRawA = BOTC_RawSeatAlign(g_revA);
-            g_revRawB = BOTC_RawSeatAlign(g_revB);
+            BOTC_RevRestoreCommon();
             BOTC_RevTellerClose();
+            BOTC_RevCacheBump();
+            BOTC_GrimRender(g_teller);
         }
         return;
     }
@@ -67229,27 +67394,25 @@ void BOTC_RevTellerClick (int choice) {
         return;
     }
     if (mode == 4 && BOTC_RevIsPair(seat)) {
-        if (seat == g_revA) {
-            oldAlign = g_revRawA;
+        if (newAlign < 0) {
+            newAlign = BOTC_RawSeatAlign(seat);
         }
-        else {
-            oldAlign = g_revRawB;
-        }
-        if (choice == 1) {
-            if (oldAlign >= 0) {
-                BOTC_RevForceAlign(seat, oldAlign);
+        if (newAlign >= 0 && choice == newAlign + 1) {
+            if (newAlign == 1 && !BOTC_RevCommonAllowed(1)) {
+                BOTC_RevRestoreCommon();
+                BOTC_PmInfo(g_teller, "【革命者】圣洁之魂的邪恶名额不足，不能让两人一起转为邪恶；已取消这次变化并恢复旧共同阵营。");
+            }
+            else {
+                other = BOTC_RevOther(seat);
+                if (other > 0) {
+                    BOTC_RevForceAlign(seat, newAlign);
+                    BOTC_RevForceAlign(other, newAlign);
+                    g_revAlign = newAlign;
+                }
             }
         }
         else {
-            other = BOTC_RevOther(seat);
-            if (newAlign < 0) {
-                newAlign = BOTC_RawSeatAlign(seat);
-            }
-            if (newAlign >= 0 && other > 0) {
-                BOTC_RevForceAlign(seat, newAlign);
-                BOTC_RevForceAlign(other, newAlign);
-                g_revAlign = newAlign;
-            }
+            BOTC_RevRestoreCommon();
         }
         g_revRawA = BOTC_RawSeatAlign(g_revA);
         g_revRawB = BOTC_RawSeatAlign(g_revB);
@@ -67552,6 +67715,8 @@ void BOTC_RevTick () {
     int q;
     int curA;
     int curB;
+    int changedSeat;
+    int newAlign;
     if (g_revAskSession) {
         for (q = 2; q <= 13; q += 1) {
             if (q != g_revAskA && q != g_revAskB) {
@@ -67588,20 +67753,41 @@ void BOTC_RevTick () {
     if (curA == g_revRawA && curB == g_revRawB) {
         return;
     }
-    if (curA != g_revRawA && curB == g_revRawB) {
-        BOTC_RevTellerOpen(4, g_revA, curA);
+    if ((curA != g_revRawA && curB == g_revRawB)
+        || (curB != g_revRawB && curA == g_revRawA)) {
+        changedSeat = g_revB;
+        newAlign = curB;
+        if (curA != g_revRawA && curB == g_revRawB) {
+            changedSeat = g_revA;
+            newAlign = curA;
+        }
+        if (newAlign == 1 && g_revAlign == 0 && !BOTC_RevCommonAllowed(1)) {
+            BOTC_RevRestoreCommon();
+            BOTC_PmInfo(g_teller, "【革命者】圣洁之魂的邪恶名额不足，不能让两人一起转为邪恶；已取消这次单独变化并恢复旧共同善良。");
+            BOTC_RevCacheBump();
+            BOTC_GrimRender(g_teller);
+        }
+        else {
+            BOTC_RevTellerOpen(4, changedSeat, newAlign);
+        }
         return;
     }
-    if (curB != g_revRawB && curA == g_revRawA) {
-        BOTC_RevTellerOpen(4, g_revB, curB);
-        return;
-    }
-    g_revRawA = curA;
-    g_revRawB = curB;
     if (curA == curB && curA >= 0) {
-        g_revAlign = curA;
+        if (curA == 1 && g_revAlign == 0 && !BOTC_RevCommonAllowed(1)) {
+            BOTC_RevRestoreCommon();
+            BOTC_PmInfo(g_teller, "【革命者】圣洁之魂的邪恶名额不足，两名同伴不能在同一拍一起转为邪恶；已恢复共同善良。");
+        }
+        else {
+            g_revRawA = curA;
+            g_revRawB = curB;
+            g_revAlign = curA;
+        }
+        BOTC_RevCacheBump();
+        BOTC_GrimRender(g_teller);
     }
     else if (curA != curB) {
+        g_revRawA = curA;
+        g_revRawB = curB;
         BOTC_RevTellerOpen(2, 0, -1);
     }
 }
@@ -98094,8 +98280,8 @@ void BOTC_ApplyRoleTipsAll () {
     g_tipLine[21173] = "- 这两名玩家属于相同阵营且无需相邻而坐，可以在整局游戏中互相商量与配合。有经验的玩家能够用各种各样的方式来帮助弱势玩家，例如代表他们说话或者是建议他们做些什么。";
     g_tipLine[21174] = "- 革命者对想玩这个游戏的情侣或是好朋友来说也非常有用，因为有时候他们会因为互相欺骗、彼此之间产生不信任而感到不适。即使这只是个游戏。";
     g_tipLine[21175] = "- 每局游戏限一次，说书人能够使其中一名玩家被当作与他原本不同的角色或阵营，或角色和阵营都与原本不同。";
-    g_tipLine[21176] = "- 必要时，说书人可以在夜里将两名玩家同时唤醒来帮助弱势玩家理解游戏。";
-    g_tipLine[21177] = "- 如果革命者受到了改变阵营的能力影响，说书人可以选择：要么这个能力不会生效，要么就是两名玩家一起改变阵营。";
+    g_tipLine[21176] = "- 公开配对后，二人专属私聊在公聊、提名和夜晚不受普通阶段限制，仍须申请并经对方同意；第三名非说书人加入后失效。无说书人且“私聊不可见”开启时，外部玩家只看到“革命者房间”，夜晚则隐藏；阶段切换仍解散旧房。";
+    g_tipLine[21177] = "- 单独改变一名同伴的阵营时，取消会把两人都恢复为旧共同阵营，也可让两人一起改变；不能只接受这名单人变化。";
     g_tipLine[21178] = "【范例】";
     g_tipLine[21179] = "小马是一名失聪人士，他和小佳合作成为革命者。小马抽取到了投毒者，所以小佳成为了小恶魔。他们可以用手语私下沟通，这样小马就能参与游戏了。";
     g_tipLine[21180] = "小娜只有12岁。她很想要参与但是难以理解这些错综复杂的角色是如何运作的。她拿到了僧侣并和她的共情者爸爸一起进行配合。";
@@ -98113,7 +98299,7 @@ void BOTC_ApplyRoleTipsAll () {
     g_tipLine[21192] = "【说书人裁定】";
     g_tipLine[21193] = "首夜黄昏阶段，革命者在第一次点击“自动唤醒下一个”时优先处理；完成前不会越过革命者唤醒天使或普通角色。两名候选必须在座、处于不同座位且真实阵营相同，不要求相邻，也不能选择同一座位。伪装或查验显示的阵营不能替代真实阵营校验。";
     g_tipLine[21194] = "每局一次的“被当作其他”只改变查验时的角色和/或阵营登记，不改变真实角色与真实阵营；使用后移除对应标记。";
-    g_tipLine[21195] = "若有改变阵营的能力作用于革命者，说书人可以让该能力不生效，或让两名同伴一起改变阵营。";
+    g_tipLine[21195] = "若有改变阵营的能力作用于革命者，只能取消并把两人都恢复为旧共同阵营，或让两名同伴一起改变阵营；共同转邪时还要满足圣洁之魂的邪恶名额。";
     g_tipLine[21196] = "需要协助理解游戏时，说书人可以在夜里同时唤醒两名同伴；这不等同于常规夜间行动。";
     g_tipLine[21197] = "【角色信息】";
     g_tipLine[21198] = "英文名：Revolutionary";
