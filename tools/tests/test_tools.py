@@ -1294,11 +1294,12 @@ class MergeRegressionTests(unittest.TestCase):
             source, "int BOTC_TextUnitEnd (string s, int i, int n) {"
         )
         plain_width = self._function_text(source, "int BOTC_PlainWidth (string s) {")
-        self.assertIn(
-            'if (StringSub(s, i, i + 1) == "·") { return i + 1; }',
-            text_unit_end,
+        two_byte_check = (
+            'StringSub(s, i, i + 1) == "·" || StringSub(s, i, i + 1) == "×"'
         )
-        self.assertIn('if (StringSub(s, i, i + 1) == "·")', plain_width)
+        self.assertIn(two_byte_check, text_unit_end)
+        self.assertIn(two_byte_check, plain_width)
+        self.assertIn("return i + 1;", text_unit_end)
         self.assertIn("i = i + 2;", plain_width)
 
     def test_half_orc_sync_requires_living_ability_and_good_target(self) -> None:

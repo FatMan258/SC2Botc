@@ -8959,8 +8959,8 @@ int BOTC_PlainWidth (string s) {
         }
         else {
             w = w + 2;
-            // 间隔号「·」为双字节，其余中文按三字节前进；两处步长必须与 TextUnitEnd 一致。
-            if (StringSub(s, i, i + 1) == "·") {
+            // 间隔号「·」和乘号「×」为双字节，其余中文按三字节前进；两处步长必须与 TextUnitEnd 一致。
+            if (StringSub(s, i, i + 1) == "·" || StringSub(s, i, i + 1) == "×") {
                 i = i + 2;
             }
             else {
@@ -9021,8 +9021,8 @@ int BOTC_TextUnitEnd (string s, int i, int n) {
         return i + 11;
     }
     if (BOTC_IsAsciiChar(StringSub(s, i, i))) { return i; }
-    // 「·」是 UTF-8 双字节字符；按中文的三字节步长跳过会让后续切片错位并显示「?」。
-    if (StringSub(s, i, i + 1) == "·") { return i + 1; }
+    // 「·」「×」是 UTF-8 双字节字符；按中文的三字节步长跳过会让后续切片错位并显示「?」。
+    if (StringSub(s, i, i + 1) == "·" || StringSub(s, i, i + 1) == "×") { return i + 1; }
     if (i + 2 <= n) { return i + 2; }
     return n;
 }
@@ -20829,7 +20829,7 @@ void BOTC_GameStartGo () {
     g_testGame = g_fakeSeatsOn;
     g_started = true;
     if (g_testGame) {
-        BOTC_PubAnnounce("【测试模式】本局人数不足 6 人（说书人 + 5 名玩家），不记录场次统计、积分与说书人评分。");
+        BOTC_PubAnnounceWrap("【测试模式】", "本局人数不足 6 人（说书人 + 5 名玩家），不记录场次统计、积分与说书人评分。");
     }
     g_isNight = true;
     // 【天使 · 萌新提醒】仅开局前已添加天使时，在进入首夜时私聊说书人。
@@ -21811,6 +21811,7 @@ void BOTC_GameStartCancel () {
         g_keepRead = false;
         // 【全场魔典一起清】（用户 2026-11-06）：连说书人真值行也清，角色标记和 token 全归零
         BOTC_GrimClearAllRows();
+        BOTC_BluffClearForDeal();   // 尚未正式开始的倒计时取消也要清空随机三连及旧发送状态
         g_dealConfirmed = false;
         g_swapUnlocked = true;      // 【取消正式开始 → 放回"换座位"按钮】（用户 2026-10-07）
         BOTC_PlaySfx(g_sfxStartName);
@@ -21873,7 +21874,7 @@ void BOTC_GameStartCancel () {
     BOTC_WakeRender();             // 【开始唤醒 / 说书人工具】按「还没开始」收起（用户 2026-11-08）
     BOTC_DeclareRender();          // 【声称/猜测 / 胜负】按「还没开始」收起
     BOTC_NomUI();
-    BOTC_BluffRender();            // 取消正式开始后收起【发送给特定玩家 / 发送给所有恶魔】按钮
+    BOTC_BluffClearForDeal();      // 含结算页重新开始：清空随机三连、玩家收件记录和旧目标，并收起发送按钮
 }
 
 void BOTC_BuildNight () {
@@ -65361,8 +65362,9 @@ bool BOTC_AutoWakeEvilStep () {
         }
         // 【戏子（改）（169）】（用户 2026-11-28）：恶魔 / 爪牙互认之后，向善良玩家发送互认信息。
         BOTC_ActorRecognize();
-        BOTC_WakeRender();
-        return true;
+        // 恶魔名单只是缓存到第 20 位合并发送，没有需要说书人处理的面板；
+        // 不单独占用一次“唤醒下一个”，继续检查提线木偶和后续真实唤醒。
+        continue;
     }
 
     // g_evilStep == 4：提线木偶自己的首夜第 19 位。
@@ -66085,7 +66087,10 @@ void BOTC_AngelRemove (int reason) {
         BOTC_PubAnnounce("【传奇角色】说书人取消了首夜庇护选择，天使已被移出游戏，庇护效果终止。");
     }
     else {
-        BOTC_PubAnnounce("【传奇角色】天使已被移除，庇护效果终止。");
+        // 正式开局前只是从传奇角色列表撤销添加，不属于游戏内离场，不向公聊播报。
+        if (g_started) {
+            BOTC_PubAnnounce("【传奇角色】天使已被移除，庇护效果终止。");
+        }
     }
 }
 
@@ -84535,6 +84540,7 @@ void BOTC_BoardSwitch () {
     // 【换板子清缓存】（用户 2026-11-06）：旧板子发过的角色和 token 不能带到新板子，
     //   全场魔典（含说书人真值行）的角色标记 / token 一起整行清空。
     BOTC_GrimClearAllRows();
+    BOTC_BluffClearForDeal();       // 旧剧本随机出的三个不在场身份不能带入新剧本
     BOTC_PmStore(g_teller, "【板子】说书人点了【切换板子】→ 重新打开选板子页面。");
     BOTC_BoardOpen();
 }
