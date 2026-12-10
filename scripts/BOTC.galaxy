@@ -781,7 +781,8 @@ int[14]     g_logMode;
 bool[14]    g_logOpen;
 bool[14]    g_abOpen;
 // 【日志容量】（用户 2026-11-21）：容量集中在这里维护，避免散落魔数漏改。
-//   数组长度仍需字面量（Galaxy 定长数组），改容量时必须同步下方数组声明与两处清空循环。
+//   数组长度仍需字面量（Galaxy 定长数组）：当前 14 * c_pmLogCap = 12600；
+//   改容量时必须同步下方数组声明，并核对两处清空循环。
 //   写满后按环形缓冲覆盖最旧一格，不再搬移整段记录。
 //   ⚠ 单个数组长度必须 < 65536：超过后运行时按 16 位截断，初始化清空时直接报「数组索引越界」，
 //     整个 BOTC_Init 中断 → 地图里所有自定义按钮都不出现（用户 2026-11-26 实测）。
@@ -795,13 +796,13 @@ int[10000]  g_pubVoteKind;     // 投票筛选标记：0 普通公聊 / 1 完整
 int         g_pubSeqN;         // 下一条公聊记录的序号（单调递增，回绕滚动时随行一起搬家）
 int[196]    g_blockSeq;        // 屏蔽起点：索引 (屏蔽者 * 14) + 被屏蔽者，值为屏蔽发生时的 g_pubSeqN
 int[196]    g_blockHideTo;     // 屏蔽终点（用户 2026-11-08）：解除屏蔽时的 g_pubSeqN；屏蔽期间的公聊行永久隐藏
-string[64400] g_pmLog;         // 私聊记录：每人 4600 条（14 × 4600 = 64400），写满后覆盖最旧一条
+string[12600] g_pmLog;         // 私聊记录：p=1..13，每人 900 条；p=0 段保留，写满后覆盖最旧一条
 int[14]     g_pmLogCount;
-int[64400]   g_pmWho;           // 私聊记录同上（下标和 g_pmLog 一一对应，步长 4600）
-int[64400]   g_pmWith;          // 这一行"属于跟谁的对话"（忽略说书人；0 = 不知道/系统行）
-bool[64400]  g_pmCont;          // 【随机配板 · 清空旧提示】这行是上一条消息自动换行出来的续行（用户 2026-11-17）
+int[12600]   g_pmWho;           // 私聊记录同上（下标和 g_pmLog 一一对应，步长 c_pmLogCap）
+int[12600]   g_pmWith;          // 这一行"属于跟谁的对话"（忽略说书人；0 = 不知道/系统行）
+bool[12600]  g_pmCont;          // 【随机配板 · 清空旧提示】这行是上一条消息自动换行出来的续行（用户 2026-11-17）
 bool        g_pmContNow;        // 存这一行时打的续行标记
-bool[64400]  g_pmBoxOnly;       // 【只进聊天框、不进日志】的行（用户 2026-09-30：按 Tab 那类提示）
+bool[12600]  g_pmBoxOnly;       // 【只进聊天框、不进日志】的行（用户 2026-09-30：按 Tab 那类提示）
 bool        g_pmBoxOnlyNow;    // 存这一行时打的标记
 //--------------------------------------------------------------------------------------------------
 // 【复盘日志】正文直接读取说书人的私聊日志，不再建立独立过程记录或上一局正文备份。
@@ -880,8 +881,8 @@ int          g_tmHalf;             // 0.5 秒的拍子计数：凑满 2 拍才�
 int[14]      g_pmDlg;
 int[14]      g_pmBgDlg;        // 私聊窗下面那块黑底
 int[14]      g_pmFrameDlg;     // 私聊窗外框（黑手样式边框，单独一层，跟着黑底一起显隐）
-int[196]     g_pmRow;          // 私聊窗 10 行 × 14 个玩家
-int[196]     g_pmRowBg;        // 【聊天行底色】2026-11-22：私聊每行背后的纯色底条（黑手样式）
+int[196]     g_pmRow;          // 14 行 × 14 个玩家；共享控件时各玩家槽位保存同一句柄
+int[196]     g_pmRowBg;        // 【聊天行底色】2026-11-22：私聊每行背后的纯色底条；同样共享句柄
 
 //--------------------------------------------------------------------------------------------------
 // 魔典（每个玩家一份，各自标记）：圆桌 12 席，点玩家按钮选身份，token 显示在圆桌内侧
@@ -2804,7 +2805,7 @@ void   BOTC_BuildChat (int p);
 void   BOTC_BuildChatBackdrop ();
 void   BOTC_ChatBgApply ();
 void   BOTC_PmBoxRender (int p);
-void   BOTC_BuildPmBox (int p);
+void   BOTC_BuildPmBox ();
 void   BOTC_TellerPmTo (int seat);
 
 void   BOTC_AbilCatMark (int r, int c);        // 角色能力类别：初始化时打点
@@ -20915,7 +20916,7 @@ void BOTC_ClearAllLogs () {
         g_pubSeq[i] = 0;
         g_pubVoteKind[i] = 0;
     }
-    // 私聊记录每人 4600 条（14 人 = 64400）；聊天窗那两份还是每人 300 个坑（4200）
+    // 私聊记录每人 900 条（p=0 段保留，14 段共 12600）；聊天窗那两份还是每人 300 个坑（4200）
     for (i = 0; i < 14 * c_pmLogCap; i += 1) {
         g_pmLog[i] = "";
         g_pmWho[i] = 0;
@@ -22014,26 +22015,30 @@ void BOTC_FrameChatBorder (int d, int w, int h) {
     libNtve_gf_SetDialogItemImage(DialogControlLastCreated(), "Assets\\Textures\\border-transportslot-filled.dds", PlayerGroupAll());
 }
 
-// 公聊窗 / 私聊窗下面那两块黑底：单独两个对话框（尺寸和窗口一模一样，铺 botc_black.dds）
-//   ⚠ 必须建在 BOTC_BuildChat / BOTC_BuildPmBox **之前** ---- 对话框按创建先后分层，
-//     建晚了就会盖在文字上面。
-//   透明度走对话框自己的 DialogSetTransparency（值越大越透明；想改就聊天里发 bg <数字>）
+// 聊天窗下面的黑底和边框：必须建在 BOTC_BuildChat / BOTC_BuildPmBox **之前**，
+//   否则后建的对话框会盖在文字上面。
+//   私聊黑底 / 边框全场共用一个句柄，再把同一句柄登记到各玩家槽位；显隐必须按玩家分别设置。
+//   公聊仍按玩家创建。透明度走对话框自己的 DialogSetTransparency（聊天里发 bg <数字>）。
 void BOTC_BuildChatBackdrop () {
     int p;
+    int pmBg;
+    int pmFrame;
+    // 私聊窗黑底（左上 10,320，900x302 ---- 14 行 × 21 + 8）
+    DialogCreate(900, 302, c_anchorTopLeft, 10, 320, false);
+    pmBg = DialogLastCreated();
+    DialogSetVisible(pmBg, PlayerGroupAll(), false);
+    DialogSetImage(pmBg, "botc_black.dds");
+    DialogSetImageVisible(pmBg, true);
+    DialogSetTransparency(pmBg, IntToFixed(g_chatAlpha));
+    // 私聊窗外框：黑手样式（用户 2026-11-22），单独一层
+    DialogCreate(908, 310, c_anchorTopLeft, 6, 316, false);
+    pmFrame = DialogLastCreated();
+    DialogSetImageVisible(pmFrame, false);
+    DialogSetVisible(pmFrame, PlayerGroupAll(), false);
+    BOTC_FrameChatBorder(pmFrame, 908, 310);
     for (p = 1; p <= 13; p += 1) {
-        // 私聊窗那块（紧挨私聊面板正下方：左上 10,514，900x218 ---- 10 行 × 21 + 8）
-        DialogCreate(900, 302, c_anchorTopLeft, 10, 320, false);
-        g_pmBgDlg[p] = DialogLastCreated();
-        DialogSetVisible(g_pmBgDlg[p], PlayerGroupAll(), false);
-        DialogSetImage(g_pmBgDlg[p], "botc_black.dds");
-        DialogSetImageVisible(g_pmBgDlg[p], true);
-        DialogSetTransparency(g_pmBgDlg[p], IntToFixed(g_chatAlpha));
-        // 私聊窗外框：黑手样式（用户 2026-11-22），单独一层
-        DialogCreate(908, 310, c_anchorTopLeft, 6, 316, false);
-        g_pmFrameDlg[p] = DialogLastCreated();
-        DialogSetImageVisible(g_pmFrameDlg[p], false);
-        DialogSetVisible(g_pmFrameDlg[p], PlayerGroupAll(), false);
-        BOTC_FrameChatBorder(g_pmFrameDlg[p], 908, 310);
+        g_pmBgDlg[p] = pmBg;
+        g_pmFrameDlg[p] = pmFrame;
         // 公聊窗那块（左下 10,10，900x554 ---- 26 行 × 21 + 8）
         DialogCreate(900, 554, c_anchorBottomLeft, 10, 10, false);
         g_chatBgDlg[p] = DialogLastCreated();
@@ -22089,27 +22094,42 @@ void BOTC_BuildChat (int p) {
     DialogSetVisible(g_chatFrameDlg[p], PlayerGroupSingle(p), true);
 }
 
-void BOTC_BuildPmBox (int p) {
+// 私聊窗全场只创建一套。各玩家数组槽位保存相同句柄，文字、颜色和行显隐仍按玩家分别设置。
+void BOTC_BuildPmBox () {
     int i;
+    int p;
+    int dlg;
+    int row;
     // 私聊窗：紧贴说书人面板下沿（左上 10,320），14 行、行高 21，高度 = 14*21 + 8 = 302
     DialogCreate(900, 302, c_anchorTopLeft, 10, 320, false);
-    g_pmDlg[p] = DialogLastCreated();
-    DialogSetVisible(g_pmDlg[p], PlayerGroupAll(), false);
+    dlg = DialogLastCreated();
+    DialogSetVisible(dlg, PlayerGroupAll(), false);
+    for (p = 1; p <= 13; p += 1) {
+        g_pmDlg[p] = dlg;
+    }
     // 【行底色条】（用户 2026-11-22）：与公聊窗同一套黑手样式，先底条后文字。
     for (i = 0; i < 14; i += 1) {
-        g_pmRowBg[(p * 14) + i] = BOTC_NewImageItem(g_pmDlg[p], 884, 21, 8, 4 + (i * 21), "Assets\\Textures\\white32.dds");
-        libNtve_gf_SetDialogItemColor(g_pmRowBg[(p * 14) + i], Color(10, 10, 20), PlayerGroupAll());
-        DialogControlFadeTransparency(g_pmRowBg[(p * 14) + i], PlayerGroupAll(), 0.0, 50.0);
-        DialogControlSetVisible(g_pmRowBg[(p * 14) + i], PlayerGroupAll(), false);
+        row = BOTC_NewImageItem(dlg, 884, 21, 8, 4 + (i * 21), "Assets\\Textures\\white32.dds");
+        for (p = 1; p <= 13; p += 1) {
+            g_pmRowBg[(p * 14) + i] = row;
+        }
+        libNtve_gf_SetDialogItemColor(row, Color(10, 10, 20), PlayerGroupAll());
+        DialogControlFadeTransparency(row, PlayerGroupAll(), 0.0, 50.0);
+        DialogControlSetVisible(row, PlayerGroupAll(), false);
     }
     for (i = 0; i < 14; i += 1) {
-        g_pmRow[(p * 14) + i] = BOTC_NewLabel(g_pmDlg[p], 872, 21, 14, 4 + (i * 21), StringToText(""));
-        libNtve_gf_SetDialogItemStyle(g_pmRow[(p * 14) + i], "ModLeftSize20", PlayerGroupSingle(p));
+        row = BOTC_NewLabel(dlg, 872, 21, 14, 4 + (i * 21), StringToText(""));
+        for (p = 1; p <= 13; p += 1) {
+            g_pmRow[(p * 14) + i] = row;
+            libNtve_gf_SetDialogItemStyle(row, "ModLeftSize20", PlayerGroupSingle(p));
+        }
     }
-    DialogSetImageVisible(g_pmDlg[p], false);
-    DialogSetVisible(g_pmDlg[p], PlayerGroupSingle(p), true);
-    DialogSetVisible(g_pmBgDlg[p], PlayerGroupSingle(p), true);
-    DialogSetVisible(g_pmFrameDlg[p], PlayerGroupSingle(p), true);
+    DialogSetImageVisible(dlg, false);
+    for (p = 1; p <= 13; p += 1) {
+        DialogSetVisible(dlg, PlayerGroupSingle(p), true);
+        DialogSetVisible(g_pmBgDlg[p], PlayerGroupSingle(p), true);
+        DialogSetVisible(g_pmFrameDlg[p], PlayerGroupSingle(p), true);
+    }
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -82106,11 +82126,12 @@ void BOTC_HideAllUI () {
         DialogSetVisible(g_panelDlg[p], PlayerGroupAll(), false);
         DialogSetVisible(g_miniDlg[p], PlayerGroupAll(), false);
         // 选板子时公聊窗**不藏**：它压在板子那块黑布上面（用户 2026-09-19）
-        DialogSetVisible(g_pmDlg[p], PlayerGroupAll(), false);
+        // 私聊窗共用句柄，只能隐藏当前玩家自己的画面，不能用 PlayerGroupAll()。
+        DialogSetVisible(g_pmDlg[p], PlayerGroupSingle(p), false);
         DialogSetVisible(g_chatBgDlg[p], PlayerGroupAll(), false);
-        DialogSetVisible(g_pmBgDlg[p], PlayerGroupAll(), false);
+        DialogSetVisible(g_pmBgDlg[p], PlayerGroupSingle(p), false);
         DialogSetVisible(g_chatFrameDlg[p], PlayerGroupAll(), false);
-        DialogSetVisible(g_pmFrameDlg[p], PlayerGroupAll(), false);
+        DialogSetVisible(g_pmFrameDlg[p], PlayerGroupSingle(p), false);
         DialogSetVisible(g_logBtnDlg[p], PlayerGroupAll(), false);
         DialogSetVisible(g_grimBtnDlg[p], PlayerGroupAll(), false);
         DialogSetVisible(g_abBtnDlg[p], PlayerGroupAll(), false);
@@ -110388,8 +110409,8 @@ void BOTC_Init () {
     BOTC_BuildChatBackdrop();
     for (p = 1; p <= 13; p += 1) {
         BOTC_BuildChat(p);
-        BOTC_BuildPmBox(p);
     }
+    BOTC_BuildPmBox();
 
     BOTC_BuildNight();
     BOTC_RevealAll();
