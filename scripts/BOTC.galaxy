@@ -19043,6 +19043,11 @@ void BOTC_NightGo () {
     if (g_isNight) {
         // 【对立双子】：天亮前仍未排到的额外信息不再等待唤醒，直接私聊补发。
         BOTC_TwinInfoFlush();
+        // 首夜若提前天亮，已确认的国王 / 提线 / 书生 / 假信息也不能留在缓存里进入白天。
+        if (g_nightNum == 1) {
+            BOTC_DemonInfoFlush();
+            BOTC_LunInfoFlush();
+        }
         // 【镇长悬而未决的夜刀】：必须赶在 PhaseUiForceClose 清掉镇长状态之前补落账，
         //   否则这次死亡既没有 token，也没有 pending，天亮会永久漏播报、漏红叉。
         if ((g_mayorAskOn || g_mayorPick || g_mayorHold) && g_mayorAskQ >= 2) {
@@ -21441,7 +21446,9 @@ void BOTC_ResetGameVars () {
     for (i = 1; i <= 13; i += 1) {
         g_lunFakeAct[i] = false;
     }
-    BOTC_LunInfoClean();           // 【疯子信息合批】丢掉上一局没发完的残留
+    BOTC_LunInfoClean();           // 丢掉上一局没发完的疯子信息残留
+    g_lunInfoHold = false;
+    BOTC_DemonInfoClean();         // 丢掉上一局没发完的恶魔信息残留
     g_pdRole = 0;
     g_pdPick = false;
     BOTC_PlagueDoctorJinxClear();
@@ -68343,9 +68350,8 @@ void BOTC_AutoWakeNext () {
             }
         }
     }
-    // 【国王（104）· 首夜那一步】（用户 2026-10-10）：**不唤醒国王本人** ——
-    //   在他的夜序位次上把「谁是国王」告诉恶魔（真恶魔 + 疯子）。疯子以为自己是恶魔，
-    //   不告诉他，他一看自己没有这条信息就知道自己是假的了。
+    // 【国王（104）· 首夜那一步】：不唤醒国王本人；真恶魔只收真实国王，
+    //   疯子另由说书人选择具体座位的假国王，两类内容都在第 20 位后合并发送。
     ks = BOTC_SeatOfRole(104);
     if (g_kingAnnounced != g_nightNum) {
         if (ks >= 2 && ks <= 13 && g_nightNum <= g_seatFirstNight[ks]) {
@@ -68360,7 +68366,7 @@ void BOTC_AutoWakeNext () {
             }
         }
         else if (ks < 2 && g_nightNum == 1 && BOTC_BoardHasRole(104)) {
-            // 【剧本里有国王但不在场】（用户 2026-11-04）：首夜同一位置让说书人选择是否发假信息。
+            // 剧本里有国王但不在场：首夜同一位置只询问是否给疯子假国王，不再给真恶魔发假信息。
             ko = BOTC_NightOrder(104);
             if (ko > 0 && (best < 2 || (ko * 10) <= bestOrd)) {
                 g_kingAnnounced = g_nightNum;
@@ -68387,6 +68393,14 @@ void BOTC_AutoWakeNext () {
                 BOTC_WakeRender();
                 return;
             }
+        }
+    }
+    // 【首夜邪恶情报合批收口】：书生固定在第 20 位；即使剧本没有书生 / 书生不在场，
+    //   也要等这个位置过后发送，不能把缓存漏到天亮或下一局。
+    if (g_nightNum == 1 && (g_demonInfoBatch || g_lunInfoHold)) {
+        if (best < 2 || 200 <= bestOrd) {
+            BOTC_DemonInfoFlush();
+            BOTC_LunInfoFlush();
         }
     }
     // 【灵言师（85）· 关键词结算】（用户 2026-11-11 改版）：白天说出关键词的玩家不立刻转阵营，
@@ -68652,7 +68666,7 @@ void BOTC_InfoPopupClosePending () {
     if (g_miRole != 41 || g_miSeat < 2 || g_miSeat > 13) {
         return;
     }
-    if (g_miKind != 0 && g_miKind != 15 && g_miKind != 16 && g_miKind != 18 && g_miKind != 23 && g_miKind != 24 && g_miKind != 25) {
+    if (g_miKind != 0 && g_miKind != 15 && g_miKind != 16 && g_miKind != 21 && g_miKind != 18 && g_miKind != 23 && g_miKind != 24 && g_miKind != 25) {
         return;
     }
     k = g_miKind;
@@ -68668,8 +68682,10 @@ void BOTC_InfoPopupClosePending () {
         g_miSeat = 0;
         g_miRole = -1;
         g_miKind = 0;
-        // 【疯子信息合批】（用户 2026-11-10）：链被这里打断，已经确认的爪牙信息照常一次性发给疯子。
-        BOTC_LunInfoFlush();
+        // 普通首夜链仍等第 20 位统一发送；罂粟等独立链在这里立即收口。
+        if (!g_lunInfoHold) {
+            BOTC_LunInfoFlush();
+        }
         return;
     }
     BOTC_MiCancelApply();
@@ -68776,13 +68792,12 @@ void BOTC_WakeActionPanelsClose (int q) {
         if (g_miRole == 41 && g_miKind == 28) {
             g_philoDrunkPickSeat = 0;
         }
-        // 【疯子信息合批】（用户 2026-11-10）：疯子首夜那三个框被收回唤醒时只静默收起，
-        //   不再接下去追问（新框会盖到下一位身上），已经确认的部分照常一次性发给疯子。
+        // 疯子首夜信息框被收回唤醒时不再接下去追问；普通首夜已确认内容仍留到第 20 位合并。
         if (g_miRole == 41 && (g_miKind == 0 || g_miKind == 15 || g_miKind == 23)) {
             if (g_miKind == 0) {
                 BOTC_LunInfoClean();
             }
-            else {
+            else if (!g_lunInfoHold) {
                 BOTC_LunInfoFlush();
             }
             g_evilA = 0;
@@ -75418,6 +75433,7 @@ bool BOTC_TwinAlignOK (int a, int b) {
 void BOTC_TwinAlignSync () {
     int a;
     int b;
+    int ord;
     a = g_twinA;
     b = g_twinB;
     if (a < 2 || a > 13 || b < 2 || b > 13 || a == b) {
@@ -75426,6 +75442,7 @@ void BOTC_TwinAlignSync () {
     if (BOTC_SeatAlign(a) != BOTC_SeatAlign(b)) {
         return;
     }
+    ord = BOTC_NoFirstOf(64);
     g_tokOn[(((g_teller * 14) + a) * 256) + 76] = false;
     g_tokOn[(((g_teller * 14) + b) * 256) + 77] = false;
     if (g_twinInfoB == b) {
@@ -75433,6 +75450,11 @@ void BOTC_TwinAlignSync () {
     }
     g_twinB = 0;
     g_twinRemake = true;
+    // 同阵营可能在镜像双子今晚的位次已经走过之后才出现。只清 autoWoke 会回到普通候选，
+    // 仍可能被后续固定步骤抢先；已越过该位次时放入优先插入队列，下一次自动推进先补醒他。
+    if (g_isNight && ord > 0 && g_nightCursorOrd >= ord) {
+        g_insertWake[a] = true;
+    }
     g_autoWoke[a] = false;
     g_testWoke[a] = false;
     BOTC_GrimRender(g_teller);
@@ -75540,6 +75562,11 @@ void BOTC_TwinPickAt (int q) {
         if (g_twinInfoB == g_twinB) {
             g_twinInfoB = 0;
         }
+    }
+    // 插入唤醒尚未消费就已完成配对时，撤销待处理插入，避免今晚再次唤醒镜像双子。
+    if (g_twinRemake && g_insertWake[g_twinA]) {
+        g_insertWake[g_twinA] = false;
+        g_autoWoke[g_twinA] = true;
     }
     g_twinB = q;
     g_twinRemake = false;
@@ -78073,6 +78100,11 @@ bool BOTC_TwinPair (int q, int role) {
         if (g_twinInfoB == g_twinB) {
             g_twinInfoB = 0;
         }
+    }
+    // 插入唤醒尚未消费就已完成配对时，撤销待处理插入，避免今晚再次唤醒镜像双子。
+    if (g_twinRemake && g_insertWake[g_twinA]) {
+        g_insertWake[g_twinA] = false;
+        g_autoWoke[g_twinA] = true;
     }
     g_twinB = q;
     g_twinRemake = false;
@@ -83389,6 +83421,15 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     t = g_pedantTokenSource[x]; g_pedantTokenSource[x] = g_pedantTokenSource[y]; g_pedantTokenSource[y] = t;
     b = g_pedantTokenArmed[x]; g_pedantTokenArmed[x] = g_pedantTokenArmed[y]; g_pedantTokenArmed[y] = b;
     b = g_pedantKnown[x]; g_pedantKnown[x] = g_pedantKnown[y]; g_pedantKnown[y] = b;
+    s = g_demonInfoLine[x]; g_demonInfoLine[x] = g_demonInfoLine[y]; g_demonInfoLine[y] = s;
+    if (g_lunInfoTo == x) {
+        g_lunInfoTo = y;
+    }
+    else {
+        if (g_lunInfoTo == y) {
+            g_lunInfoTo = x;
+        }
+    }
     t = g_pedantGainState[x]; g_pedantGainState[x] = g_pedantGainState[y]; g_pedantGainState[y] = t;
     t = g_pedantAfterWakeNight[x]; g_pedantAfterWakeNight[x] = g_pedantAfterWakeNight[y]; g_pedantAfterWakeNight[y] = t;
     for (i = 0; i <= 13; i += 1) {
@@ -106374,12 +106415,29 @@ void BOTC_MiCancelApply () {
         g_miRole = -1;
         g_miKind = 0;
         BOTC_PmStore(g_teller, "【信息】已取消本次附加信息，不向该玩家发送。");
-        // 兜底：正常情况下第 15 位已经发完；这里空队列时不会重复发送。
-        BOTC_LunInfoFlush();
+        if (!g_lunInfoHold) {
+            BOTC_LunInfoFlush();
+        }
+        return;
+    }
+    // 【国王 · 疯子假信息】：取消 = 不加入国王子句，也不影响后续书生步骤。
+    if (g_miRole == 41 && g_miKind == 21) {
+        g_evilA = 0;
+        g_evilB = 0;
+        g_evilC = 0;
+        g_evilD = 0;
+        g_miSeat = 0;
+        g_miRole = -1;
+        g_miKind = 0;
+        BOTC_PmStore(g_teller, "【国王】已取消给疯子的假国王信息。");
+        if (!g_lunInfoHold) {
+            BOTC_LunInfoFlush();
+        }
         return;
     }
     // 【疯子附加信息 / 假军团填写】（16 / 17 / 18 / 19）：点取消 = 这次不发送。
     if (g_miRole == 41 && (g_miKind == 16 || g_miKind == 17 || g_miKind == 18 || g_miKind == 19)) {
+        by = g_miKind;
         g_evilA = 0;
         g_evilB = 0;
         g_evilC = 0;
@@ -106389,6 +106447,11 @@ void BOTC_MiCancelApply () {
         g_miKind = 0;
         g_lgPend = false;
         BOTC_PmStore(g_teller, "【信息】已取消本次附加信息，不向该玩家发送。");
+        if (by == 16) {
+            // 书生步骤取消也要收口，之前记录的真实 / 假信息仍合并发出。
+            BOTC_DemonInfoFlush();
+            BOTC_LunInfoFlush();
+        }
         return;
     }
     // 【哲学家 · 多名同角色玩家选醉酒目标】（28）（用户 2026-11-29）：点取消 = 不手动指定，
@@ -106445,7 +106508,9 @@ void BOTC_MiCancelApply () {
         g_miRole = -1;
         g_miKind = 0;
         BOTC_PmStore(g_teller, "【疯子·假疯子】已跳过本条信息。");
-        BOTC_LunInfoFlush();
+        if (!g_lunInfoHold) {
+            BOTC_LunInfoFlush();
+        }
         return;
     }
     // 【疯子 · 假疯子刀人 / 奥赫角色名】（24 / 25）：点取消 = 这次不告知。
