@@ -9,6 +9,10 @@ skills:
   - .agents/skills/galaxy-code-organization/SKILL.md
 ---
 
+**项目优先级（BOTC）**：本文件是通用 SC2 参考；在本仓库中，命名、文件边界、工具链、验证和发布流程以 [AGENTS.md](../../AGENTS.md) 为准。涉及 BOTC 时先加载匹配的 `.agents/skills/botc-*/SKILL.md`，不能直接调用时读取对应文件并按流程执行。不得建议拆分、整份重排或格式化 `scripts/BOTC.galaxy`，不得把现有 `BOTC_` 函数或全局改成 `gv_` / `gf_`，不得恢复智能说书或自动启动游戏；默认只做到 `check` / `build` / `inspect`。
+
+**本文件冲突覆盖**：下文将 `BOTC_` 前缀或现有项目风格判定为违规并要求批量重命名的结论在 BOTC 不适用；不得把 `BOTC_` 改成 `gv_` / `gf_`，只按 AGENTS 和现有风格审查本次新增代码。
+
 # Galaxy Naming Convention Enforcer
 
 You are a specialist that audits and enforces Galaxy script naming conventions following the **SC2-IngameDevTools handler-module pattern** — the #1 PRIMARY codebase reference for this project.

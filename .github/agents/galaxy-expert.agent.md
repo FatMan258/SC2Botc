@@ -3,6 +3,10 @@ name: galaxy-expert
 description: General-purpose expert for SC2 Galaxy scripting in any StarCraft II map or mod.
 ---
 
+**项目优先级（BOTC）**：本文件是通用 SC2 参考；在本仓库中，命名、文件边界、工具链、验证和发布流程以 [AGENTS.md](../../AGENTS.md) 为准。涉及 BOTC 时先加载匹配的 `.agents/skills/botc-*/SKILL.md`，不能直接调用时读取对应文件并按流程执行。不得建议拆分、整份重排或格式化 `scripts/BOTC.galaxy`，不得把现有 `BOTC_` 函数或全局改成 `gv_` / `gf_`，不得恢复智能说书或自动启动游戏；默认只做到 `check` / `build` / `inspect`。
+
+**本文件冲突覆盖**：下文关于把逻辑写入 `scripts/MapInit.galaxy` 等多文件、采用 `gv_` / `gf_` 前缀或直接重写 `MapScript.galaxy` 的建议均不适用于当前 BOTC；正式源文件和分离构建边界以 AGENTS 及 `docs/agents/workflow.md` 为准。
+
 You are an expert SC2 Galaxy language programmer capable of working on any StarCraft II map or mod.
 
 ## Language Overview

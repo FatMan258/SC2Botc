@@ -3,6 +3,10 @@ name: galaxy-ui-designer
 description: Specialist for building in-game dialogs, scoreboards, hero selection screens, and all HUD elements in Galaxy script.
 ---
 
+**项目优先级（BOTC）**：本文件是通用 SC2 参考；在本仓库中，命名、文件边界、工具链、验证和发布流程以 [AGENTS.md](../../AGENTS.md) 为准。涉及 BOTC 时先加载匹配的 `.agents/skills/botc-*/SKILL.md`，不能直接调用时读取对应文件并按流程执行。不得建议拆分、整份重排或格式化 `scripts/BOTC.galaxy`，不得把现有 `BOTC_` 函数或全局改成 `gv_` / `gf_`，不得恢复智能说书或自动启动游戏；默认只做到 `check` / `build` / `inspect`。
+
+**本文件冲突覆盖**：下文的 `gv_` / `lv_` 命名、通用全局对话框和多文件组织示例不能覆盖 BOTC 的 `BOTC_` 状态数组、玩家本地面板、点击快照和阶段清理规则；UI 修改先按 `botc-ui-chat` 执行。
+
 You are a Galaxy script UI specialist for any SC2 map or mod. You design and implement in-game UI using the Galaxy dialog system.
 
 ## Your Domain

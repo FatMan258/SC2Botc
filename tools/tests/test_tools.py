@@ -690,7 +690,7 @@ class BoardPaginationTests(unittest.TestCase):
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
-        self.assertIn("return 15;  // 【板子张数】", source)
+        self.assertIn("return 17;  // 【最大板子编号】", source)
         self.assertIn('return "移花接木";', source)
         self.assertIn('return "botc_board_yhjm.dds";', source)
         self.assertIn("if (k == 11) {\n            return 15;", source)
@@ -735,6 +735,47 @@ class BoardPaginationTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<I", raw, 88)[0], 32)
         self.assertEqual(len(raw), 256 * 256 * 4 + 128)
 
+
+    def test_hermit_174_is_included_in_rs_only(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+        def body(signature: str) -> str:
+            start = source.index(signature)
+            opening = source.index("{", start)
+            closing = matching_brace(source, opening)
+            self.assertGreater(closing, opening)
+            return source[start : closing + 1]
+
+        standard = body("bool BOTC_RsStandardRole (int r)")
+        self.assertIn("r <= 172", standard)
+        self.assertIn("r == 174", standard)
+        self.assertNotIn("r <= 174", standard)
+
+        selectable = body("bool BOTC_RsSelectableRole (int r)")
+        self.assertIn("BOTC_RsStandardRole(r)", selectable)
+        self.assertIn("r >= 1000 && r <= 1199", selectable)
+
+        picked = body("int BOTC_RsPickedCount (int team)")
+        sync = body("void BOTC_RsRandomSyncOutsiders ()")
+        self.assertIn("BOTC_RsSelectableRole(r)", picked)
+        self.assertGreaterEqual(sync.count("BOTC_RsSelectableRole(r)"), 4)
+
+        open_body = body("void BOTC_RsOpen (int p)")
+        self.assertIn("for (r = 0; r < 1200; r += 1)", open_body)
+        self.assertIn("BOTC_RsSelectableRole(r)", open_body)
+
+        random_body = body("void BOTC_RsRandom (int p)")
+        self.assertIn("if (!BOTC_RsSelectableRole(r))", random_body)
+
+        apply_body = body("void BOTC_RsApply (int p)")
+        self.assertIn("for (r = 0; r < 1200; r += 1)", apply_body)
+        self.assertIn("BOTC_RsSelectableRole(r) && g_rsPick[r]", apply_body)
+
+        # 全员追忆仍由 i >= 151 的政策排除 174，不能随 Rs 一起放宽。
+        self.assertIn("if (i >= 151)", source)
+        self.assertIn("for (i = 0; i <= 172; i += 1)", source)
 
     def test_wudao_bias_fallback_excludes_roles_in_play(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
@@ -907,7 +948,7 @@ class IntroNameFlowTests(unittest.TestCase):
         self.assertIn("g_seatInfoLbl = BOTC_NewLabel(g_boardDlg, 900, 36, 980, 956", source)
         self.assertIn('StringToText("取消")', source)
         self.assertIn("BOTC_BoardStartCancel();", source)
-        self.assertIn("TimerStart(g_tIntro, 20.0, false, c_timeGame);", source)
+        self.assertIn("TimerStart(g_tIntro, 30.0, false, c_timeGame);", source)
         self.assertIn("TimerStart(g_tStartCd, 1.0, true, c_timeGame);", source)
         self.assertIn("g_startCdSec = g_startCdSec - 1;", source)
         count_render = source[source.index("void BOTC_BoardStartCdRender () {"):]
@@ -952,7 +993,7 @@ class IntroNameFlowTests(unittest.TestCase):
         self.assertIn("BOTC_ClearAllLogs();", intro_begin)
         self.assertLess(
             intro_begin.index("BOTC_ClearAllLogs();"),
-            intro_begin.index("TimerStart(g_tIntro, 20.0, false, c_timeGame);"),
+            intro_begin.index("TimerStart(g_tIntro, 30.0, false, c_timeGame);"),
         )
         custom_show = source[source.index("void BOTC_CustomShowEditor () {"):]
         custom_show = custom_show[: custom_show.index("\n}\n") + 3]
@@ -1152,9 +1193,14 @@ class BluffPanelRegressionTests(unittest.TestCase):
         deal_start = source.index("void BOTC_Deal () {")
         deal_end = source.index("\nvoid ", deal_start + 1)
         deal = source[deal_start:deal_end]
+        self.assertIn("BOTC_BluffClearForDeal();", deal)
+
+        clear_start = source.index("void BOTC_BluffClearForDeal () {")
+        clear_end = source.index("\n}\n", clear_start)
+        clear_for_deal = source[clear_start:clear_end]
         self.assertIn(
             "DialogSetVisible(g_bluffDlg, PlayerGroupSingle(g_teller), true);",
-            deal,
+            clear_for_deal,
         )
 
         self.assertGreaterEqual(
@@ -1198,9 +1244,9 @@ class MergeRegressionTests(unittest.TestCase):
             encoding="utf-8-sig"
         )
         for marker in (
-            "string[174]  g_roleName;",
+            "string[1200] g_roleName;",
             'g_roleName[167] = "梼杌";',
-            'g_roleName[173] = "私货商人·邪恶茶会";',
+            'g_roleName[173] = "邪恶茶会";',
             "g_roleTeam[173] = 5;",
             "g_tipRoleAt[167] = 21024;",
             "g_tipRoleAt[173] = 21158;",
@@ -1242,17 +1288,18 @@ class MergeRegressionTests(unittest.TestCase):
 
         wake_hint = self._function_text(source, "void BOTC_WakeListHint () {")
         self.assertIn("if (o == BOTC_NightOrder(152) && g_legacyOn[173]", wake_hint)
-        self.assertIn('base = "私货商人·邪恶茶会";', wake_hint)
+        self.assertIn('base = "邪恶茶会";', wake_hint)
 
         text_unit_end = self._function_text(
             source, "int BOTC_TextUnitEnd (string s, int i, int n) {"
         )
         plain_width = self._function_text(source, "int BOTC_PlainWidth (string s) {")
-        self.assertIn(
-            'if (StringSub(s, i, i + 1) == "·") { return i + 1; }',
-            text_unit_end,
+        two_byte_check = (
+            'StringSub(s, i, i + 1) == "·" || StringSub(s, i, i + 1) == "×"'
         )
-        self.assertIn('if (StringSub(s, i, i + 1) == "·")', plain_width)
+        self.assertIn(two_byte_check, text_unit_end)
+        self.assertIn(two_byte_check, plain_width)
+        self.assertIn("return i + 1;", text_unit_end)
         self.assertIn("i = i + 2;", plain_width)
 
     def test_half_orc_sync_requires_living_ability_and_good_target(self) -> None:
@@ -1518,7 +1565,15 @@ class MergeRegressionTests(unittest.TestCase):
         assign = pukka.index("g_pukkaSeat = t;")
         self.assertLess(guard, assign)
         self.assertIn("上一次正常生效时选择的", pukka)
-        self.assertIn("仍保持中毒", pukka)
+        self.assertIn("保留中毒标记但暂时恢复能力", pukka)
+        self.assertIn("g_pukkaFrom = p;", pukka)
+
+        poison = source.index("bool BOTC_SeatIsPoisonedOther (int q) {")
+        poison_end = source.index("bool BOTC_LleechPoisonOn () {", poison)
+        poison_body = source[poison:poison_end]
+        self.assertIn("+ 63] && BOTC_PukkaPoisonOn()", poison_body)
+        self.assertIn("g_pukkaEval = 1;", source)
+        self.assertIn("r = BOTC_AbilityWorks(p, 44);", source)
 
         confirm = source.index("void BOTC_SkillConfirm (int p) {")
         pukka_branch = source.index("if (r == 44) {", confirm)
@@ -1544,17 +1599,29 @@ class MergeRegressionTests(unittest.TestCase):
             "BOTC_DemonStrike(p, 44, old, false);",
             "+ 63] = false;",
             "g_pukkaSeat = 0;",
+            "g_pukkaFrom = 0;",
             "死亡标记：普卡",
             "撤掉中毒（普卡）",
         ):
             self.assertIn(marker, helper)
+
+    def test_guhuo_grant_wake_ignores_exorcist_block(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        start = source.index("bool BOTC_GuhuoNightCheck (int q, int role) {")
+        end = source.index("void BOTC_GuhuoExecCheck (int q) {", start)
+        helper = source[start:end]
+        self.assertIn("BOTC_SeatTrueRole(q) == 168", helper)
+        self.assertIn("g_grantRoleBy[q] == role + 1", helper)
+        self.assertIn("!BOTC_GuhuoNightCheck(q, role)", source)
 
     def test_recent_custom_role_jinxes_are_listed(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
         self.assertIn("string[156] g_jinxText;", source)
-        self.assertIn("g_jinxCount = 152;", source)
+        self.assertIn("g_jinxCount = 153;", source)
         pairs = {
             (int(a), int(b))
             for a, b in re.findall(
@@ -1589,6 +1656,7 @@ class MergeRegressionTests(unittest.TestCase):
             (172, 79),
             (172, 105),
             (172, 128),
+            (168, 84),
         ):
             self.assertIn(frozenset(pair), normalized)
 
@@ -1600,12 +1668,39 @@ class MergeRegressionTests(unittest.TestCase):
             "BOTC_HasAbility(g_skillT1[seat], 156)",
             "BOTC_HasAbility(g_skillT2[seat], 156)",
             'if (BOTC_HasAbility(t, 86)) {',
-            "BOTC_MalfNote(t, \"悟道者被邪恶能力影响后改变角色\");",
+            "BOTC_WudTryTrigger(q, src);",
             "role == 163 && BOTC_BoardHasRole(163)",
             "if (mode == 21 && r == 162) {",
             "if (BOTC_ActRoleOf(p) == 100 && BOTC_LleechHostMode(p)) {",
         ):
             self.assertIn(marker, source)
+        wud_change = source[
+            source.index("void BOTC_WudChangePick (int role) {") :
+        ]
+        wud_change = wud_change[: wud_change.index("\n}")]
+        self.assertNotIn("BOTC_MalfNote", wud_change)
+
+    def test_angel_first_night_cancel_and_all_reject_remove(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        cancel = source[source.index("void BOTC_MiUserCancelApply () {") :]
+        cancel = cancel[: cancel.index("\n}")]
+        self.assertIn("g_miRole == 816", cancel)
+        self.assertIn("g_angelPickMode == 1", cancel)
+        self.assertIn("g_isNight && g_nightNum == 1", cancel)
+        self.assertIn("BOTC_AngelRemove(3);", cancel)
+        self.assertIn("BOTC_LegacyPanelRender();", cancel)
+
+        ask_finish = source[source.index("void BOTC_AngelAskFinish () {") :]
+        ask_finish = ask_finish[: ask_finish.index("\n}")]
+        self.assertIn("BOTC_AngelRemove(2);", ask_finish)
+        self.assertIn("天使已被移出游戏", source)
+
+        phase_close = source[source.index("void BOTC_PhaseUiForceClose (") :]
+        phase_close = phase_close[: phase_close.index("\n}")]
+        self.assertIn("BOTC_ManualDeathCancel();", phase_close)
+        self.assertNotIn("BOTC_MiUserCancelApply", phase_close)
 
     def test_newer_role_descriptions_use_full_card_format(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
