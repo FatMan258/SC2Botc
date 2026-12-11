@@ -406,10 +406,25 @@ int         g_dwVoteNoN;
 bool[14]    g_dwVoteDone;      // 座位已投票（同意或反对）
 bool[14]    g_dwVoteAgree;
 int[14]     g_askFrom;         // 谁想跟我换座位（0 = 没有）
+int[14]     g_askFromSeat;      // 【P0③ 请求锚点】（2026-12-11）：发请求时发起人坐的格子，
+                               //   同意时校验他还坐在那一格，防止 15 秒窗口期内被第三次换位漂移
 bool[14]    g_askPick;         // 我正在"点座位"发起换座位请求
 bool        g_swapUnlocked;    // 【取消正式开始之后把"换座位"放回来】（用户 2026-10-07）：
                                //   只在"撤掉 10 秒倒计时"那条分支里置 true；再点【确认发放】时清掉
 int         g_tellerPick;     // 【换说书人】正在选新说书人的那个座位（0 = 没人在选）
+// 【让位 / 申请当说书人】（2026-12-11）：把「玩家↔说书人格」从普通换座里拆出来，
+//   走独立通道。② 说书人面板【让位】：开局前点它 → 点一个玩家格 → 走 BOTC_TellerHandover；
+//   开局后不允许指定，直接复用退出继承规则。③ 玩家【申请当说书人】：点它 → 发请求给说书人，
+//   说书人 15 秒内同意才交接，超时自动拒绝。
+int         g_stepDownBtnDlg;  // 说书人面板上【让位】那颗（正式开始前给说书人用）
+int         g_stepDownBtn;
+int         g_handBtn;         // 【申请当说书人】（2026-12-11）：跟【换座位】同一对话框，排在它下方
+int         g_handAskDlg;      // 玩家申请当说书人 → 说书人面前的请求框
+int         g_handAskLbl;
+int         g_handAskYes;
+int         g_handAskNo;
+int[14]     g_handAskFrom;      // 谁向说书人申请当说书人（0 = 没有；固定发给 g_teller）
+int         g_handAskSec;       // 说书人应答窗口（30 拍 = 15 秒）
 int         g_legBtn;
 int         g_legBtnDlg;
 int         g_legPanel;
@@ -1203,6 +1218,7 @@ int[196]    g_alsaChoice;     // 提交时还原成客户端玩家号 × 14 + �
 // 【召唤师（150）】开局无恶魔，第三夜创建恶魔。
 bool        g_summonerPending;
 bool        g_summonerDone;
+int         g_summonerRoleSel;
 // 【熊孩子（151）】当前夜选中的镇民角色；token 170 = 捣蛋。
 bool[14]    g_rascalActive;
 int[14]     g_rascalRole;
@@ -1445,7 +1461,7 @@ int         g_specBtn1;      // 自定义文本
 int         g_specBtn2;      // 玩家号 + 身份
 int         g_specRecogBtn;  // 发送互认（移入发送特定信息面板）
 int         g_specQuickBtn;  // 快捷发送互认（自动发给全场恶魔 / 爪牙，不含提线木偶）
-int         g_specCastBtn;   // 【使用技能】（用户 2026-11-06）：说书人临时扮演一名本剧本角色并执行其夜间行动
+int         g_specCastBtn;   // 【使用技能】按钮已废弃（用户 2026-12-11）：入口移到说书人点击自己座位（格 1）；变量保留仅为兼容历史引用。
 int         g_specGrantBtn;  // 【赋予能力】：从魔典移入说书人工具面板
 int         g_wakeManualBtn; // 【手动唤醒】按钮（魔典左侧，【唤醒 / 唤醒下一个】右边）
 int         g_specMarkBtn;   // 【标记能力使用】（用户 2026-11-11）：点完再点圆桌座位，打 / 取消失去能力 token
@@ -4321,6 +4337,10 @@ void   BOTC_BuildSeatAsk ();                  // 【换座位 · 请求框】（
 void   BOTC_SeatAskStart (int p);             // 点【换座位】→ 进"点座位"模式
 void   BOTC_SeatAskSend (int p, int cell);    // 点中某一格 → 向那一格的人发请求
 void   BOTC_SeatAskAnswer (int p, bool yes);  // 对方点【同意】/【拒绝】
+void   BOTC_BuildHandAsk ();                  // 【申请当说书人 · 请求框】（2026-12-11）
+void   BOTC_HandAskStart (int p);             // 玩家点【申请当说书人】→ 发请求给说书人
+void   BOTC_HandAskAnswer (int p, bool yes);  // 说书人点【同意】/【拒绝】
+void   BOTC_HandAskTimeout ();                // 说书人 15 秒未处理 → 自动拒绝
 void   BOTC_ShuffleSeats ();                  // 【开局随机分配座位号】（用户 2026-10-07）
 void   BOTC_RandomNameEnsure (int pid);       // 【补发随机名】（用户 2026-11-13）：换位后旧说书人兜底
 bool   BOTC_NameFallbackOk (int pid);         // 【随机名兜底时机】选剧本 / 取名阶段之外的在座真人
@@ -12678,8 +12698,8 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
                 return true;
             }
             if (p == g_teller) {
-                // 【说书人格不能标记角色】（用户 2026-11-06）：改用【说书人工具 → 使用技能】。
-                BOTC_Notice(p, "说书人的格子不能标记角色。请用【说书人工具 → 使用技能】。");
+                // 【使用技能入口】（用户 2026-12-11）：从说书人工具面板移到此处 —— 说书人点自己座位直接打开【使用技能】窗口。
+                BOTC_TellerCastOpen();
                 return true;
             }
         }
@@ -13111,12 +13131,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             if (p == g_teller) {
                 BOTC_SpecClose();
                 BOTC_QuickRecognize();
-            }
-            return true;
-        }
-        if (c == g_specCastBtn) {
-            if (p == g_teller) {
-                BOTC_TellerCastOpen();
             }
             return true;
         }
@@ -13825,6 +13839,40 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             // 【换座位】（用户 2026-10-07）：点它进"点座位"模式 → 给那一格的人发换座位请求
             if (c == g_tsBtn) {
                 BOTC_SeatAskStart(p);
+                return true;
+            }
+            // 【申请当说书人】（2026-12-11）：玩家点它 → 发请求给说书人，说书人同意才交接。
+            if (c == g_handBtn) {
+                BOTC_HandAskStart(p);
+                return true;
+            }
+            // 【申请当说书人 · 说书人应答】
+            if (c == g_handAskYes) {
+                BOTC_HandAskAnswer(p, true);
+                return true;
+            }
+            if (c == g_handAskNo) {
+                BOTC_HandAskAnswer(p, false);
+                return true;
+            }
+            // 【让位】（2026-12-11）：说书人专用，点它 → 点一个玩家格 → 把说书人交接出去。
+            if (c == g_stepDownBtn) {
+                if (p != g_teller) {
+                    return true;
+                }
+                if (g_started) {
+                    BOTC_Notice(p, "已经正式开始了，不能让位。想下场请直接退出，新说书人按继承规则选出。");
+                    return true;
+                }
+                if (g_tellerPick == p) {
+                    g_tellerPick = 0;
+                    BOTC_Notice(p, "取消【让位】。");
+                    return true;
+                }
+                g_tellerPick = p;
+                BOTC_PanelOpen(p, 2);
+                DialogSetVisible(g_grimDlg, PlayerGroupSingle(p), true);
+                BOTC_Notice(p, "【让位】点一个玩家格：把说书人交接给他（不清局，已配板子和名字都保留）。再点一次按钮可取消。");
                 return true;
             }
             // 【测试·换座位】（用户 2026-10-07）
@@ -14771,12 +14819,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         }
         return true;
     }
-    if (c == g_specCastBtn) {
-        if (p == g_teller) {
-            BOTC_TellerCastOpen();
-        }
-        return true;
-    }
     if (c == g_specMarkBtn) {
         if (p == g_teller) {
             BOTC_SpecClose();
@@ -15126,9 +15168,9 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     if (BOTC_TokClick(p, c)) {
         return true;
     }
-    // 【说书人格不能标记角色】（用户 2026-11-06）：改用【说书人工具 → 使用技能】。
+    // 【说书人格不能标记角色】（用户 2026-12-11）：使用技能入口从说书人工具面板移到此处 —— 说书人点自己座位直接打开【使用技能】窗口。
     if (p == g_teller && (c == g_saySeatBtn || c == g_saySeatLbl)) {
-        BOTC_Notice(p, "说书人的格子不能标记角色。请用【说书人工具 → 使用技能】。");
+        BOTC_TellerCastOpen();
         return true;
     }
     for (q = 2; q <= 13; q += 1) {
@@ -21269,6 +21311,7 @@ void BOTC_ResetGameVars () {
     int i;
     int j;
     int k;
+    int q;
     // 【复盘】换局：清空本局结算名字快照，不再保留或显示上一局复盘。
     BOTC_RpClear();
     g_statsDone = false;           // 新一局重新允许结算统计累计
@@ -22220,11 +22263,19 @@ void BOTC_BuildNight () {
     g_bsBtn = BOTC_NewButton(g_bsBtnDlg, 240, 40, 0, 0, "切换剧本");
     DialogSetVisible(g_bsBtnDlg, PlayerGroupSingle(g_teller), false);
     // 【换说书人】（用户 2026-10-06）：「切换板子」**左边**那颗（x = 1340 - 250）
-    DialogCreate(240, 40, c_anchorTopLeft, 1090, 8, false);
+    DialogCreate(240, 88, c_anchorTopLeft, 1090, 8, false);   // 高度 88：容纳【换座位】+【申请当说书人】两个按钮
     g_tsBtnDlg = DialogLastCreated();
     DialogSetVisible(g_tsBtnDlg, PlayerGroupAll(), false);
     g_tsBtn = BOTC_NewButton(g_tsBtnDlg, 240, 40, 0, 0, "换座位");   // 【换座位】（用户 2026-10-07，替掉原来的【换说书人】）
+    g_handBtn = BOTC_NewButton(g_tsBtnDlg, 240, 40, 0, 44, "申请当说书人");  // 【申请当说书人】（2026-12-11）：排在【换座位】下方
     DialogSetVisible(g_tsBtnDlg, PlayerGroupSingle(g_teller), false);
+    // 【让位】（2026-12-11）：正式开始前说书人专用，放在【换座位】左边（x = 1090 - 250 = 840）。
+    //   点它 → 点一个玩家格 → 把说书人交接给那个人（不清局，已配板子 / 名字 / 私聊都保留）。
+    DialogCreate(240, 40, c_anchorTopLeft, 840, 8, false);
+    g_stepDownBtnDlg = DialogLastCreated();
+    DialogSetVisible(g_stepDownBtnDlg, PlayerGroupAll(), false);
+    g_stepDownBtn = BOTC_NewButton(g_stepDownBtnDlg, 240, 40, 0, 0, "让位");
+    DialogSetVisible(g_stepDownBtnDlg, PlayerGroupSingle(g_teller), false);
     // 【测试·换座位】（用户 2026-10-09 发布版**已隐藏**）：位置留在 (600, 96)（原来 (840,8) 会压住【进入白天/夜晚】），想恢复就把下面 4 处可见性改回 true。
     //   现在放在 (600, 96)：左边空档（聊天面板右边、魔典左边）、又在【开局前提示】红字下面，跟任何控件都不重叠。
     //   点按钮 → 点两个玩家格 = 互换这两格（可以点「说书人」那一格）。
@@ -35034,8 +35085,7 @@ void BOTC_BuildSpec () {
     g_specBtn2 = BOTC_NewButton(g_specDlg, 255, 56, 315, 126, "玩家号 + 身份");
     g_specRecogBtn = BOTC_NewButton(g_specDlg, 255, 56, 600, 126, "发送互认");
     g_specQuickBtn = BOTC_NewButton(g_specDlg, 255, 56, 885, 126, "快捷发送互认");
-    // 【使用技能】（用户 2026-11-06）：说书人先选一个本剧本角色，再像玩家一样正常发动其夜间能力。
-    g_specCastBtn = BOTC_NewButton(g_specDlg, 255, 56, 315, 196, "使用技能");
+    // 【使用技能】入口（用户 2026-12-11）：从说书人工具面板移除，改为说书人点击魔典上自己的座位（格 1）触发。
     // 【赋予能力】：从魔典移入说书人工具面板。
     g_specGrantBtn = BOTC_NewButton(g_specDlg, 255, 56, 30, 196, "赋予能力");
     // 【标记能力使用】（用户 2026-11-11）：点一下再点圆桌座位，目标角色若有对应的「失去能力」token
@@ -35421,7 +35471,6 @@ void BOTC_SpecOpen () {
     DialogControlSetVisible(g_specBtn2, PlayerGroupAll(), true);
     DialogControlSetVisible(g_specRecogBtn, PlayerGroupAll(), true);
     DialogControlSetVisible(g_specQuickBtn, PlayerGroupAll(), true);
-    DialogControlSetVisible(g_specCastBtn, PlayerGroupAll(), true);
     DialogControlSetVisible(g_specGrantBtn, PlayerGroupAll(), true);
     DialogControlSetVisible(g_specMarkBtn, PlayerGroupAll(), true);
     DialogControlSetVisible(g_specLegacyBtn, PlayerGroupAll(), true);
@@ -35434,7 +35483,7 @@ void BOTC_SpecOpen () {
     DialogControlSetVisible(g_specInfoOk, PlayerGroupAll(), false);
     libNtve_gf_SetDialogItemText(g_specInfoOk, StringToText("发送给他"), PlayerGroupAll());
     libNtve_gf_SetDialogItemText(g_specTitle, StringToText("说书人工具"), PlayerGroupAll());
-    libNtve_gf_SetDialogItemText(g_specHint, StringToText("前三种方式需要先点一名玩家作为收件人；快捷发送互认直接自动发给全场恶魔和爪牙；使用技能只能在夜间由说书人发动一个本剧本角色；赋予能力可给任意玩家附加一份角色能力。"), PlayerGroupAll());
+    libNtve_gf_SetDialogItemText(g_specHint, StringToText("前三种方式需要先点一名玩家作为收件人；快捷发送互认直接自动发给全场恶魔和爪牙；赋予能力可给任意玩家附加一份角色能力。使用技能请直接点击魔典上自己的座位。"), PlayerGroupAll());
     libNtve_gf_SetDialogItemText(g_specClose, StringToText("关闭"), PlayerGroupAll());
     // 【说书人弹窗选择工具：先收阅读窗口、摊开魔典】（用户 2026-11-14）
     BOTC_TellerFocus();
@@ -36425,7 +36474,6 @@ void BOTC_SpecSeatShow (int q) {
     DialogControlSetVisible(g_specBtn2, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specRecogBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specQuickBtn, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_specCastBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specGrantBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specMarkBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specLegacyBtn, PlayerGroupAll(), false);
@@ -38502,9 +38550,14 @@ void BOTC_PickApplyAlign (int seat) {
 
 void BOTC_PickOpen (int ob, int who) {
     int q;
-    // 【说书人格不能标记角色】（用户 2026-11-06）：说书人改用【说书人工具 → 使用技能】。
+    // 【说书人格不能标记角色】（用户 2026-12-11）：使用技能入口移到说书人点自己座位的点击分发里。
     if (who == 1) {
-        BOTC_Notice(ob, "说书人的格子不能标记角色。请用【说书人工具 → 使用技能】。");
+        if (ob == g_teller) {
+            BOTC_TellerCastOpen();
+        }
+        else {
+            BOTC_Notice(ob, "说书人的格子不能标记角色。");
+        }
         return;
     }
     // 【禁止玩家改自己的身份标记】（用户 2026-11-01）：只有说书人能改；玩家点到自己那一格直接拒绝
@@ -50412,6 +50465,13 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     // 【获得能力的技能不能获得自身能力】（用户 2026-11-24 / 2026-11-26）：
     //   哲学家 / 失忆者 / 食人族 / 变脸师 / 炼金术士 / 瘟疫医生 / 小精灵都不能选回自己；
     //   能力被其他角色借走时，还要同时排除借用者自己的真身角色，避免通过借能力绕回自己。
+    // 【说书人使用技能禁选「获得其他角色能力」类】（用户 2026-12-11）：
+    //   说书人临时扮演哲学家 / 失忆者 / 食人族 / 变脸师 / 炼金术士 / 小精灵 / 瘟疫医生这类角色时，
+    //   会立刻进入「再选一个角色」的嵌套流程，状态复杂且容易与场上真身角色混淆，
+    //   故从说书人的候选池中直接排除。
+    if (mode == 52 && (r == 56 || r == 73 || r == 74 || r == 86 || r == 95 || r == 117 || r == 137)) {
+        return false;
+    }
     seat = 0;
     if (mode == 8 || mode == 46 || mode == 47 || mode == 48 || mode == 49) {
         seat = g_pickAttachSeat[p];
@@ -55897,6 +55957,8 @@ void BOTC_TaotieSubmit (int cp) {
                     g_hagBlocked[q] = true;
                 }
             }
+            // 第①步完成：清零候选计数，避免第②步点确认时被误判为第①步
+            g_hagCandN = 0;
             // 自动弹第②步
             BOTC_HagPhase2Open();
             return;
@@ -65578,7 +65640,7 @@ void BOTC_SummonerSummon (int p, int target, int role) {
     g_summonerPending = false;
     g_summonerDone = true;
     // 【相克 · 召唤师 × 姑获鸟】（INDEX 204）：召唤师成功召唤姑获鸟后，召唤师变成一个不在场的爪牙。
-    if (BOTC_SeatTrueRole(t) == 168) {
+    if (role == 168) {
         BOTC_PmStore(g_teller, "【召唤师×姑获鸟】召唤师成功召唤了姑获鸟 → 请把召唤师变成一个不在场的爪牙角色（说书人手动安排）。");
         BOTC_Notice(g_teller, "召唤师召唤了姑获鸟 → 召唤师需变成一名不在场爪牙。");
     }
@@ -69892,14 +69954,20 @@ void BOTC_AutoWakeNext () {
             return;
         }
     }
-    // 【麻脸巫婆 · 生死无常（改版 2026-12-11）】：所有恶魔行动结束后插入这一步
+    // 【麻脸巫婆 · 生死无常（改版 2026-12-11 三改）】：
+    //   从第二晚起，当夜序推进到典狱长（69）之后、书生（70）之前时插入这一步。
     //   ① 弹窗 1：多选阻止哪些恶魔目标不死
     //   ② 弹窗 2：多选任意玩家造成额外死亡
-    if (g_hagNoDemonKill && !g_hagPhase) {
-        g_hagPhase = true;       // 标记正在跑，避免重复弹窗
-        BOTC_HagPhase1Open();
-        BOTC_WakeRender();
-        return;
+    //   场上没有典狱长/书生时，兜底在所有行动完毕（best < 2）时插入。
+    if (g_hagNoDemonKill && !g_hagPhase && g_nightNum >= 2) {
+        // 下一个该唤醒的角色夜序已经 >= 70（书生），说明典狱长（69）已行动完
+        // 或场上根本没有典狱长——此时插入生死无常弹窗
+        if (bestOrd >= 700 || best < 2) {
+            g_hagPhase = true;
+            BOTC_HagPhase1Open();
+            BOTC_WakeRender();
+            return;
+        }
     }
     if (best < 2) {
         g_wakeDone = true;      // 【已行动完毕】（用户 2026-11-08）：主按钮文字固定下来
@@ -70958,6 +71026,12 @@ bool BOTC_TellerCastCan (int r) {
     if ((r < 0 || r > 174)) {
         return false;
     }
+    // 【说书人使用技能禁选「获得其他角色能力」类】（用户 2026-12-11）：
+    //   哲学家 56 / 失忆者 73 / 食人族 74 / 小精灵 86 / 炼金术士 95 / 变脸师 117 / 瘟疫医生 137 直接排除，
+    //   与 BOTC_PickModeRoleAllowed 模式 52 保持一致，防止外部直接选到这些角色。
+    if (r == 56 || r == 73 || r == 74 || r == 86 || r == 95 || r == 117 || r == 137) {
+        return false;
+    }
     act = g_roleAct[r];
     if (act == 0 || act == 3 || act == 4) {
         return false;
@@ -70987,6 +71061,8 @@ void BOTC_TellerCastOpen () {
     DialogControlSetVisible(g_blockBtnPick, PlayerGroupSingle(g_teller), false);
     DialogControlSetVisible(g_kickBtnPick, PlayerGroupSingle(g_teller), false);
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), true);
+    // 【私聊频道提示说书人】（用户 2026-12-11）：点自己座位打开使用技能窗口的同时，在私聊频道记录一条系统提示。
+    BOTC_PmStore(g_teller, "【提醒】你打开了【使用技能】：选择一个本剧本角色，按普通玩家流程发动其夜间能力。");
 }
 
 void BOTC_TellerCastRole (int r) {
@@ -71599,6 +71675,11 @@ void BOTC_SkillPickSeat (int p, int q) {
             BOTC_Notice(g_teller, "赏金猎人只能把善良阵营的玩家转为邪恶。");
             return;
         }
+    }
+    // 【麻脸巫婆 · 生死无常】圆桌多选（用户 2026-12-11）：跑生死无常弹窗时，点座位走圆桌 toggle
+    if (g_hagPhase && p == 1) {
+        BOTC_TaotieToggle(g_who[p], q);
+        return;
     }
     if (BOTC_ActRoleOf(p) == 154) {
         BOTC_TaotieToggle(g_who[p], q);
@@ -77692,8 +77773,20 @@ void BOTC_HagDemonCheck (int role) {
 void BOTC_HagPhase1Open () {
     int i;
     int cp;
+    string candList;
+    candList = "";
+    // 先拼候选目标名单，供 Notice 和私聊统一使用
+    for (i = 2; i <= 13; i += 1) {
+        if (g_hagCand[i]) {
+            if (StringLength(candList) > 0) {
+                candList = candList + "、";
+            }
+            candList = candList + BOTC_NameStr(i);
+        }
+    }
     if (g_hagCandN <= 0) {
-        // 没有候选目标 → 直接跳到第②步
+        // 没有候选目标 → 直接跳到第②步，但先告诉说书人今晚没有恶魔刀命中
+        BOTC_PmStore(g_teller, "【提醒】麻脸巫婆 · 生死无常：今晚没有任何玩家被恶魔刀命中（候选为 0），直接进入第②步选择额外死亡目标。");
         BOTC_HagPhase2Open();
         return;
     }
@@ -77701,10 +77794,10 @@ void BOTC_HagPhase1Open () {
     cp = g_teller;
     BOTC_TaotieOpen(1);   // p=1 是说书人那一格
     libNtve_gf_SetDialogItemText(g_taotieTitle, StringToText("【生死无常 · 阻止恶魔】点选要阻止死亡的目标（默认不选 = 全部正常死亡）"), PlayerGroupSingle(cp));
-    BOTC_Notice(cp, "【提醒】麻脸巫婆 · 生死无常：今晚以下玩家会被恶魔刀命中。请在圆桌上点选要阻止谁不死；不点的目标会正常死亡。也可以点【全部阻止】一次性阻止所有目标。");
+    BOTC_Notice(cp, "【提醒】麻脸巫婆 · 生死无常：今晚被恶魔刀命中即将死亡的目标为【" + candList + "】。请在圆桌上点选要阻止谁不死；不点的目标会正常死亡。也可以点【全部阻止】一次性阻止所有目标。");
     // 显示「全部阻止」按钮
     DialogControlSetVisible(g_taotieHagAll, PlayerGroupSingle(cp), true);
-    // 列出候选目标供说书人参考
+    // 列出候选目标供说书人参考（私聊频道）
     for (i = 2; i <= 13; i += 1) {
         if (g_hagCand[i]) {
             BOTC_PmStore(cp, "【候选】" + BOTC_NameStr(i) + "（座位 " + IntToString(i) + "）");
@@ -83820,6 +83913,7 @@ void BOTC_BsBtnRender () {
     BOTC_NameModeSync();
     DialogSetVisible(g_bsBtnDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_tsBtnDlg, PlayerGroupAll(), false);              // 【换座位】一起收起来
+    DialogSetVisible(g_stepDownBtnDlg, PlayerGroupAll(), false);       // 【让位】一起收起来
     DialogSetVisible(g_legBtnDlg, PlayerGroupAll(), false);
     BOTC_LegacyPanelHide();
     DialogSetVisible(g_legPanel, PlayerGroupAll(), false);
@@ -83834,6 +83928,11 @@ void BOTC_BsBtnRender () {
     // 【游戏配置 · 换座位】（用户 2026-11-17）：说书人开启后才放出【换座位】按钮。
     if (g_swapOn && (!g_dealConfirmed || g_swapUnlocked)) {
         DialogSetVisible(g_tsBtnDlg, PlayerGroupAll(), true);   // 【换座位】正式开始前所有玩家都能用
+    }
+    // 【让位】（2026-12-11）：只给说书人自己看，且只在正式开始前（未发牌 / 未开局）。
+    //   开局后让位等于开天眼，直接禁止，想下场只能走退出继承规则。
+    if (!g_started) {
+        DialogSetVisible(g_stepDownBtnDlg, PlayerGroupSingle(g_teller), true);
     }
     DialogSetVisible(g_legBtnDlg, PlayerGroupSingle(g_teller), true);
 }
@@ -84461,6 +84560,11 @@ void BOTC_SwapCancelAll () {
     }
     g_swapPickBy = 0;
     g_swapFirst = 0;
+    // 【申请当说书人一并清掉】（2026-12-11）：说书人确认发放 / 正式开始时，未处理的申请也作废。
+    if (g_handAskFrom[g_teller] != 0) {
+        BOTC_HandAskAnswer(g_teller, false);
+        BOTC_NoticeSub(g_teller, "申请当说书人已作废（游戏状态已变更）。");
+    }
 }
 
 void BOTC_SwapSeatStart (int p) {
@@ -84688,6 +84792,13 @@ void BOTC_SeatAskSend (int p, int cell) {
         BOTC_Notice(p, "踢出投票进行中，暂时不能换座位。");
         return;
     }
+    // 【说书人格不能当普通换座目标】（2026-12-11）：格子 1 是说书人格，任何人坐到那里
+    //   都是「交接说书人」而不是「换座位」。普通换座一旦碰到格子 1，旧代码会整局清回选板页，
+    //   面板 / 身份 / 私聊全部异常。这里把通道彻底切开：想让说书人下场，走说书人面板的【让位】。
+    if (cell == 1) {
+        BOTC_Notice(p, "说书人格不能用来换座位。想请他当说书人？点他本人，让他用说书人面板的【让位】。");
+        return;
+    }
     to = g_who[cell];                              // 那一格现在坐的**人**（物理座位）
     // 【假座位 / 空位不能当换座位目标】（用户 2026-11-20）：人数不足 6 人时补出来的假座位也会显示在
     //   圆桌上，但 g_who 指向的并不是真人；请求发出去没有人能点【同意】，只会白等 15 秒超时。
@@ -84704,6 +84815,7 @@ void BOTC_SeatAskSend (int p, int cell) {
         return;
     }
     g_askFrom[to] = p;
+    g_askFromSeat[to] = BOTC_PosOf(p);             // 【P0③ 锚点】（2026-12-11）：记下发起人现在的格子
     g_askSec[to] = 30;                             // 【15 秒应答窗口】（用户 2026-11-02）：超时自动拒绝
     // 【说书人也带名字】（用户 2026-11-15）：原来走 BOTC_NameStr()，说书人格只显示「说书人」。
     libNtve_gf_SetDialogItemText(g_askLbl, BOTC_NameSubst(BOTC_FixedPlayerName(BOTC_PosOf(p)) + " 想与你交换座位"), PlayerGroupSingle(to));
@@ -84769,6 +84881,31 @@ void BOTC_SeatAskAnswer (int p, bool yes) {
         BOTC_Notice(from, BOTC_FixedPlayerName(BOTC_PosOf(p)) + " 想换座位，但踢出投票进行中，这次请求作废。");
         return;
     }
+    // 【P0③ 请求锚点校验】（2026-12-11）：请求发出后 15 秒窗口期内，发起人可能已经被
+    //   第三次换位挪到别的格子。同意时校验他还坐在发请求时记下的那一格；对不上说明世界已漂移，
+    //   直接作废，避免按现算的格子换到一对已经错位的位置。
+    if (yes) {
+        if (g_askFromSeat[p] >= 1 && g_askFromSeat[p] <= 13 && BOTC_PosOf(from) != g_askFromSeat[p]) {
+            BOTC_Notice(p, "对方已经换过座位了，这次请求作废，请重新发起。");
+            if (BOTC_PlayerHere(from)) {
+                BOTC_Notice(from, BOTC_FixedPlayerName(BOTC_PosOf(p)) + " 想换座位，但你已经换过位置了，请重新发起。");
+            }
+            g_askFromSeat[p] = 0;
+            return;
+        }
+        // 【P0② 前置校验】（2026-12-11）：换位前如果任何一方正开着技能面板 / 待结算弹窗，
+        //   换完会把这些按旧行列绑定的控件留在错的人身上。直接拒绝，让双方先关掉再说。
+        if (g_skillPicking[BOTC_PosOf(from)] || g_skillPicking[BOTC_PosOf(p)] ||
+            g_limitedAsk[BOTC_PosOf(from)] || g_limitedAsk[BOTC_PosOf(p)] ||
+            g_poAsk[BOTC_PosOf(from)] || g_poAsk[BOTC_PosOf(p)]) {
+            BOTC_Notice(p, "你们中有一方正在使用技能 / 处理弹窗，先关掉再换座位。");
+            if (BOTC_PlayerHere(from)) {
+                BOTC_Notice(from, "你或对方正在使用技能 / 处理弹窗，先关掉再换座位。");
+            }
+            return;
+        }
+    }
+    g_askFromSeat[p] = 0;
     if (!yes) {
         BOTC_Notice(from, BOTC_FixedPlayerName(BOTC_PosOf(p)) + " 拒绝了和你换座位。");
         return;
@@ -85013,6 +85150,15 @@ void BOTC_ReqTick () {
                 if (g_askSec[p] <= 0) {
                     BOTC_SeatAskTimeout(p);
                 }
+            }
+        }
+    }
+    // 【申请当说书人 · 15 秒超时】（2026-12-11）：说书人一直不答复 → 自动拒绝。
+    if (g_handAskFrom[g_teller] != 0) {
+        if (g_handAskSec > 0) {
+            g_handAskSec = g_handAskSec - 1;
+            if (g_handAskSec <= 0) {
+                BOTC_HandAskTimeout();
             }
         }
     }
@@ -85474,39 +85620,13 @@ void BOTC_SeatSwap (int x, int y) {
     BOTC_SwapPerSeatRuntime(x, y);
     // ④ 谁坐哪格
     t = g_who[x];          g_who[x] = g_who[y];               g_who[y] = t;
-    // ⑤ 动到了「说书人格」（格子 1）→ 坐进去的人就是**新说书人**（跟【换说书人】同一套收尾）
+    // ⑤ 【说书人格不再走普通换座】（2026-12-11）：格子 1 是说书人格，任何「坐到格子 1」
+    //   都必须是「交接说书人」，走 BOTC_TellerHandover 专用通道。普通换座流程已经在
+    //   BOTC_SeatAskSend 里就禁止以格子 1 为目标，这里只做兜底：万一仍被调用到，
+    //   直接把刚对调的 g_who 还原并提示，绝不再走 BoardSwitch 把整局清回选板页。
     if (x == 1 || y == 1) {
-        g_teller = g_who[1];
-        // 【强制回写真值行】（用户 2026-10-21）：不依赖前面的行列置换顺序，
-        // 新说书人的观察者行必须拿到旧说书人那一行的完整身份 + token。
-        for (q = 1; q <= 13; q += 1) {
-            g_mark[(g_teller * 14) + q] = g_swapTruthMark[q];
-            for (t = 0; t < 256; t += 1) {
-                g_tokOn[(((g_teller * 14) + q) * 256) + t] = g_swapTruthTok[(q * 256) + t];
-            }
-        }
-        BOTC_PubAnnounce("【换座位】" + nx + " ↔ " + ny + "：说书人格换人了");
-        BOTC_PmStore(g_teller, "【换座位】你现在是新的说书人。");
-        BOTC_BsBtnRender();
-        DialogSetVisible(g_bluffDlg, PlayerGroupAll(), false);
-        DialogSetVisible(g_bluffTgtDlg, PlayerGroupAll(), false);
-        DialogSetVisible(g_tmMiniDlg, PlayerGroupAll(), false);
-        DialogControlSetVisible(g_bluffSendAllBtn, PlayerGroupAll(), false);
-        DialogSetVisible(g_tmMiniDlg, PlayerGroupSingle(g_teller), true);
-        // 【说书人换人 → 立刻回到剧本选择页】（用户 2026-11-20）：换完之后"当前这局"已经不可信
-        //   （身份是原说书人配的、换座位 / 取名设置跟原说书人账号、私聊也围着原说书人建立）。
-        //   直接复用【切换板子】那套收尾：收回已下发身份、清日志、清全场魔典、解散全部私聊，
-        //   再回到选板子页面；重新选剧本后重新洗座、重新取名。这样也绕开了"新说书人账号里没开换座位"
-        //   和"含说书人私聊匿名显示"这类换人后的语义问题。
-        BOTC_HideSeatRelease();
-        if (g_started) {
-            BOTC_AfterSeatChange(g_swapPickBy);
-        }
-        else {
-            BOTC_ChatModeSet(2);
-            BOTC_DissolveAllSess(false);
-            BOTC_BoardSwitch();
-        }
+        t = g_who[x];      g_who[x] = g_who[y];             g_who[y] = t;
+        BOTC_Notice(g_swapPickBy, "格子 1 是说书人格，不能用来换座位。想换说书人请让他本人用【让位】。");
         return;
     }
     // ⑥ 留档 + 重刷全场魔典（两格的名字都变了）
@@ -111957,6 +112077,7 @@ void BOTC_Init () {
     }
     BOTC_BuildKick();           // 【投票踢人】那个中间的对话框（用户 2026-10-02）
     BOTC_BuildSeatAsk();        // 【换座位 · 请求框】（用户 2026-10-07）：魔典底部下方的无背景框
+    BOTC_BuildHandAsk();        // 【申请当说书人 · 请求框】（2026-12-11）
     BOTC_DWBuild();             // 【恶魔想要死亡 · 二次确认 / 军团邀请】
     BOTC_BuildCopyAsk();        // 【是否抄录魔典】（用户 2026-11-06）：间谍 / 寡妇看完真魔典后选择
     BOTC_BuildFakeAsk();        // 【伪造魔典】中毒 / 醉酒间谍或寡妇看魔典时的二选一
