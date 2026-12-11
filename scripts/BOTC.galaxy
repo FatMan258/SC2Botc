@@ -3396,6 +3396,7 @@ void   BOTC_SkillCancel (int p);               // 技能面板【取消】（珀
 void   BOTC_TestSelfRole (int r);              // 【测试】说书人自己拿一个身份（-1 = 关掉）
 void   BOTC_TestSelfOpen ();                   // 【测试】弹身份网格让说书人挑一个身份
 bool   BOTC_SailorImmune (int q);              // 水手（23）：清醒时不会死亡
+bool   BOTC_NightDeathSure (int q, bool byDemon);   // 夜间免死预检：该玩家按夜间口径是否真的会被杀死
 bool   BOTC_LleechImmune (int q);              // 痢蛭（100）：宿主活着时不会死亡（跟水手同一种「现算」写法）
 bool   BOTC_LleechHostMode (int p);            // 痢蛭（100）：今晚该「选宿主」（首夜 / 中途被创造还没有宿主）
 void   BOTC_LleechRecoverCheck ();             // 痢蛭（100）：恢复清醒健康时宿主已死 → 立即死亡
@@ -38049,6 +38050,7 @@ string BOTC_PickCogName (int k) {
 // 认知偏差只能打在他「以为自己是」的那种身份上。
 bool BOTC_PickCogAllowed (int k, int r) {
     int tm;
+    int i;
     if ((r < 0 || r > 174)) {
         return false;
     }
@@ -38061,9 +38063,20 @@ bool BOTC_PickCogAllowed (int k, int r) {
         if (k == 1) { return true; }       // 隐士可以打「是疯子」
     }
     if (k == 0) {
+        // 【酒鬼以为与在场镇民相同的角色 = 不建议】（用户 2026-12-11）：
+        //   该角色不能已经是某个在场玩家的真实镇民身份。
+        for (i = 2; i <= 13; i += 1) {
+            if (g_seatOn[i] && BOTC_SeatRealRole(i) == r) {
+                return false;
+            }
+        }
         return (tm == 0);                  // 酒鬼：镇民
     }
     if (k == 1) {
+        // 【疯子以为自己是小怪宝 = 不建议】（用户 2026-12-11）：112 不是可以发到座位的恶魔，不能被认知。
+        if (r == 112) {
+            return false;
+        }
         return (tm == 3);                  // 疯子：恶魔
     }
     if (k == 2) {
@@ -46889,7 +46902,29 @@ bool BOTC_SailorImmune (int q) {
     return false;
 }
 
-// 【痢蛭这一夜该不该「选宿主」】（用户 2026-11-13）：首夜一定选；游戏中途被创造出来的痢蛭
+// 【夜间免死预检】（用户 2026-12-11）：镇长替死 / 造谣者这类夜间选目标时，
+//   先按 BOTC_DeathBlocker 的夜间口径（kind 1、不穿透）判断这名玩家会不会真的死。
+//   Wiki 不建议选中「无法死亡的玩家」；在面板层先拦住，避免无效选择。
+bool BOTC_NightDeathSure (int q, bool byDemon) {
+    string why;
+    int demon;
+    if (q < 2 || q > 13) {
+        return false;
+    }
+    if (byDemon) {
+        demon = 1;
+    }
+    else {
+        demon = 0;
+    }
+    why = BOTC_DeathBlocker(q, 1, demon, false);
+    if (StringLength(why) > 0) {
+        return false;
+    }
+    return true;
+}
+
+// 【痢蛭这一夜该不该「选宿主」】（用户 2026-12-11）：首夜一定选；游戏中途被创造出来的痢蛭
 //   （麻脸巫婆 / 说书人赋予能力）还没有任何宿主标记时，也先把「选宿主」这个进场能力结算掉，
 //   之后才按每夜刀人走。疯子以为自己是痢蛭只走首夜那一次，之后照常「刀人」。
 bool BOTC_LleechHostMode (int p) {
@@ -49994,6 +50029,10 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     }
     // 【小精灵选镇民】（用户 2026-11-10）：网格只列在场且活着、真实身份是镇民的角色。
     if (mode == 12 && g_miRole == 86) {
+        // 【小精灵得知自己在场 = 不建议】（用户 2026-12-11）：排除小精灵自己（真身索引 91）。
+        if (r == 91) {
+            return false;
+        }
         if (g_roleTeam[r] != 0) {
             return false;
         }
@@ -50128,6 +50167,13 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
             return false;
         }
         if (r == 14 || r == 38 || r == 93 || r == 118) {
+            return false;
+        }
+        // 【认知偏差候选沿用 BOTC_PickCogAllowed 的不建议排除】（用户 2026-12-11）：
+        //   手动认知面板的选中结算也走同一校验，候选网格先在这里同步拦掉：
+        //   疯子(含隐士疯子认知)不能选小怪宝 112；酒鬼(含隐士酒鬼认知)不能选在场镇民。
+        //   隐士认知(4/5)与普通酒鬼/疯子(0/1)共用同一套不建议规则。
+        if (g_cogManualKind >= 0 && g_cogManualKind <= 5 && !BOTC_PickCogAllowed(g_cogManualKind % 4, r)) {
             return false;
         }
         if (!BOTC_RoleOnBoard(r)) {
@@ -56485,6 +56531,11 @@ void BOTC_MiFnSend () {
             BOTC_Notice(g_teller, "要填一个座位号（1~12 = 玩家 1~12）。");
             return;
         }
+        // 【赏金猎人得知自己 = 不建议】（用户 2026-12-11）：信息目标不能是赏金猎人自己。
+        if ((a + 1) == seat) {
+            BOTC_Notice(g_teller, "他得知的不能是他自己，换一个人。");
+            return;
+        }
         for (i = 2; i <= 13; i += 1) {
             g_tokOn[(((g_teller * 14) + i) * 256) + 114] = false;
         }
@@ -56521,6 +56572,11 @@ void BOTC_MiFnSend () {
     }
     if ((role == 22 || role == 23 || role == 24 || role == 25) && a < 2) {
         BOTC_Notice(g_teller, "要填一个座位号（1~12 = 玩家 1~12）。");
+        return;
+    }
+    // 【祖母悖论】（用户 2026-12-11）：祖母自己不能成为自己的孙子。
+    if (role == 22 && a == seat) {
+        BOTC_Notice(g_teller, "祖母不能是自己的孙子，换一个人。");
         return;
     }
     if (g_miFnRole < 0) {
@@ -59088,6 +59144,11 @@ void BOTC_ManInfoOk () {
         }
         if (g_evilA < 2) {
             BOTC_NoticeSub(g_teller, "请填写一个玩家座位号（1~12）。");
+            return;
+        }
+        // 【事务官得知自己 = 不建议】（用户 2026-12-11）：事务官不能得知自己。
+        if (g_evilA == seat) {
+            BOTC_NoticeSub(g_teller, "事务官得知的不能是他自己，换一个人。");
             return;
         }
         DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
@@ -61962,6 +62023,14 @@ void BOTC_ProfessorResolve (int p, int seat) {
     }
     real = BOTC_RegRoleOf(seat);          // 是不是镇民按「互动干扰」那一层算
     if (real < 0 || real > 172) {
+        return;
+    }
+    // 【教授不能选已退出的玩家】（用户 2026-12-11）：蓝叉 = 人已离开游戏，座位保留只是占位；
+    //   即使身上也挂着公开死亡（红叉/黑叉），也不能作为复活目标。
+    if (g_leftDeadP[g_who[seat]]) {
+        BOTC_Notice(g_who[p], "他已经退出游戏了，不能选他。");
+        BOTC_PmStore(g_teller, "【教授】" + BOTC_NameStr(p) + " 选了 " + BOTC_NameStr(seat) + "：他已经退出游戏（蓝叉），不能复活，能力已消耗。");
+        BOTC_SkillBtnRender();
         return;
     }
     if (!BOTC_RegIsTownsfolk(seat)) {
@@ -65794,6 +65863,16 @@ void BOTC_MdAskConfirm () {
     // 【造谣者的死亡不是恶魔攻击】（用户 2026-11-23）：以前这里统一按「夜间 · 恶魔杀」记，
     //   结果造谣者点死的人会被僧侣的保护挡下，还会误触发唱诗男孩 / 祖母这类「死于恶魔」的判定。
     //   造谣者是镇民能力，按「夜间 · 其他」记；小怪宝仍是恶魔杀。
+    // 【造谣者选无法死亡的玩家 = 不建议】（用户 2026-12-11）：造谣者不是恶魔攻击，
+    //   按「夜间 · 其他」预检目标；免死目标（旅店老板 / 水手 / 弄臣 / 无敌等）先拦住换一个人。
+    //   这里直接把 g_mdRole / g_mdAsk 复位到待选状态，说书人重新选目标。
+    if (old == 28 && !BOTC_NightDeathSure(q, false)) {
+        BOTC_Notice(g_teller, "这个人今晚不会因造谣者而死，换一个目标。");
+        g_mdAsk = true;
+        g_mdRole = 28;
+        g_mdSrc = 0;
+        return;
+    }
     if (old == 28) {
         BOTC_MarkDeathQuietSrc(q, 1, 0, old);
     }
@@ -75108,6 +75187,12 @@ if (r == 49) {
             nr = rt;
             snakeOk = true;
             snakeLm = false;
+            // 【疯子不能被舞蛇人交换】（用户 2026-12-11）：疯子(38)只是**以为**自己是恶魔，
+            //   真身是外来者，不是恶魔；选到他时按「不是恶魔」处理，不能交换。
+            if (rt == 38) {
+                snakeOk = false;
+                BOTC_PmStore(g_teller, "【舞蛇人】" + BOTC_NameStr(p) + " 选了 " + BOTC_NameStr(t) + "：他只是疯子，不是恶魔，无事发生。");
+            }
             if (g_lmOn && g_tokOn[(((g_teller * 14) + t) * 256) + 134]) {
                 nr = g_mark[(g_teller * 14) + t] - 1;
                 snakeLm = true;
@@ -76194,10 +76279,16 @@ bool BOTC_TwinBadInfo (int a) {
 // 【两名双子的真实阵营必须相反】----
 //   只认真值行上的阵营覆盖 / 角色真身，不能用显示身份或认知覆盖代替。
 bool BOTC_TwinAlignOK (int a, int b) {
+    int br;
     if (a < 1 || a > 13 || b < 2 || b > 13 || a == b) {
         return false;
     }
     if (BOTC_SeatAlign(a) == BOTC_SeatAlign(b)) {
+        return false;
+    }
+    // 【魔术师成为对立双子 = 不建议】（用户 2026-12-11）：双方真身都不能是魔术师（136）。
+    br = BOTC_SeatRealRole(b);
+    if (br == 136 || (a >= 2 && BOTC_SeatRealRole(a) == 136)) {
         return false;
     }
     return true;
@@ -80045,6 +80136,12 @@ void BOTC_MayorVictimAt (int v) {
     q = g_mayorAskQ;
     if (v < 2 || v > 13 || v == q || BOTC_SeatDead(v)) {
         BOTC_Notice(g_teller, "这个人不能替他死，换一个。");
+        return;
+    }
+    // 【镇长选择无法死亡的玩家 = 不建议】（用户 2026-12-11）：替死目标必须真的会死。
+    //   原来的死亡是恶魔刀（byDemon），这里按同一口径预检；免死目标（士兵 / 僧侣 / 旅店老板 / 水手等）换一个人。
+    if (!BOTC_NightDeathSure(v, true)) {
+        BOTC_Notice(g_teller, "这个人今晚不会死，换一个能替他死的人。");
         return;
     }
     g_mayorPick = false;
