@@ -1668,6 +1668,7 @@ bool[14]    g_wokeTonight;    // 侍女（24）查询用：今晚因为自己的
 // 【复活 · 重新进场】（用户 2026-09-20）：这个座位的「首夜」是第几夜 ----
 //   默认 1；被复活之后 = 下一个夜晚（所以首夜信息位复活后能再被唤醒一次、信息再给一次）。
 int[14]     g_seatFirstNight;
+int[14]     g_nanaGainNight;      // 当晚后天获得祖母：只在获取夜改用其他夜位次，复活重选仍走首夜位次
 // 【黯月初升 · 第 2 批】驱魔人（25）/ 旅店老板（26）/ 赌徒（27）
 int         g_exoLast;        // 驱魔人上一夜点名的人（不能连续两夜点同一个人）
 int         g_exoBlock;       // 驱魔人今晚点名封锁的座位（0 = 今晚没封）
@@ -2593,6 +2594,15 @@ int         g_tokPrev;
 int         g_tokNext;
 int         g_tokPageLbl;
 int[14]     g_tokWho;
+// 【快速找 token】：筛选、搜索词和最近使用都按观察者保存，不能互相覆盖
+int[14]     g_tokFilter;       // 0 常用 / 1..4 镇民到恶魔 / 5 传奇及其他 / 6 已标记 / 7 全部
+string[14]  g_tokFind;
+int[14]     g_tokFindWait;
+int[14]     g_tokRecentN;
+int[224]    g_tokRecent;        // ob * 16 + 槽位，最多保留 16 个最近手动添加的 token
+int[8]      g_tokTabBtn;
+int         g_tokFindEdit;
+int         g_tokFindClear;
 
 //--------------------------------------------------------------------------------------------------
 // 不在场身份面板（右下角）：说书人挑 3 个不在场身份 → 发送给恶魔玩家（恶魔那份只显示，不可点）
@@ -11674,6 +11684,22 @@ bool BOTC_TokClick (int p, int c) {
     if (c == g_tokClear) {
         BOTC_TokClearAll(p);
         return true;
+    }
+    if (c == g_tokFindClear) {
+        g_tokFind[p] = "";
+        g_tokFindWait[p] = 0;
+        libNtve_gf_SetDialogItemEditorValue(g_tokFindEdit, "", PlayerGroupSingle(p));
+        g_tokPage[p] = 1;
+        BOTC_TokRender(p);
+        return true;
+    }
+    for (q = 0; q < 8; q += 1) {
+        if (c == g_tokTabBtn[q]) {
+            g_tokFilter[p] = q;
+            g_tokPage[p] = 1;
+            BOTC_TokRender(p);
+            return true;
+        }
     }
     if (c == g_tokPrev) {
         if (g_tokPage[p] > 1) {
@@ -21819,6 +21845,7 @@ void BOTC_ResetGameVars () {
     g_zealotWarnDay = 0;           // 【狂热者】每个白天一次的改票提醒不能跨局
     for (i = 0; i <= 13; i += 1) {
         g_seatFirstNight[i] = 1;
+        g_nanaGainNight[i] = 0;
     }
     BOTC_PsyRpsClear();          // 新局 / 取消开局：猜拳状态和面板一起清掉
     BOTC_AutoWakeReset();
@@ -32494,6 +32521,7 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
     for (i = 0; i <= 13; i += 1) {
         g_wokeTonight[i] = false;
         g_seatFirstNight[i] = 1;       // 换局：每个座位的首夜都从第 1 夜重新算
+        g_nanaGainNight[i] = 0;
     }
     for (i = 0; i < 1200; i += 1) {
         g_scrUsed[i] = false;
@@ -32501,6 +32529,11 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
     for (i = 0; i <= 13; i += 1) {
         g_pickWho[i] = 0;
         g_tokWho[i] = 0;
+        g_tokPage[i] = 1;
+        g_tokFilter[i] = 0;
+        g_tokFind[i] = "";
+        g_tokFindWait[i] = 0;
+        g_tokRecentN[i] = 0;
         g_exec[i] = false;
         g_regTeam[i] = -1;
         g_regAlign[i] = -1;
@@ -34552,6 +34585,8 @@ void BOTC_FakeTokOpen (int q) {
     g_tokFake = true;
     g_tokWho[ob] = q;
     g_tokPage[ob] = 1;
+    g_tokFindWait[ob] = 0;
+    libNtve_gf_SetDialogItemEditorValue(g_tokFindEdit, g_tokFind[ob], PlayerGroupSingle(ob));
     libNtve_gf_SetDialogItemText(g_tokTitle, BOTC_PlayerNameText(q) + StringToText(" 的伪造 token"), PlayerGroupSingle(ob));
     BOTC_TokRender(ob);
     DialogSetVisible(g_tokDlg, PlayerGroupSingle(ob), true);
@@ -35026,6 +35061,13 @@ bool BOTC_CultTimer_Func (bool testConds, bool runActions) {
 bool BOTC_SpecToolCancel () {
     // 自定义文本 / 玩家号 + 身份 / 发送互认：正在等说书人点座位选收件人
     if (g_specMode == 1 || g_specMode == 2 || g_specMode == 5) {
+        if (g_specMode == 5 && g_poppyManualOn) {
+            g_poppyManualOn = false;
+            g_specMode = 0;
+            g_specTo = 0;
+            BOTC_NoticeKeep(g_teller, "【罂粟种植者】已结束手动互认。");
+            return true;
+        }
         g_specMode = 0;
         g_specTo = 0;
         BOTC_NoticeKeep(g_teller, "已取消，没有发给任何人。");
@@ -35033,6 +35075,12 @@ bool BOTC_SpecToolCancel () {
     }
     // 发送互认：收件人已选好，手动填写面板还开着
     if (g_recogTo >= 2 && g_recogTo <= 13) {
+        if (g_poppyManualOn) {
+            g_poppyManualOn = false;
+            BOTC_RecogClose();
+            BOTC_NoticeKeep(g_teller, "【罂粟种植者】已结束手动互认。");
+            return true;
+        }
         BOTC_RecogClose();
         BOTC_NoticeKeep(g_teller, "【发送互认】已取消，没有发给任何人。");
         return true;
@@ -35542,6 +35590,9 @@ void BOTC_AttachGrant (int q, int role, bool useNow) {
             if (g_nightNum > 0) {
                 g_seatFirstNight[q] = g_nightNum;
                 g_autoWoke[q] = false;
+                if (role == 22) {
+                    g_nanaGainNight[q] = g_nightNum;
+                }
             }
         }
         g_facePicking = 0;
@@ -37428,23 +37479,55 @@ void BOTC_BuildPick () {
 // token 面板：一格 = 透明按钮 + 图标 + 下面一行小字
 //   图标 = 由身份图缩出来的 48×48 小图（botc_tkNN.dds）---- 星际的图片控件不缩放、只裁剪，
 //   所以控件尺寸必须和图片尺寸对齐（拿 128×128 的身份图塞小格子只会显示一小块）
+string BOTC_TokTabName (int q) {
+    if (q == 1) {
+        return "镇民";
+    }
+    if (q == 2) {
+        return "外来";
+    }
+    if (q == 3) {
+        return "爪牙";
+    }
+    if (q == 4) {
+        return "恶魔";
+    }
+    if (q == 5) {
+        return "其他";
+    }
+    if (q == 6) {
+        return "已标记";
+    }
+    if (q == 7) {
+        return "全部";
+    }
+    return "常用";
+}
+
 void BOTC_BuildTok () {
     int t;
     DialogCreate(1053, 594, c_anchorRight, 150, -70, false);      // token 面板：一页 5 行（35 格），多的翻页（用户 2026-09-20）
     g_tokDlg = DialogLastCreated();
     DialogSetVisible(g_tokDlg, PlayerGroupAll(), false);
-    g_tokTitle = BOTC_NewLabel(g_tokDlg, 990, 30, 14, 7, StringToText("添加 token"));
+    g_tokTitle = BOTC_NewLabel(g_tokDlg, 440, 30, 14, 7, StringToText("添加 token"));
+    BOTC_NewLabel(g_tokDlg, 96, 30, 468, 10, StringToText("搜索 token"));
+    g_tokFindEdit = BOTC_NewEdit(g_tokDlg, 270, 40, 570, 2);
+    g_tokFindClear = BOTC_NewButton(g_tokDlg, 92, 30, 848, 5, "清空搜索");
+    g_tokClose = BOTC_NewButton(g_tokDlg, 92, 30, 948, 5, "关闭");
+    for (t = 1; t <= 13; t += 1) {
+        g_tokFind[t] = "";
+    }
     // 一格 160×92：上半 48×48 的图、下半一行小字；7 列 × 3 行
     //   隐形槽（18）不占格子，位置由 BOTC_TokRender 按「他实际能看到的第几个」重排
     for (t = 0; t < 256; t += 1) {
-        g_tokBtn[t] = BOTC_NewButton(g_tokDlg, 83, 83, 11 + ((t % 7) * 148), 40 + ((t / 7) * 86), "");
+        g_tokBtn[t] = BOTC_NewButton(g_tokDlg, 83, 83, 11 + ((t % 7) * 148), 46 + ((t / 7) * 86), "");
         libNtve_gf_CreateDialogItemImage(g_tokDlg, 43, 43, c_anchorCenter, 0, 0, StringToText(""), null, c_triggerImageTypeNormal, true, Color(100, 100, 100), c_triggerBlendModeNormal);
         g_tokIconCtl[t] = DialogControlLastCreated();
         DialogControlSetSize(g_tokIconCtl[t], PlayerGroupAll(), 43, 43);
         libNtve_gf_SetDialogItemAcceptMouse(g_tokIconCtl[t], false, PlayerGroupAll());
         libNtve_gf_SetDialogItemImage(g_tokIconCtl[t], "botc_blank.dds", PlayerGroupAll());
         DialogControlSetVisible(g_tokIconCtl[t], PlayerGroupAll(), false);
-        g_tokLbl[t] = BOTC_NewLabel(g_tokDlg, 144, 18, 11 + ((t % 7) * 148), 88 + ((t / 7) * 86), StringToText(""));
+        g_tokLbl[t] = BOTC_NewLabel(g_tokDlg, 144, 18, 11 + ((t % 7) * 148), 96 + ((t / 7) * 86), StringToText(""));
         libNtve_gf_SetDialogItemStyle(g_tokLbl[t], "ModLeftSize16", PlayerGroupAll());
         libNtve_gf_SetDialogItemAcceptMouse(g_tokLbl[t], false, PlayerGroupAll());
         DialogControlSetVisible(g_tokLbl[t], PlayerGroupAll(), false);
@@ -37455,8 +37538,10 @@ void BOTC_BuildTok () {
     g_tokPageLbl = BOTC_NewLabel(g_tokDlg, 630, 30, 212, 491, StringToText("第 1 / 1 页"));
     libNtve_gf_SetDialogItemStyle(g_tokPageLbl, "ModLeftSize16", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_tokPageLbl, false, PlayerGroupAll());
-    g_tokClear = BOTC_NewButton(g_tokDlg, 250, 34, 11, 536, "清除全部");
-    g_tokClose = BOTC_NewButton(g_tokDlg, 250, 34, 268, 536, "关闭");
+    g_tokClear = BOTC_NewButton(g_tokDlg, 190, 30, 11, 538, "清除全部");
+    for (t = 0; t < 8; t += 1) {
+        g_tokTabBtn[t] = BOTC_NewButton(g_tokDlg, 98, 30, 211 + t * 104, 538, BOTC_TokTabName(t));
+    }
 }
 
 int BOTC_Lerp (int a, int b, int num, int den) {
@@ -41028,6 +41113,10 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
                     || (roleIdx == 85 && !g_tokOn[(((g_teller * 14) + seat) * 256) + 104]))) {
             g_seatFirstNight[seat] = g_nightNum;
             firstOnly = true;
+        }
+        if (roleIdx == 22 && oldR != 22) {
+            // 今晚才变成祖母：若座位此前已被记成首夜，仍要改用祖母的其他夜位次。
+            g_nanaGainNight[seat] = g_nightNum;
         }
         newOrd = BOTC_NightOrderOf(seat);
         if (oldR == 95 && roleIdx == 132 && g_alcBorrowBy[seat] == 133) {
@@ -50906,7 +50995,7 @@ int BOTC_NightOrderOf (int q) {
     }
     if (g_nightNum <= g_seatFirstNight[q] && BOTC_NoFirstOf(r) > 0) {
         // 变脸师、哲学家等在第二夜以后变成祖母时，不能再用首夜的恶魔前位次。
-        if (r == 22 && g_seatFirstNight[q] > 1) {
+        if (r == 22 && g_seatFirstNight[q] > 1 && g_nanaGainNight[q] == g_nightNum) {
             return BOTC_NoOtherOf(r);
         }
         return BOTC_NoFirstOf(r);
@@ -61961,6 +62050,7 @@ void BOTC_RestoreOneShot (int q) {
     else {
         g_seatFirstNight[q] = g_dayNum + 1;        // 下一个夜晚 = 他的新首夜
     }
+    g_nanaGainNight[q] = 0;                        // 复活后的首夜重选不能沿用后天获得祖母的普通夜位次
     BOTC_PmStore(g_teller, "【复活】" + BOTC_NameStr(q) + " 的一次性能力已恢复。");
     // 【食人族（74）复活补发】（用户 2026-11-10）：食人族经教授 / 沙巴洛斯复活后，
     //   重新获得「最近一次死于处决的玩家」的能力；跨天也算，不再要求处决发生在当天。
@@ -65316,17 +65406,38 @@ void BOTC_SendFirstNightMarionetteInfo () {
     BOTC_PmStore(g_teller, "【疯子·提线木偶】本次没有额外发送假提线信息。");
 }
 
-// 【罂粟种植者 · 死亡后的邪恶互认】（用户 2026-11-06；2026-12-11 改为手动分别发送）
-//   不再按脚本阵容自动群发，避免信息错误时把非爪牙 / 非恶魔发给邪恶玩家。
+// 【罂粟种植者 · 死亡后的邪恶互认】（用户 2026-11-06；2026-12-11 涡流局改为手动分别发送）
+//   涡流局不再按脚本阵容自动群发，避免信息错误时把非爪牙 / 非恶魔发给邪恶玩家。
 //   到点后进入连续手动发送：每发给一名玩家就重新选择下一名收件人；点【唤醒下一个】结束并继续夜序。
 void BOTC_PoppyRecognize () {
+    int lu;
     g_poppyEvilPend = false;
     g_poppyEvilNight = 0;
     g_poppyEvilWaitOrd = 0;
-    g_poppyManualOn = true;
-    BOTC_PmStore(g_teller, "【罂粟种植者】改为手动互认：请逐名选择收件人并填写要让他得知的恶魔 / 爪牙；全部发送完后点【唤醒下一个】。");
-    BOTC_SendRecognize();
-    BOTC_Notice(g_teller, "【罂粟种植者】先点一名玩家作为收件人；发送后可继续选下一位，全部完成后点【唤醒下一个】。");
+    if (BOTC_LiveDemonSeat(71) >= 2) {
+        g_poppyManualOn = true;
+        BOTC_PmStore(g_teller, "【罂粟种植者】涡流局改为手动互认：请逐名选择收件人并填写要让他得知的恶魔 / 爪牙；全部发送完后点【唤醒下一个】。");
+        BOTC_SendRecognize();
+        BOTC_Notice(g_teller, "【罂粟种植者】先点一名玩家作为收件人；发送后可继续选下一位，全部完成后点【唤醒下一个】。");
+        return;
+    }
+    BOTC_PmStore(g_teller, "【罂粟种植者】现在进行邪恶互认：爪牙和恶魔互相认识（提线木偶不参与）。");
+    BOTC_Notice(g_teller, "【罂粟种植者】邪恶互认：已自动发送互认信息。");
+    if (BOTC_LegionOn()) {
+        BOTC_LegionRecognize();
+        return;
+    }
+    if (g_lmOn && !BOTC_LmHasDemon()) {
+        BOTC_PmStore(g_teller, "【罂粟种植者】场上没有恶魔（小怪宝）：邪恶互认跳过。");
+        return;
+    }
+    BOTC_SendFirstNightMinionInfo();
+    lu = BOTC_RealLunaticSeat();
+    if (lu >= 2 && !BOTC_SeatDead(lu)) {
+        BOTC_LunaticInfo();
+    }
+    BOTC_SendFirstNightDemonInfo();
+    BOTC_SendMarionetteToDemons();
 }
 
 // 【首夜固定信息 · 官网最新顺序】（用户 2026-10-21）
@@ -83996,6 +84107,7 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     b = g_dwVoteDone[x]; g_dwVoteDone[x] = g_dwVoteDone[y]; g_dwVoteDone[y] = b;
     b = g_dwVoteAgree[x]; g_dwVoteAgree[x] = g_dwVoteAgree[y]; g_dwVoteAgree[y] = b;
     t = g_seatFirstNight[x]; g_seatFirstNight[x] = g_seatFirstNight[y]; g_seatFirstNight[y] = t;
+    t = g_nanaGainNight[x]; g_nanaGainNight[x] = g_nanaGainNight[y]; g_nanaGainNight[y] = t;
     b = g_awake[x];          g_awake[x] = g_awake[y];          g_awake[y] = b;
     b = g_autoWoke[x];       g_autoWoke[x] = g_autoWoke[y];    g_autoWoke[y] = b;
     b = g_insertWake[x];     g_insertWake[x] = g_insertWake[y]; g_insertWake[y] = b;
@@ -101894,11 +102006,113 @@ bool BOTC_TokMarkedFor (int ob, int t) {
     return g_tokOn[(((ob * 14) + g_tokWho[ob]) * 256) + t];
 }
 
+bool BOTC_TokRecentHas (int ob, int t) {
+    int i;
+    int n;
+    n = g_tokRecentN[ob];
+    if (n > 16) {
+        n = 16;
+    }
+    for (i = 0; i < n; i += 1) {
+        if (g_tokRecent[(ob * 16) + i] == t) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void BOTC_TokRecentAdd (int ob, int t) {
+    int i;
+    int j;
+    int n;
+    n = g_tokRecentN[ob];
+    if (n > 16) {
+        n = 16;
+    }
+    j = -1;
+    for (i = 0; i < n; i += 1) {
+        if (g_tokRecent[(ob * 16) + i] == t) {
+            j = i;
+        }
+    }
+    if (j >= 0) {
+        for (i = j; i < n - 1; i += 1) {
+            g_tokRecent[(ob * 16) + i] = g_tokRecent[(ob * 16) + i + 1];
+        }
+        n = n - 1;
+    }
+    if (n >= 16) {
+        n = 15;
+    }
+    for (i = n; i > 0; i -= 1) {
+        g_tokRecent[(ob * 16) + i] = g_tokRecent[(ob * 16) + i - 1];
+    }
+    g_tokRecent[(ob * 16)] = t;
+    g_tokRecentN[ob] = n + 1;
+}
+
+bool BOTC_TokMatch (int ob, int t) {
+    int f;
+    int r;
+    int team;
+    string key;
+    bool hit;
+    if (!BOTC_TokVisibleFor(ob, t)) {
+        return false;
+    }
+    f = g_tokFilter[ob];
+    r = g_tokRole[t];
+    if (f == 0) {
+        // 常用 = 通用 token + 最近添加 + 当前座位已经标记的 token
+        if (r >= 0 && !BOTC_TokRecentHas(ob, t) && !BOTC_TokMarkedFor(ob, t)) {
+            return false;
+        }
+    }
+    else if (f >= 1 && f <= 4) {
+        if (r < 0 || BOTC_RoleTeam(r) != f - 1) {
+            return false;
+        }
+    }
+    else if (f == 5) {
+        if (r >= 0) {
+            team = BOTC_RoleTeam(r);
+            if (team >= 0 && team <= 3) {
+                return false;
+            }
+        }
+    }
+    else if (f == 6) {
+        if (!BOTC_TokMarkedFor(ob, t)) {
+            return false;
+        }
+    }
+    key = g_tokFind[ob];
+    if (key != "") {
+        hit = false;
+        if (StringFind(g_tokName[t], key, false) > 0) {
+            hit = true;
+        }
+        if (!hit && StringFind(g_tokShort[t], key, false) > 0) {
+            hit = true;
+        }
+        if (!hit && r >= 0 && r < 1200 && BOTC_RoleTeam(r) >= 0) {
+            if (StringFind(g_roleName[r], key, false) > 0) {
+                hit = true;
+            }
+        }
+        if (!hit) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void BOTC_TokRender (int ob) {
     int t;
     int oi;
     int n;
     int k;
+    int total;
     int pages;
     int page;
     int w;
@@ -101908,14 +102122,15 @@ void BOTC_TokRender (int ob) {
     if (!g_tokOrderOk) {
         BOTC_TokOrderBuild();
     }
-    // 先数一遍「这个板子里能看到的 token」有几个，算出总页数（每页 35 个）
+    // 先数一遍「当前分类和搜索条件下能看到的 token」有几个，算出总页数（每页 35 个）
     k = 0;
     for (oi = 0; oi < 256; oi += 1) {
         t = g_tokOrder[oi];
-        if (BOTC_TokVisibleFor(ob, t)) {
+        if (BOTC_TokMatch(ob, t)) {
             k = k + 1;
         }
     }
+    total = k;
     pages = ((k + 34) / 35);
     if (pages < 1) {
         pages = 1;
@@ -101932,7 +102147,7 @@ void BOTC_TokRender (int ob) {
     k = 0;                    // 全表里第几个可见 token（从 0 开始）
     for (oi = 0; oi < 256; oi += 1) {
         t = g_tokOrder[oi];
-        if (!BOTC_TokVisibleFor(ob, t)) {
+        if (!BOTC_TokMatch(ob, t)) {
             DialogControlSetVisible(g_tokBtn[t], PlayerGroupSingle(ob), false);
             DialogControlSetVisible(g_tokIconCtl[t], PlayerGroupSingle(ob), false);
             DialogControlSetVisible(g_tokLbl[t], PlayerGroupSingle(ob), false);
@@ -101947,7 +102162,7 @@ void BOTC_TokRender (int ob) {
             continue;
         }
         x = 11 + ((n % 7) * 148);
-        y = 40 + ((n / 7) * 86);
+        y = 46 + ((n / 7) * 86);
         DialogControlSetPosition(g_tokBtn[t], PlayerGroupSingle(ob), c_anchorTopLeft, x, y);
         if (g_tokIcon[t] == "") {
             // 还没有图的 token（处决 / 善良 / 邪恶）：整格只显示名字
@@ -101994,18 +102209,66 @@ void BOTC_TokRender (int ob) {
         n = n + 1;
         k = k + 1;
     }
-    // 页码 + 翻页按钮（只有一页就不显示）
-    libNtve_gf_SetDialogItemText(g_tokPageLbl, StringToText("第 " + IntToString(page) + " / " + IntToString(pages) + " 页（每页 35 个）"), PlayerGroupSingle(ob));
+    // 页码、匹配数量和空结果提示；分类按钮的选中态按当前观察者单独刷新
+    for (n = 0; n < 8; n += 1) {
+        s = BOTC_TokTabName(n);
+        if (n == g_tokFilter[ob]) {
+            s = "【" + s + "】";
+        }
+        libNtve_gf_SetDialogItemText(g_tokTabBtn[n], StringToText(s), PlayerGroupSingle(ob));
+    }
+    if (total <= 0) {
+        libNtve_gf_SetDialogItemText(g_tokPageLbl, StringToText("没有匹配的 token，可清空搜索或切换分类"), PlayerGroupSingle(ob));
+        DialogControlSetVisible(g_tokPrev, PlayerGroupSingle(ob), false);
+        DialogControlSetVisible(g_tokNext, PlayerGroupSingle(ob), false);
+        DialogControlSetVisible(g_tokPageLbl, PlayerGroupSingle(ob), true);
+        return;
+    }
+    libNtve_gf_SetDialogItemText(g_tokPageLbl, StringToText("第 " + IntToString(page) + " / " + IntToString(pages) + " 页 · 共 " + IntToString(total) + " 个"), PlayerGroupSingle(ob));
     if (pages > 1) {
         DialogControlSetVisible(g_tokPrev, PlayerGroupSingle(ob), true);
         DialogControlSetVisible(g_tokNext, PlayerGroupSingle(ob), true);
-        DialogControlSetVisible(g_tokPageLbl, PlayerGroupSingle(ob), true);
     }
     else {
         DialogControlSetVisible(g_tokPrev, PlayerGroupSingle(ob), false);
         DialogControlSetVisible(g_tokNext, PlayerGroupSingle(ob), false);
+    }
+    if (pages > 1 || g_tokFilter[ob] != 7 || g_tokFind[ob] != "") {
+        DialogControlSetVisible(g_tokPageLbl, PlayerGroupSingle(ob), true);
+    }
+    else {
         DialogControlSetVisible(g_tokPageLbl, PlayerGroupSingle(ob), false);
     }
+}
+
+// EditBox 在点击其他控件的一瞬间可能读到空串：非空变空连续确认两拍，避免搜索词被误清。
+void BOTC_TokFindTick (int ob) {
+    string s;
+    if (ob < 1 || ob > 13) {
+        return;
+    }
+    if (g_tokWho[ob] < 2 || !DialogIsVisible(g_tokDlg, ob)) {
+        g_tokFindWait[ob] = 0;
+        return;
+    }
+    s = libNtve_gf_DialogItemEditValue(g_tokFindEdit, ob);
+    if (s == g_tokFind[ob]) {
+        g_tokFindWait[ob] = 0;
+        return;
+    }
+    if (s == "" && g_tokFind[ob] != "") {
+        if (g_tokFindWait[ob] < 1) {
+            g_tokFindWait[ob] = 1;
+            return;
+        }
+    }
+    g_tokFindWait[ob] = 0;
+    if (g_tokFind[ob] == "" && s != "" && g_tokFilter[ob] == 0) {
+        g_tokFilter[ob] = 7;       // 第一次输入关键词时从「常用」自动切到「全部」，避免搜不到
+    }
+    g_tokFind[ob] = s;
+    g_tokPage[ob] = 1;
+    BOTC_TokRender(ob);
 }
 
 // 打开某个座位的 token 面板：说书人和玩家都能开，各记各的（别人的标记自己看不到）
@@ -102036,13 +102299,20 @@ void BOTC_TokOpen (int ob, int who) {
     }
     g_tokWho[ob] = who;
     g_tokPage[ob] = 1;             // 每次打开都从第 1 页开始（用户 2026-09-20）
+    g_tokFindWait[ob] = 0;
+    libNtve_gf_SetDialogItemEditorValue(g_tokFindEdit, g_tokFind[ob], PlayerGroupSingle(ob));
     libNtve_gf_SetDialogItemText(g_tokTitle, BOTC_PlayerNameText(who) + StringToText(" 的 token"), PlayerGroupSingle(ob));
     BOTC_TokRender(ob);
     DialogSetVisible(g_tokDlg, PlayerGroupSingle(ob), true);
 }
 
 void BOTC_TokToggle (int ob, int idx) {
+    bool wasMarked;
+    wasMarked = BOTC_TokMarkedFor(ob, idx);
     BOTC_TokToggleAt(ob, g_tokWho[ob], idx);
+    if (!wasMarked && BOTC_TokMarkedFor(ob, idx)) {
+        BOTC_TokRecentAdd(ob, idx);
+    }
     BOTC_TokRender(ob);
 }
 
@@ -110000,6 +110270,7 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
         BOTC_LogMenuTick(p);           // 【看某玩家 · 菜单】选中哪一行就切到那个人的视图
         BOTC_LogPmTick(p);             // 【私聊日志 · 菜单】选中哪一行就切到那个人的私聊日志
         BOTC_LogFindTick(p);           // 【关键词搜索】输入框内容变化后重画当前日志页
+        BOTC_TokFindTick(p);           // token 搜索框：按玩家读取，避免输入焦点变化时误清关键词
     }
     return true;
 }
