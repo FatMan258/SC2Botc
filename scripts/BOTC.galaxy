@@ -1509,6 +1509,7 @@ int[14]     g_cannDoneBy;     // 【食人族】每个座位今晚的能力选�
 int         g_cannPending;     // 今天有玩家死于处决：夜里先给食人族发能力
 bool        g_poppyEvilPend;   // 罂粟种植者（或获得其能力者）死亡后待进行的邪恶互认
 bool        g_poppyManualOn;   // 已到罂粟互认夜序：说书人可连续选择收件人手动发送，点唤醒下一个结束
+bool        g_poppyMonkSafe;    // 触发本次互认的罂粟当晚被僧侣保护：涡流局也按正确名单自动互认
 int         g_poppyEvilNight;  // 这次互认属于第几夜（夜号对不上自动作废）
 int         g_poppyEvilWaitOrd;// 夜间死亡：以当时正在行动的夜序为界插到下一步；0 = 按罂粟自己的夜序；-1 = 立即
 int         g_cannPoisonSeat;  // 被「邪恶处决」自动中毒的食人族座位（0 = 没有）
@@ -21203,6 +21204,7 @@ void BOTC_ResetGameVars () {
     g_cannPending = 0;
     g_poppyEvilPend = false;
     g_poppyManualOn = false;
+    g_poppyMonkSafe = false;
     g_poppyEvilNight = 0;
     g_poppyEvilWaitOrd = 0;
     g_cannPoisonSeat = 0;
@@ -48732,6 +48734,11 @@ void BOTC_PoppyDeathMark (int q) {
     if (!BOTC_AbilityWorks(q, 86)) {
         return;
     }
+    // 【僧侣×涡流×罂粟】（用户 2026-12-11）：当晚被僧侣保护的罂粟对涡流信息错误免疫；
+    //   因此本次死亡触发的互认直接使用正确名单，不再进涡流手动弹窗。
+    if (BOTC_MonkSafe(q)) {
+        g_poppyMonkSafe = true;
+    }
     // 【用户 2026-11-06】白天死亡 → 当晚走到罂粟自己的夜序位再互认；
     //   夜间死亡 → 当前玩家行动结束后立刻插入一次互认。
     if (g_isNight) {
@@ -63209,13 +63216,13 @@ void BOTC_GoonRelease (int holder) {
     BOTC_PmStore(g_teller, "【莽夫】" + BOTC_NameStr(holder) + " 死亡 / 离场 → " + BOTC_NameStr(c) + " 的「醉酒（莽夫）」随之消失。");
 }
 
-// ■ 教父（39）：陌客固定算外来者；间谍按真实阵营，善良阵营间谍才按外来者计入；其余按登记阵营。
+// ■ 教父（39）：陌客固定算外来者；间谍一律按真实角色类型（爪牙），不会被视为外来者；其余按登记阵营。
 bool BOTC_GodfatherOutsider (int q) {
     if (BOTC_IsRecluseAbility(q)) {
         return true;
     }
     if (BOTC_IsSpyAbility(q)) {
-        return BOTC_SeatAlign(q) == 0;
+        return false;
     }
     return BOTC_SeatRegTeam(q) == 1;
 }
@@ -65475,7 +65482,8 @@ void BOTC_SendFirstNightMarionetteInfo () {
     BOTC_PmStore(g_teller, "【疯子·提线木偶】本次没有额外发送假提线信息。");
 }
 
-// 【罂粟种植者 · 死亡后的邪恶互认】（用户 2026-11-06；2026-12-11 涡流局改为手动分别发送）
+// 【罂粟种植者 · 死亡后的邪恶互认】（用户 2026-11-06；2026-12-11 涡流局改为手动分别发送；
+//   2026-12-11 僧侣保护豁免：被僧侣保护的罂粟当晚死亡时自动按正确名单互认）
 //   涡流局不再按脚本阵容自动群发，避免信息错误时把非爪牙 / 非恶魔发给邪恶玩家。
 //   到点后进入连续手动发送：每发给一名玩家就重新选择下一名收件人；点【唤醒下一个】结束并继续夜序。
 void BOTC_PoppyRecognize () {
@@ -65483,12 +65491,17 @@ void BOTC_PoppyRecognize () {
     g_poppyEvilPend = false;
     g_poppyEvilNight = 0;
     g_poppyEvilWaitOrd = 0;
-    if (BOTC_LiveDemonSeat(71) >= 2) {
+    // 【僧侣豁免】：当晚被僧侣保护的罂粟对涡流信息错误免疫 → 直接走自动正确互认，跳过手动弹窗。
+    if (BOTC_LiveDemonSeat(71) >= 2 && !g_poppyMonkSafe) {
         g_poppyManualOn = true;
         BOTC_PmStore(g_teller, "【罂粟种植者】涡流局改为手动互认：请逐名选择收件人并填写要让他得知的恶魔 / 爪牙；全部发送完后点【唤醒下一个】。");
         BOTC_SendRecognize();
         BOTC_Notice(g_teller, "【罂粟种植者】先点一名玩家作为收件人；发送后可继续选下一位，全部完成后点【唤醒下一个】。");
         return;
+    }
+    if (g_poppyMonkSafe) {
+        BOTC_PmStore(g_teller, "【罂粟种植者】当晚被僧侣保护，涡流信息错误对他无效 → 自动按正确名单进行邪恶互认。");
+        g_poppyMonkSafe = false;
     }
     BOTC_PmStore(g_teller, "【罂粟种植者】现在进行邪恶互认：爪牙和恶魔互相认识（提线木偶不参与）。");
     BOTC_Notice(g_teller, "【罂粟种植者】邪恶互认：已自动发送互认信息。");
@@ -69165,11 +69178,13 @@ void BOTC_AutoWakeNext () {
             // 夜号对不上（例如说书人整夜没走到这一步）：作废，避免下一夜乱发。
             g_poppyEvilPend = false;
             g_poppyEvilWaitOrd = 0;
+            g_poppyMonkSafe = false;
         }
         else if (BOTC_PoppyActive()) {
             // 场上还有另一份有效的罂粟能力（例如别人也获得了这份能力）：仍然不能互认。
             g_poppyEvilPend = false;
             g_poppyEvilWaitOrd = 0;
+            g_poppyMonkSafe = false;
         }
         else {
             if (g_poppyEvilWaitOrd > 0) {
@@ -108834,6 +108849,8 @@ bool BOTC_NomFreeFunc (bool testConds, bool runActions) {
         else {
             BOTC_PmStore(g_teller, "【提名阶段】倒计时结束：当前没有待处决玩家，请直接点击【进入夜晚】。");
         }
+        // 【公聊提醒】（用户 2026-12-11）：倒计时归零后，向全体玩家公告等待说书人处决裁定。
+        BOTC_PubAnnounce("【提名阶段】自由提名时间结束，请等待说书人做出处决裁定。");
         return true;
     }
     if (g_nomFreeSec == 20 || g_nomFreeSec <= 10) {
