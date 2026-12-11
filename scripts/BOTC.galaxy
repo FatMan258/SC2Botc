@@ -2076,8 +2076,8 @@ bool[14]    g_farmPending;   // 农夫已在夜间死亡，等其夜序节点再
 bool        g_farmViaLevi;     // 【利维坦×农夫】这次的换人是相克触发，不是农夫死亡
 int         g_saySeatDead;    // 「说书人」那一格的死亡红叉（死亡标记能给他自己打）
 int         g_saySeatIcon;    // 「说书人」那一格的身份头像（只有说书人自己看得见）
-int[4]      g_sayChip;       // 「说书人」那一格显示的 token 小格（只显示，不允许手动打）
-int[4]      g_sayChipImg;    // 上面那些 token 小格的图标
+//int[4]      g_sayChip;       // 【2026-12-12 已摘除】说书人格 token 小格随圣洁之魂改放善良玩家格而下线，数组保留避免悬空
+//int[4]      g_sayChipImg;    // 【2026-12-12 已摘除】同上
 int         g_miOk;
 int         g_miCancel;
 int         g_miX;            // 右上角 X（用户 2026-11-01）：夜间答题框直接关掉（等同取消）
@@ -37423,22 +37423,8 @@ void BOTC_BuildGrim () {
     libNtve_gf_SetDialogItemAcceptMouse(g_todoTag[1], false, PlayerGroupAll());
     libNtve_gf_SetDialogItemImage(g_todoTag[1], "botc_blank.dds", PlayerGroupAll());
     DialogControlSetVisible(g_todoTag[1], PlayerGroupAll(), true);
-    // 【说书人那一格的 token 显示】（用户 2026-11-12）：只显示系统自动放置的标记（如圣洁之魂的
-    //   「禁止邪恶」），这一格没有【＋】入口，任何玩家都不能手动给说书人格打 / 撤 token。
-    //   摆在说书人格左上方的空白带（y 46~107），避开圆桌右上角的座位和顶部的按钮。
-    for (i = 0; i < 3; i += 1) {
-        libNtve_gf_CreateDialogItemImage(g_grimDlg, 43, 43, c_anchorCenter, 0, 0, StringToText(""), null, c_triggerImageTypeNormal, true, Color(100, 100, 100), c_triggerBlendModeNormal);
-        g_sayChipImg[i] = DialogControlLastCreated();
-        DialogControlSetSize(g_sayChipImg[i], PlayerGroupAll(), 43, 43);
-        libNtve_gf_SetDialogItemAcceptMouse(g_sayChipImg[i], false, PlayerGroupAll());
-        libNtve_gf_SetDialogItemImage(g_sayChipImg[i], "botc_blank.dds", PlayerGroupAll());
-        DialogControlSetPosition(g_sayChipImg[i], PlayerGroupAll(), c_anchorTopLeft, 676 + (i * 48), 46);
-        DialogControlSetVisible(g_sayChipImg[i], PlayerGroupAll(), false);
-        g_sayChip[i] = BOTC_NewLabel(g_grimDlg, 84, 18, 664 + (i * 48), 89, StringToText(""));
-        libNtve_gf_SetDialogItemStyle(g_sayChip[i], "ModLeftSize16", PlayerGroupAll());
-        libNtve_gf_SetDialogItemAcceptMouse(g_sayChip[i], false, PlayerGroupAll());
-        DialogControlSetVisible(g_sayChip[i], PlayerGroupAll(), false);
-    }
+    // 【说书人格 token 小格已摘除】（用户 2026-12-12）：圣洁之魂「禁止邪恶」改放善良玩家格后，
+    //   说书人格不再挂 token，这里原来创建 3 组 g_sayChipImg/g_sayChip 的循环已删除。
     // 魔典正中央：本局板子图（建在座位之前，当作背景层）+ 人数配置文字
     libNtve_gf_CreateDialogItemImage(g_grimDlg, 230, 230, c_anchorCenter, 0, 0, StringToText(""), null, c_triggerImageTypeNormal, true, Color(100, 100, 100), c_triggerBlendModeNormal);
     g_boardImg = DialogControlLastCreated();
@@ -38421,61 +38407,8 @@ void BOTC_GrimRender (int ob) {
         libNtve_gf_SetDialogItemImage(g_saySeatDead, "botc_exec.dds", PlayerGroupAll());
     }
     DialogControlSetVisible(g_saySeatDead, PlayerGroupSingle(ob), (!fake && BOTC_PublicDead(1)));
-    // 【说书人那一格也显示 token】（用户 2026-11-12）：这一格只显示系统自动放的标记
-    //   （如圣洁之魂的「禁止邪恶」），没有【＋】入口，任何玩家都不能手动打 / 撤。
-    //   数据与身份头像同源（快照 / 伪造 / 真值行），伪造魔典没有说书人格。
-    n = 0;
-    for (k = 0; k < 2; k += 1) {
-        for (t = 0; t < 256; t += 1) {
-            if (t == 18 || t == 212 || t == 222 || g_tokName[t] == "") {
-                continue;
-            }
-            if (snap) {
-                if (!g_grimSnapTok[(((ob * 14) + 1) * 256) + t]) {
-                    continue;
-                }
-            }
-            else if (fake) {
-                continue;
-            }
-            else {
-                if (!g_tokOn[(((src * 14) + 1) * 256) + t]) {
-                    continue;
-                }
-            }
-            isD = false;
-            if (BOTC_IsDeathTok(t) || (t >= 32 && t <= 41)) {
-                isD = true;
-            }
-            if (k == 0) {
-                if (!isD) {
-                    continue;
-                }
-            }
-            else {
-                if (isD) {
-                    continue;
-                }
-            }
-            if (n >= 3) {
-                continue;
-            }
-            libNtve_gf_SetDialogItemText(g_sayChip[n], StringToText(g_tokShort[t]), PlayerGroupSingle(ob));
-            DialogControlSetVisible(g_sayChip[n], PlayerGroupSingle(ob), true);
-            if (g_tokIcon[t] == "") {
-                DialogControlSetVisible(g_sayChipImg[n], PlayerGroupSingle(ob), false);
-            }
-            else {
-                libNtve_gf_SetDialogItemImage(g_sayChipImg[n], g_tokIcon[t], PlayerGroupSingle(ob));
-                DialogControlSetVisible(g_sayChipImg[n], PlayerGroupSingle(ob), true);
-            }
-            n = n + 1;
-        }
-    }
-    for (t = n; t < 3; t += 1) {
-        DialogControlSetVisible(g_sayChip[t], PlayerGroupSingle(ob), false);
-        DialogControlSetVisible(g_sayChipImg[t], PlayerGroupSingle(ob), false);
-    }
+    // 【说书人格 token 槽已摘除】（用户 2026-12-12）：圣洁之魂的「禁止邪恶」已改放到场上善良玩家格上，
+    //   说书人格不再挂任何 token，原来的 g_sayChip[] 三张 token 小格已从创建列表里移除。
     for (i = 0; i < 12; i += 1) {
         q = i + 2;
         // 身份那一行在**头像正上方**：有身份才写；没发牌就留空（用户 2026-09-19：删掉「未定」两个字）
@@ -85190,7 +85123,10 @@ void BOTC_BuildSwapPick () {
     g_swapPickTitle = BOTC_NewLabelC(g_swapPickDlg, 600, 36, 20, 16, StringToText("选一名玩家与你互换说书人身份"));
     libNtve_gf_SetDialogItemStyle(g_swapPickTitle, "ModLeftSize20", PlayerGroupAll());
     for (i = 0; i < 13; i += 1) {
-        g_swapPickRow[i] = BOTC_NewButton(g_swapPickDlg, 560, 44, 40, 70 + (i * 48), "");
+        // 【满员 13 人遮挡修复】（2026-12-12）：行距 48 → 45，第 12 行 y=70+11*45=565，
+        //   底边 609，与 y=620 起的【关闭】按钮（底边 670）之间留 11px 间隙，不再重叠；
+        //   行距 45 - 行高 44 = 1px 相邻缝，避免按钮糊成一片。
+        g_swapPickRow[i] = BOTC_NewButton(g_swapPickDlg, 560, 44, 40, 70 + (i * 45), "");
         DialogControlSetVisible(g_swapPickRow[i], PlayerGroupAll(), false);
     }
     g_swapPickClose = BOTC_NewButton(g_swapPickDlg, 200, 50, 220, 620, "关闭");
