@@ -56280,6 +56280,25 @@ void BOTC_TaotieToggle (int cp, int seat) {
         BOTC_Notice(cp, "这个座位没有玩家。");
         return;
     }
+    // 【麻脸巫婆 · 生死无常第②步】（用户 2026-12-11）：造成额外死亡时，禁止选择
+    //   ① 恶魔今晚刀命中的目标（g_hagCand[seat]，这些由第①步统一处理）
+    //   ② 已经死亡的玩家（不能再被「额外杀死」）
+    //   第①步（g_hagCandN > 0）时不受此限，候选目标正是要阻止的对象。
+    if (g_hagPhase && g_hagCandN <= 0) {
+        if (g_hagCand[seat]) {
+            BOTC_Notice(cp, "不能选择 " + BOTC_NameStr(seat) + "：TA 是恶魔今晚刀命中的目标，由第一步统一处理。");
+            return;
+        }
+        if (BOTC_SeatDead(seat)) {
+            BOTC_Notice(cp, "不能选择 " + BOTC_NameStr(seat) + "：TA 已经死亡。");
+            return;
+        }
+        // 拥有无敌 / 免死保护的目标也不能选（夜间口径，非恶魔击杀）
+        if (!BOTC_NightDeathSure(seat, false)) {
+            BOTC_Notice(cp, "不能选择 " + BOTC_NameStr(seat) + "：TA 今晚有无敌 / 免死保护。");
+            return;
+        }
+    }
     n = g_taotieN[cp];
     if (g_taotiePick[(cp * 14) + seat]) {
         g_taotiePick[(cp * 14) + seat] = false;
@@ -78254,6 +78273,10 @@ void BOTC_HagResolve () {
     for (i = 0; i < 12; i += 1) {
         g_hagExtraList[i] = 0;
     }
+    // 【关键】清零「麻脸巫婆已造恶魔」标记，否则下次点【唤醒下一个】时
+    //   BOTC_AutoWakeNext 里 g_hagNoDemonKill && !g_hagPhase 仍为真，会重新弹出生死无常第①步
+    //   （此时 g_hagCandN 已清零，第①步会直接跳到第②步，造成「造成死亡弹窗」重复打开）
+    g_hagNoDemonKill = false;
     if (killN == 0) {
         BOTC_PmStore(g_teller, "【结果】麻脸巫婆：今晚没有任何人死亡。");
     }
