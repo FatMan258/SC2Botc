@@ -930,6 +930,7 @@ int[14]     g_logPmView;       // 当前查看的玩家格子（0 = 未选择，
 // 【日志关键词搜索】（用户 2026-11-22）：顶部最右侧的搜索框，只保留含关键词的日志行。
 int         g_logFindLbl;      // 搜索框前面的「搜索：」标签
 int         g_logFindEdit;     // 搜索关键词输入框
+int         g_logFindClear;    // 【X 清空搜索】（用户 2026-12-12）：搜索框右侧的 X 按钮，点击清空关键词
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 string[14]  g_logFind;         // 每名玩家当前生效的关键词（"" = 不过滤）
 int[14]     g_logFindWait;     // 空串确认计数，避免点其他控件时输入框短暂返回空串把搜索清掉
@@ -8569,6 +8570,19 @@ void BOTC_LogFindTick (int p) {
     BOTC_LogRender(p);
 }
 
+// 【X 清空搜索】（用户 2026-12-12）：清空关键词输入框，恢复完整日志列表。
+void BOTC_LogFindClearDo (int p) {
+    if (p < 1 || p > 13) {
+        return;
+    }
+    if (g_logFindEdit >= 1) {
+        libNtve_gf_SetDialogItemEditorValue(g_logFindEdit, "", PlayerGroupSingle(p));
+    }
+    g_logFindWait[p] = 0;
+    g_logFind[p] = "";
+    BOTC_LogRender(p);
+}
+
 // 打开日志：不再收起魔典（用户 2026-11-22：日志与魔典共存，日志层次在魔典之上）
 void BOTC_LogOpen (int p) {
     // 【保留上次画面与所选玩家】（用户 2026-11-02）：不再每次打开都重置到「所有玩家」
@@ -13124,6 +13138,10 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             BOTC_LogClose(p);
             return true;
         }
+        if (c == g_logFindClear) {
+            BOTC_LogFindClearDo(p);
+            return true;
+        }
         if (c == g_abOpenBtn[p]) {
             BOTC_PanelToggle(p, 3);
             return true;
@@ -15558,6 +15576,10 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         BOTC_LogClose(p);
         return true;
     }
+    if (c == g_logFindClear) {
+        BOTC_LogFindClearDo(p);
+        return true;
+    }
     if (c == g_pmSend[p]) {
         BOTC_SendPm(p);
         return true;
@@ -17280,7 +17302,9 @@ void BOTC_BuildLog () {
     g_logFindLbl = BOTC_NewLabel(g_logDlg, 66, 30, 556, 29, StringToText("搜索："));
     libNtve_gf_SetDialogItemStyle(g_logFindLbl, "ModLeftSize16", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_logFindLbl, false, PlayerGroupAll());
-    g_logFindEdit = BOTC_NewEdit(g_logDlg, 358, 40, 622, 24);
+    g_logFindEdit = BOTC_NewEdit(g_logDlg, 322, 40, 622, 24);
+    // 【X 清空搜索】（用户 2026-12-12）：贴在搜索框右边缘，点击清空关键词并恢复完整日志。
+    g_logFindClear = BOTC_NewButton(g_logDlg, 30, 40, 948, 24, "X");
     g_logClose = BOTC_NewButton(g_logDlg, 110, 30, 10, 948, "关闭日志");
     libNtve_gf_SetDialogItemStyle(g_logViewBtn, "ModLeftSize16", PlayerGroupAll());
     libNtve_gf_SetDialogItemStyle(g_logPmBtn, "ModLeftSize16", PlayerGroupAll());
@@ -47368,18 +47392,29 @@ bool BOTC_HolySoulBlocks (int q) {
     return BOTC_EvilTotalAll() >= g_startEvilN + 1;
 }
 
-// 【圣洁之魂（89）· 「禁止邪恶」提示标记】（用户 2026-11-11）：
+// 【圣洁之魂（89）· 「禁止邪恶」提示标记】（用户 2026-11-11；2026-12-12 位置改版）：
 //   放置：场上邪恶玩家数量达到「开局设置 + 1」或更多（g_startEvilN + 1）。
-//   位置：圣洁之魂是传奇角色、没有座位，按用户要求就当作给说书人放 token，记在说书人格（格 1）上。
+//   位置（2026-12-12 用户改版）：token 107 不再挂在说书人格（格 1）上，
+//     改为按格 2..13 扫描，对每个真实阵营为善良的在场座位逐格放 / 撤。
+//     真实阵营口径与 BOTC_SeatAlign() 一致（读「善良(14)/邪恶(15)」token）。
 //   移除：标记放置后，有邪恶玩家转回善良阵营（人数回落到开局设置及以下）。
+//     每次打 / 撤都会按格同步——新转善良的人立即获得 token，原本带 token 的人若阵营变化也会跟着撤。
 //   状态没变时不写任何东西，由 BOTC_Tick_Func 里的 0.5 秒 tick 调用。
 void BOTC_HolySoulMarkSync () {
-    bool was;
+    int q;
     int n;
-    was = g_tokOn[(((g_teller * 14) + 1) * 256) + 107];
+    bool anyOn;
+    anyOn = false;
+    for (q = 2; q <= 13; q += 1) {
+        if (g_tokOn[(((g_teller * 14) + q) * 256) + 107]) {
+            anyOn = true;
+        }
+    }
     if (!g_started || !BOTC_HolySoulOn()) {
-        if (was) {
-            g_tokOn[(((g_teller * 14) + 1) * 256) + 107] = false;
+        if (anyOn) {
+            for (q = 2; q <= 13; q += 1) {
+                g_tokOn[(((g_teller * 14) + q) * 256) + 107] = false;
+            }
             if (g_started) {
                 BOTC_PmStore(g_teller, "【圣洁之魂】已不在场，「禁止邪恶」标记移除。");
             }
@@ -47387,16 +47422,30 @@ void BOTC_HolySoulMarkSync () {
         return;
     }
     n = BOTC_EvilTotalAll();
-    if (was) {
+    if (anyOn) {
         if (n <= g_startEvilN) {
-            g_tokOn[(((g_teller * 14) + 1) * 256) + 107] = false;
+            for (q = 2; q <= 13; q += 1) {
+                g_tokOn[(((g_teller * 14) + q) * 256) + 107] = false;
+            }
             BOTC_PmStore(g_teller, "【圣洁之魂】有邪恶玩家转为善良，「禁止邪恶」标记移除。");
+        } else {
+            for (q = 2; q <= 13; q += 1) {
+                if (g_seatOn[q] && BOTC_SeatAlign(q) == 0) {
+                    g_tokOn[(((g_teller * 14) + q) * 256) + 107] = true;
+                } else {
+                    g_tokOn[(((g_teller * 14) + q) * 256) + 107] = false;
+                }
+            }
         }
         return;
     }
     if (n >= g_startEvilN + 1) {
-        g_tokOn[(((g_teller * 14) + 1) * 256) + 107] = true;
-        BOTC_PmStore(g_teller, "【圣洁之魂】场上邪恶玩家已比开局多一名或更多，已打上「禁止邪恶」。");
+        for (q = 2; q <= 13; q += 1) {
+            if (g_seatOn[q] && BOTC_SeatAlign(q) == 0) {
+                g_tokOn[(((g_teller * 14) + q) * 256) + 107] = true;
+            }
+        }
+        BOTC_PmStore(g_teller, "【圣洁之魂】场上邪恶玩家已比开局多一名或更多，已给所有善良玩家打上「禁止邪恶」。");
     }
 }
 
