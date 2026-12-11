@@ -2846,7 +2846,7 @@ void   BOTC_RsToggle (int p, int r);
 void   BOTC_RsRandom (int p);
 void   BOTC_RsApply (int p);
 void   BOTC_RsQuotaUpdate ();
-int    BOTC_KazOutsiderRoll (int maxN);
+int    BOTC_KazOutsiderRoll (int maxN, int dem);
 int    BOTC_RsPickedCount (int team);
 void   BOTC_BigHintShow (int p, string s);
 void   BOTC_BigHintHide (int p);
@@ -38400,31 +38400,48 @@ void BOTC_RsQuotaUpdate () {
     g_rsQuota[0] = maxOc - g_rsQuota[1];
 }
 
-// 【卡扎力（135）/ 堤丰之首（111）· 任意数量外来者】（用户 2026-11-14）：
-//   随机配板抽到这两只恶魔时，外来者数量在 0..4 之间随机：
-//   0 和 4 各 1/8（12.5%），1 / 2 / 3 各 2/8（25%）。
-//   maxN = 本局最多能容纳的外来者数量；不足 4 名时把多出的概率并回上限。
-int BOTC_KazOutsiderRoll (int maxN) {
+// 【卡扎力（135）/ 堤丰之首（111）/ 限（147）· 任意数量外来者】（用户 2026-11-14 / 2026-12-11）：
+//   随机配板抽到这些角色时，外来者数量在 0..4 之间随机：
+//   堤丰之首（dem=111）：0 = 20%、1 = 35%、2 = 35%、3 = 10%、4 = 0%；
+//   卡扎力 / 限（其他）：0 = 15%、1 = 35%、2 = 15%、3 = 35%、4 = 0%。
+//   为对齐百分比使用 100 面骰。maxN = 本局最多能容纳的外来者数量；
+//   超过上限的掷面直接并回上限（4 恒不出现）。
+int BOTC_KazOutsiderRoll (int maxN, int dem) {
     int k;
     int n;
     if (maxN < 0) {
         maxN = 0;
     }
-    k = RandomInt(1, 8);
-    if (k == 1) {
-        n = 0;
-    }
-    else if (k <= 3) {
-        n = 1;
-    }
-    else if (k <= 5) {
-        n = 2;
-    }
-    else if (k <= 7) {
-        n = 3;
+    k = RandomInt(1, 100);
+    if (dem == 111) {
+        // 堤丰之首：0 = 1..20，1 = 21..55，2 = 56..90，3 = 91..100。
+        if (k <= 20) {
+            n = 0;
+        }
+        else if (k <= 55) {
+            n = 1;
+        }
+        else if (k <= 90) {
+            n = 2;
+        }
+        else {
+            n = 3;
+        }
     }
     else {
-        n = 4;
+        // 卡扎力 / 限：0 = 1..15，1 = 16..50，2 = 51..65，3 = 66..100。
+        if (k <= 15) {
+            n = 0;
+        }
+        else if (k <= 50) {
+            n = 1;
+        }
+        else if (k <= 65) {
+            n = 2;
+        }
+        else {
+            n = 3;
+        }
     }
     if (n > maxN) {
         n = maxN;
@@ -38767,7 +38784,16 @@ void BOTC_RsRandom (int p) {
             if (g_gridCatN[1] < goodMax) {
                 goodMax = g_gridCatN[1];
             }
-            g_rsKazOut = BOTC_KazOutsiderRoll(goodMax);
+            // 按当前抽到的恶魔 / 爪牙传入概率表；堤丰之首（111）单独一套分布。
+            if (g_rsPick[111]) {
+                g_rsKazOut = BOTC_KazOutsiderRoll(goodMax, 111);
+            }
+            else if (g_rsPick[135]) {
+                g_rsKazOut = BOTC_KazOutsiderRoll(goodMax, 135);
+            }
+            else {
+                g_rsKazOut = BOTC_KazOutsiderRoll(goodMax, 147);
+            }
         }
     }
     BOTC_RsRandomSyncOutsiders();
@@ -104847,9 +104873,9 @@ void BOTC_Deal () {
     }
     // 角色设置修正之后不再做 4 → 3 / >4 → 4 收敛；军团与任意数量恶魔另走自己的规则。
     xaanOut = (BOTC_SeatOfRole(147) >= 2);
-    // 【卡扎力（135）/ 堤丰之首（111）/ 限（147）· 任意数量外来者】（用户 2026-11-14）：
-    //   这些角色在设置时可以把外来者改成任意数量；随机配板时按
-    //   0 / 4 各 12.5%、1 / 2 / 3 各 25% 掷出 0..4 名，
+    // 【卡扎力（135）/ 堤丰之首（111）/ 限（147）· 任意数量外来者】（用户 2026-11-14 / 2026-12-11）：
+    //   这些角色在设置时可以把外来者改成任意数量；随机配板时按当前恶魔掷出 0..4 名：
+    //   堤丰之首 0=20% / 1=35% / 2=35% / 3=10% / 4=0%；卡扎力 / 限 0=15% / 1=35% / 2=15% / 3=35% / 4=0%。
     //   名额在镇民里增减，场上总人数不变。
     if (demonPick == 135 || demonPick == 111 || xaanOut) {
         // 外来者池不够时按实际可发数量收敛，避免抽到板子里没有的外来者
@@ -104862,7 +104888,7 @@ void BOTC_Deal () {
         if (k > tc + oc) {
             k = tc + oc;
         }
-        k = BOTC_KazOutsiderRoll(k);
+        k = BOTC_KazOutsiderRoll(k, demonPick);
         if (k != oc) {
             tc = tc + oc - k;
             oc = k;

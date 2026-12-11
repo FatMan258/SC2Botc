@@ -1897,7 +1897,7 @@ class SetupCompositionTests(unittest.TestCase):
             "i == 1 && g_rsKazOut < 0 && g_rsPick[147]", source
         )
         self.assertIn("BOTC_RoleInPlay(147)", source)
-        self.assertIn("BOTC_KazOutsiderRoll(k)", source)
+        self.assertIn("BOTC_KazOutsiderRoll(k, demonPick)", source)
         self.assertIn("if (g_rsPick[94] && g_rsQuota[1] > 1)", source)
 
 
