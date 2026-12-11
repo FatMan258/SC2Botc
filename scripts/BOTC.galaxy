@@ -46798,6 +46798,40 @@ bool BOTC_MonkSafe (int q) {
     return BOTC_ProtectTokOn(q, 9);
 }
 
+// 【僧侣保护 · 借能力恶魔判定】（用户 2026-12-11）：
+//   q 身上的这枚有害 token（通过 g_tokRole[tok] 反查到来源角色 role），当前是不是由某个
+//   **恶魔座位**在使用这份能力打上去的？
+//   例：姑获鸟(168) 处决借到投毒者(17) 能力 → 用它给 q 打中毒 token 7 → q 被僧侣保护时应当挡住。
+//   反查走 BOTC_HasAbility(i, role)：它已覆盖真身 / g_grantRoleBy / g_philoRoleBy / g_alcBorrowBy /
+//   科学怪人 Boffin 挂载等所有"谁在使用这份能力"的路径。
+//   注意：只查 2..13 玩家座位；说书人格 1 不算恶魔（瘟疫医生的"说书人获得能力"路径不在此判定）。
+bool BOTC_HarmTokFromDemon (int q, int tok) {
+    int role;
+    int i;
+    if (q < 2 || q > 13) {
+        return false;
+    }
+    if (tok < 0 || tok > 255) {
+        return false;
+    }
+    if (!g_tokOn[(((g_teller * 14) + q) * 256) + tok]) {
+        return false;                     // 这格本来就没这枚 token，谈不上来源
+    }
+    role = g_tokRole[tok];
+    if (role <= 0 || role > 174) {
+        return false;                     // 通用 token（24 醉酒 / 22 通用死亡 / -1）→ 无法反查来源
+    }
+    for (i = 2; i <= 13; i += 1) {
+        if (!BOTC_HasAbility(i, role)) {
+            continue;
+        }
+        if (BOTC_IsDemonSeat(i)) {
+            return true;                  // 有个恶魔座位正在使用这份能力
+        }
+    }
+    return false;
+}
+
 // 【这次死亡会不会被挡住】返回空字符串 = 没被挡；否则返回「是谁挡的」（给说书人看的说明）
 //   判定顺序（用户 2026-09-19）：① 来源保护 → ② 无条件免死 → ③ 处决免死 → ④ 穿透（刺客无视以上一切）
 //   kind / byDemon 就是死亡类型表里的那两个大类字段；ignoreProtect = 这次死亡带「穿透」
@@ -47093,8 +47127,10 @@ bool BOTC_SeatIsPoisonedOther (int q) {
     }
     // 【僧侣保护】（用户 2026-11-18）：被保护的玩家当晚免疫恶魔能力造成的中毒 ----
     //   普卡 63 / 诺-达鲺 80 / 亡骨魔 81 / 混沌 138 都是恶魔能力；
-    //   投毒者 7、舞蛇人 85、寡妇 96、限 169、食人族 178、蛊雕 198 不是恶魔能力，照旧生效。
     //   （痢蛭 120 在 BOTC_SeatIsPoisoned 里单独判。）
+    // 【借能力恶魔】（用户 2026-12-11）：投毒者 7 / 舞蛇人 85 / 寡妇 96 / 限 169 /
+    //   食人族 178 / 蛊雕 198 本来不是恶魔能力 ---- 但如果当前场上有个恶魔座位
+    //   （姑获鸟 168 / 科学怪人挂载等）正在使用这份能力打这枚 token，也算恶魔造成。
     if (!BOTC_MonkSafe(q)) {
         if (g_tokOn[(((g_teller * 14) + q) * 256) + 63] && BOTC_PukkaPoisonOn()) {
             return true;
@@ -47102,6 +47138,18 @@ bool BOTC_SeatIsPoisonedOther (int q) {
         if (g_tokOn[(((g_teller * 14) + q) * 256) + 80] || g_tokOn[(((g_teller * 14) + q) * 256) + 81] || g_tokOn[(((g_teller * 14) + q) * 256) + 138]) {
             return true;
         }
+    }
+    else {
+        // 被僧侣保护：只挡"恶魔造成的"那几份中毒；非恶魔造成的（例如说书人手动打的 7）照旧生效。
+        if (BOTC_HarmTokFromDemon(q, 7) || BOTC_HarmTokFromDemon(q, 85) || BOTC_HarmTokFromDemon(q, 96) || BOTC_HarmTokFromDemon(q, 169) || BOTC_HarmTokFromDemon(q, 178) || BOTC_HarmTokFromDemon(q, 198)) {
+            // 这份中毒是某个恶魔座位造成的 → 被保护挡掉，下面不再把它算进中毒
+        }
+        else {
+            if (g_tokOn[(((g_teller * 14) + q) * 256) + 7] || g_tokOn[(((g_teller * 14) + q) * 256) + 85] || g_tokOn[(((g_teller * 14) + q) * 256) + 96] || g_tokOn[(((g_teller * 14) + q) * 256) + 169] || g_tokOn[(((g_teller * 14) + q) * 256) + 178] || g_tokOn[(((g_teller * 14) + q) * 256) + 198]) {
+                return true;
+            }
+        }
+        return false;
     }
     return (g_tokOn[(((g_teller * 14) + q) * 256) + 7] || g_tokOn[(((g_teller * 14) + q) * 256) + 85] || g_tokOn[(((g_teller * 14) + q) * 256) + 96] || g_tokOn[(((g_teller * 14) + q) * 256) + 169] || g_tokOn[(((g_teller * 14) + q) * 256) + 178] || g_tokOn[(((g_teller * 14) + q) * 256) + 198]);
 }
