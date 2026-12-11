@@ -975,6 +975,7 @@ bool[14]    g_levGoodExec;     // 【利维坦（127）】哪些善良玩家已�
 int         g_levAnnouncedSeat; // 【利维坦（127）】本个生效阶段已经公开过的那名利维坦座位
 bool        g_levAfterFifth;   // 【利维坦（127）】第五个白天已经结束（之后禁止创造利维坦）
 int         g_levTargetLast;   // 【利维坦×守鸦人/贤者/农夫】上一夜选中的善良玩家
+int[14]     g_levTargetHist;   // 【利维坦相克】所有既往夜间目标（防止重复选择同一人）
 // 【利维坦×陌客】（用户 2026-11-02）：处决陌客时弹给说书人判定「是否按善良计入」
 int         g_levRecSeat;      // 待判定的陌客座位（0 = 没有待判定）
 // 【麻脸巫婆跨阵营改造 · 说书人二次确认】（用户 2026-11-03）
@@ -4232,6 +4233,7 @@ bool   BOTC_RevDangerousRole (int role);
 int    BOTC_RevSwapMapOne (int q, int x, int y);
 void   BOTC_RevForceAlign (int q, int align);
 void   BOTC_AngelNewbieInfo ();
+void   BOTC_BluffFirstNightReminder ();   // 【首夜不在场身份】进入第 1 夜时给说书人发汇总提醒
 void   BOTC_LegacyAnnounce ();              // 【传奇角色】正式开局播一句「本局有哪些传奇角色」
 void   BOTC_RoleListRender (int p);
 void   BOTC_NightOrderOpen (int p);
@@ -20295,8 +20297,14 @@ bool BOTC_KingConditionOK () {
     int an;
     dn = 0;
     an = 0;
-    if (BOTC_LeviathanAlive() && BOTC_SomeoneDiedToday()) {
-        return true;          // 相克：利维坦在场，只要今天至少死过一名玩家，国王今晚就能得到信息
+    // 【相克 · 国王 × 利维坦】（INDEX 030）：利维坦在场时，只要历史上至少死过一人，国王每晚就得知一个存活角色。
+    if (BOTC_LeviathanAlive()) {
+        for (i = 2; i <= 13; i += 1) {
+            if (!g_seatOn[i]) { continue; }
+            if (BOTC_SeatDead(i) || g_deadDay[i] > 0) {
+                return true;
+            }
+        }
     }
     for (i = 2; i <= 13; i += 1) {
         if (!g_seatOn[i]) { continue; }
@@ -20702,6 +20710,12 @@ void BOTC_LmCarryApply (int t) {
         return;
     }
     old = g_lmSeat;
+    // 【相克 · 红唇女郎 × 小怪宝】（INDEX 034）：五人及以上存活时照看者死亡，红唇接管后必须一直照看。
+    if (old >= 2 && g_tokOn[(((g_teller * 14) + old) * 256) + 144]) {
+        BOTC_PmStore(g_teller, "【红唇×小怪宝】" + BOTC_NameStr(old) + " 是红唇女郎接管的小怪宝照看者 → 必须一直照看，不能更换。");
+        BOTC_Notice(g_teller, "红唇女郎已接管小怪宝，不能更换照看者。");
+        return;
+    }
     g_lmCarryPick = false;
     g_lmOn = true;
     for (i = 1; i <= 13; i += 1) {
@@ -21084,6 +21098,9 @@ void BOTC_GameStartGo () {
     // 【天使 · 萌新提醒】仅开局前已添加天使时，在进入首夜时私聊说书人。
     if (first) {
         BOTC_AngelNewbieInfo();
+        // 【首夜不在场身份 · 说书人提醒】（用户 2026-12-11）：正式进入第 1 夜时，
+        //   按本局在场的恶魔 / 疯子 / 告密者汇总一条私聊提醒，告知需要给哪些玩家发不在场身份。
+        BOTC_BluffFirstNightReminder();
     }
     // 【戏子（改）（169）】（用户 2026-11-28）：正式开始直接进第 1 夜（不经过 BOTC_NightGo），
     //   这里补一次善良醉酒同步，否则首夜不会挂标记。
@@ -21451,6 +21468,9 @@ void BOTC_ResetGameVars () {
     g_levAnnouncedSeat = 0;
     g_levAfterFifth = false;
     g_levTargetLast = 0;
+    for (q = 2; q <= 13; q += 1) {
+        g_levTargetHist[q] = 0;
+    }
     g_levRecSeat = 0;              // 【利维坦×陌客】新一局清掉待判定
     if (g_levRecDlg != 0) {
         DialogSetVisible(g_levRecDlg, PlayerGroupAll(), false);
@@ -41901,6 +41921,10 @@ void BOTC_TaowuExecPick (int q) {
     }
     g_taowuExecAsk = false;
     g_tokOn[(((g_teller * 14) + q) * 256) + 177] = true;
+    // 【相克 · 梼杌 × 提线木偶】（INDEX 188）：梼杌使提线木偶失去能力后，梼杌会得知对应提线木偶是谁。
+    if (BOTC_SeatTrueRole(q) == 93) {
+        BOTC_PmStore(g_teller, "【梼杌×提线木偶】梼杌使提线木偶（" + BOTC_NameStr(q) + "）失去能力；梼杌得知对应的提线木偶是谁，但提线木偶仍以为自己是善良角色。");
+    }
     BOTC_GrimRender(g_teller);
     BOTC_PubAnnounce("【处决】" + BOTC_NameStr(g_taowuExecTarget) + " 被处决了，但不知道为什么，他并没有死亡。");
     BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(g_taowuExecTarget) + " 被处决（没有死亡）----");
@@ -43418,6 +43442,10 @@ bool BOTC_MorticianExecTransform (int deadSeat) {
     if (demonRole < 0 || BOTC_RoleTeam(demonRole) != 3) { return false; }
     g_demonKind = demonRole;
     BOTC_PromoteTo(mort);
+    // 【相克 · 入殓师 × 红唇女郎】（INDEX 159）：即将出现两名存活恶魔（其中之一由红唇转变）→ 红唇不变恶魔。
+    if (demonRole == 19) {
+        BOTC_PmStore(g_teller, "【入殓师×红唇】入殓师即将变成恶魔，但红唇女郎的转变可能导致两名存活恶魔 → 请确认红唇女郎是否应变成恶魔。");
+    }
     // 【相克 · 入殓师 × 哈迪寂亚】（INDEX 160）：出现两名存活哈迪寂亚时，入殓师变回入殓师但保持邪恶。
     if (demonRole == 87) {
         hdCount = 0;
@@ -48884,6 +48912,12 @@ void BOTC_VizierAfterVote (int nominee, int goodVotes) {
         }
         else {
             BOTC_PmStore(g_teller, "【维齐尔】无善良玩家投票");
+        }
+    }
+    // 【相克 · 维齐尔 × 政客】（INDEX 099）：维齐尔的能力可能将政客当作邪恶阵营。
+    for (i = 2; i <= 13; i += 1) {
+        if (g_vote[i] == 1 && BOTC_HasAbility(i, 97)) {
+            BOTC_PmStore(g_teller, "【维齐尔×政客】" + BOTC_NameStr(i) + " 是政客，其票可能被维齐尔当作邪恶阵营；请裁定是否计入善良票。");
         }
     }
 }
@@ -65452,6 +65486,11 @@ void BOTC_SummonerSummon (int p, int target, int role) {
     }
     g_summonerPending = false;
     g_summonerDone = true;
+    // 【相克 · 召唤师 × 姑获鸟】（INDEX 204）：召唤师成功召唤姑获鸟后，召唤师变成一个不在场的爪牙。
+    if (BOTC_SeatTrueRole(t) == 168) {
+        BOTC_PmStore(g_teller, "【召唤师×姑获鸟】召唤师成功召唤了姑获鸟 → 请把召唤师变成一个不在场的爪牙角色（说书人手动安排）。");
+        BOTC_Notice(g_teller, "召唤师召唤了姑获鸟 → 召唤师需变成一名不在场爪牙。");
+    }
     // 【相克 · 召唤师 × 侍臣/工程师】（INDEX 081/082）：存活召唤师失去能力或离场时，说书人获得召唤师能力。
     if (BOTC_RoleInPlay(29) || BOTC_RoleInPlay(78)) {
         BOTC_PmStore(g_teller, "【召唤师×侍臣/工程师】若召唤师失去能力或离场，说书人需手动获得召唤师能力（请使用赋予工具）。");
@@ -68716,6 +68755,10 @@ bool BOTC_HatRoleApply (int q, int role) {
         BOTC_PmStore(g_teller, "【帽匠】" + BOTC_NameStr(q) + " 本来就是 " + BOTC_RoleNameSafe(role) + "，保持不变。");
         return true;
     }
+    // 【相克 · 帽匠 × 小怪宝】（INDEX 031）：帽匠死亡后恶魔选择了小怪宝，还需要再选一个爪牙角色。
+    if (role == 112) {
+        BOTC_PmStore(g_teller, "【帽匠×小怪宝】" + BOTC_NameStr(q) + " 变成小怪宝 → 还需要选择一名玩家变成一个爪牙角色。请说书人继续安排。");
+    }
     // 爪牙不能有两个同角色：已经死亡的爪牙也算，所以要先让死亡的那位换掉。
     if (BOTC_RoleTeam(role) == 2) {
         dup = 0;
@@ -68945,6 +68988,10 @@ bool BOTC_NonWakeOrderStep (int beforeOrd) {
         // 【茶会选携带者】（用户 2026-11-24）：首夜 / 后续夜都弹窗让说书人点选今晚的携带者；
         //   取消 = 不更换。确认后 134 全场互斥挪给他，并私聊告知新携带者。
         BOTC_LmCarryOpenPick();
+        // 【相克 · 小怪宝 × 罂粟种植者】（INDEX 032）：小怪宝和罂粟都存活时，爪牙依次单独唤醒直到有人选择照看。
+        if (BOTC_RoleInPlay(86)) {
+            BOTC_PmStore(g_teller, "【小怪宝×罂粟】罂粟种植者在场 → 爪牙们需依次单独被唤醒，直到其中一人选择照看小怪宝。");
+        }
         if (g_nightNum <= 1) {
             BOTC_PmStore(g_teller, "【小怪宝】爪牙已在恶人频道集合：确认由谁照看小怪宝，并给他打上「是恶魔（小怪宝）」；首夜不结算死亡。");
         }
@@ -74819,23 +74866,25 @@ void BOTC_SkillConfirmCore (int p) {
         return;
     }
 
-    // 【利维坦×守鸦人/贤者/农夫】相克选人：必须是存活善良玩家，且不能与上一夜相同（有别的选择时）。
+    // 【利维坦×守鸦人/贤者/农夫/报丧女妖】相克选人：必须是存活善良玩家，
+    //   且不能与之前任何一夜相同（有别的选择时）。
     if (r == 127) {
         t = g_skillT1[p];
         if (t < 2 || t > 13 || !g_seatOn[t] || BOTC_SeatDead(t) || BOTC_SeatAlign(t) != 0) {
             BOTC_NoticeSub(g_who[p], "利维坦要选一名存活的善良玩家。");
             return;
         }
-        if (t == g_levTargetLast && g_levTargetLast >= 2) {
+        // 检查是否在历史中出现过
+        if (g_levTargetHist[t] > 0) {
             n = 0;
             for (i = 2; i <= 13; i += 1) {
-                if (i == t || !g_seatOn[i] || BOTC_SeatDead(i) || BOTC_SeatAlign(i) != 0) {
+                if (g_levTargetHist[i] > 0 || !g_seatOn[i] || BOTC_SeatDead(i) || BOTC_SeatAlign(i) != 0) {
                     continue;
                 }
                 n = n + 1;
             }
             if (n > 0) {
-                BOTC_NoticeSub(g_who[p], "利维坦不能连续两夜选择同一名玩家，换一个。");
+                BOTC_NoticeSub(g_who[p], "利维坦不能选择之前夜里已经选过的玩家，换一个。");
                 return;
             }
         }
@@ -74845,7 +74894,20 @@ void BOTC_SkillConfirmCore (int p) {
             return;
         }
         g_levTargetLast = t;
+        g_levTargetHist[t] = g_levTargetHist[t] + 1;   // 记录历史目标
         BOTC_PmStore(g_teller, "【利维坦×相克】利维坦 " + BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(t) + "。");
+        // 【相克 · 利维坦 × 狸猫】（INDEX 181）：利维坦选中狸猫的太子 → 交换角色但不死亡。
+        if (BOTC_RoleInPlay(170)) {
+            for (i = 2; i <= 13; i += 1) {
+                if (g_seatOn[i] && !BOTC_SeatDead(i) && BOTC_SeatTrueRole(i) == 170 && g_limaoTarget[i] == t) {
+                    BOTC_PmStore(g_teller, "【利维坦×狸猫】利维坦选中了狸猫的太子 " + BOTC_NameStr(t) + " → 太子与狸猫交换角色，不死亡。");
+                    BOTC_Notice(g_teller, "利维坦选中了狸猫的太子 → 交换角色但不死亡。");
+                    BOTC_LimaoSwap(i, t);
+                    // 太子不死亡，跳过利维坦的常规死亡触发
+                    return;
+                }
+            }
+        }
         BOTC_LeviathanJinxTrigger(t);
     }
     // 【道士（123）】：第二夜起选一名玩家；若选中恶魔，道士死亡，恶魔醉酒到黎明。
@@ -80706,8 +80768,12 @@ void BOTC_CheckWin () {
             if (!BOTC_AbilityWorks(q, 42)) {
                 continue;
             }
+            // 【相克 · 姑获鸟 × 主谋】（INDEX 198）：姑获鸟死亡后仍保留获得的主谋能力。
+            //   死亡的姑获鸟（168）通过 token 216 持有授予主谋能力时，等同于保留能力。
             if (BOTC_SeatDead(q) && !g_tokOn[(((g_teller * 14) + q) * 256) + 79]) {
-                continue;
+                if (BOTC_SeatTrueRole(q) != 168 || !g_tokOn[(((g_teller * 14) + q) * 256) + 216]) {
+                    continue;
+                }
             }
             mmAlive = true;
         }
@@ -80717,8 +80783,11 @@ void BOTC_CheckWin () {
                 if (!BOTC_AbilityWorks(q, 42)) {
                     continue;
                 }
+                // 【相克 · 姑获鸟 × 主谋】（INDEX 198）：同上，死亡姑获鸟保留主谋能力也触发加时。
                 if (BOTC_SeatDead(q) && !g_tokOn[(((g_teller * 14) + q) * 256) + 79]) {
-                    continue;
+                    if (BOTC_SeatTrueRole(q) != 168 || !g_tokOn[(((g_teller * 14) + q) * 256) + 216]) {
+                        continue;
+                    }
                 }
                 g_mmExtra = true;
                 g_mmArmed = false;
@@ -106868,6 +106937,11 @@ void BOTC_BountySetupEvil () {
     if (bs < 2 || bs > 13) {
         return;
     }
+    // 【相克 · 赏金猎人 × 卡扎力】（INDEX 005）：卡扎力把赏金猎人变成爪牙时，不产生邪恶镇民。
+    if (BOTC_RoleInPlay(135)) {
+        BOTC_PmStore(g_teller, "【赏金猎人×卡扎力】卡扎力在场 → 赏金猎人不会带来邪恶的镇民。");
+        return;
+    }
     if (BOTC_BountyEvilSeat() >= 2) {
         return;
     }
@@ -107071,6 +107145,54 @@ bool BOTC_BluffLunBtnOn () {
 
 bool BOTC_BluffTgtNeed () {
     return BOTC_BluffMinBtnOn() || BOTC_BluffLunBtnOn();
+}
+
+// 【首夜不在场身份 · 说书人提醒】（用户 2026-12-11）：游戏正式进入第 1 夜时，
+//   在说书人私聊频道按本局实际在场情况汇总一条系统提醒：
+//     · 场上有真恶魔（含自定义恶魔 1000..1199）→ 提醒「给所有恶魔发 3 个不在场身份」；
+//     · 场上有真疯子 → 提醒「给疯子玩家发 3 个善良身份」（疯子可以用在场身份做假信息）；
+//     · 场上有告密者（或其能力层）→ 提醒「给所有爪牙发 3 个不在场身份」。
+//   只影响私聊日志提示，不改变弹窗、不改变既有发送流程；提醒在进入首夜黄昏时发送一次。
+void BOTC_BluffFirstNightReminder () {
+    int dm;
+    int lu;
+    bool hasMinion;
+    bool hasInformant;
+    bool any;
+    string line;
+    dm = BOTC_EvilSeatAt(1);
+    lu = BOTC_RealLunaticSeat();
+    hasInformant = BOTC_BluffMinBtnOn();
+    // 是否有真爪牙在场（用于告密者分支提示；与恶魔信息使用同口径，提线木偶不算）。
+    hasMinion = false;
+    for (dm = 2; dm <= 13; dm += 1) {
+        if (!g_seatOn[dm]) {
+            continue;
+        }
+        if (BOTC_RoleTeam(BOTC_SeatTrueRole(dm)) == 2 && !BOTC_IsMarionette(dm)) {
+            hasMinion = true;
+            break;
+        }
+    }
+    any = false;
+    line = "【首夜不在场身份】本局需要发放的不在场身份：";
+    dm = BOTC_EvilSeatAt(1);
+    if (dm >= 2) {
+        any = true;
+        line = line + "给所有恶魔玩家发放 3 个不在场善良身份；";
+    }
+    if (lu >= 2) {
+        any = true;
+        line = line + "给疯子玩家发放 3 个善良身份；";
+    }
+    if (hasInformant && hasMinion) {
+        any = true;
+        line = line + "给所有爪牙玩家发放 3 个不在场善良身份。";
+    }
+    if (!any) {
+        return;
+    }
+    BOTC_PmStore(g_teller, line);
 }
 
 void BOTC_BluffRender () {
@@ -109737,6 +109859,14 @@ void BOTC_VoteDone () {
     for (i = 2; i <= 13; i += 1) {
         if (askDisguise && g_vote[i] == 1 && BOTC_IsDisguiseAbility(i)) {
             BOTC_PmStore(g_teller, "【维齐尔 / 军团 / 狂热者】" + BOTC_NameStr(i) + " 是间谍 / 陌客能力者，这一票目前按登记阵营计入（登记善良 = 善良票）；最终是否按善良计算请你裁定。");
+        }
+    }
+    // 【相克 · 军团 × 政客】（INDEX 014）：政客可能被军团当作邪恶玩家。
+    if (BOTC_AbilityInPlay(94)) {
+        for (i = 2; i <= 13; i += 1) {
+            if (g_vote[i] == 1 && BOTC_HasAbility(i, 97)) {
+                BOTC_PmStore(g_teller, "【军团×政客】" + BOTC_NameStr(i) + " 是政客，其票可能被军团当作邪恶阵营；请裁定这一票是否计入善良票。");
+            }
         }
     }
     // 【军团×狂热者 · 相克】（用户 2026-11-11）：军团局里狂热者的票可视为邪恶；
