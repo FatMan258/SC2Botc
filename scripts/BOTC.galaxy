@@ -84507,6 +84507,114 @@ void BOTC_BuildSeatAsk () {
     DialogControlSetVisible(g_askNo, PlayerGroupAll(), false);
 }
 
+// 【申请当说书人 · 请求框】（2026-12-11）：玩家点【申请当说书人】→ 弹窗给说书人，
+//   说书人 15 秒内点【同意】才走 BOTC_TellerHandover 交接；超时自动拒绝。
+void BOTC_BuildHandAsk () {
+    DialogCreate(760, 250, c_anchorRight, 146, -110, false);
+    g_handAskDlg = DialogLastCreated();
+    DialogSetVisible(g_handAskDlg, PlayerGroupAll(), false);
+    BOTC_NewLabelC(g_handAskDlg, 720, 34, 20, 16, StringToText("申请当说书人"));
+    libNtve_gf_SetDialogItemStyle(DialogControlLastCreated(), "ModLeftSize20", PlayerGroupAll());
+    g_handAskLbl = BOTC_NewLabel(g_handAskDlg, 720, 40, 20, 62, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_handAskLbl, "ModLeftSize20", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_handAskLbl, false, PlayerGroupAll());
+    BOTC_NewLabelC(g_handAskDlg, 720, 26, 20, 112, StringToText("同意后你下场玩，说书人交接给他；15 秒内未处理自动拒绝。"));
+    libNtve_gf_SetDialogItemStyle(DialogControlLastCreated(), "ModLeftSize16", PlayerGroupAll());
+    g_handAskYes = BOTC_NewButton(g_handAskDlg, 260, 52, 70, 160, "同意");
+    g_handAskNo = BOTC_NewButton(g_handAskDlg, 260, 52, 430, 160, "拒绝");
+    DialogControlSetVisible(g_handAskLbl, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_handAskYes, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_handAskNo, PlayerGroupAll(), false);
+}
+
+// 【玩家点【申请当说书人】】（2026-12-11）：只允许正式开始前、自己不是说书人时发起。
+void BOTC_HandAskStart (int p) {
+    if (p < 1 || p > 13) {
+        return;
+    }
+    if (p == g_teller) {
+        BOTC_Notice(p, "你已经是说书人了，想下场请用【让位】。");
+        return;
+    }
+    if (g_started || g_boardOpen) {
+        BOTC_Notice(p, "正式开始之后不能申请当说书人。");
+        return;
+    }
+    if (g_startPending) {
+        BOTC_Notice(p, "正在倒数正式开始，暂时不能申请。");
+        return;
+    }
+    if (g_kickTar >= 1) {
+        BOTC_Notice(p, "踢出投票进行中，暂时不能申请。");
+        return;
+    }
+    if (g_handAskFrom[g_teller] != 0) {
+        BOTC_Notice(p, "说书人正在处理别人的申请，等他先答复。");
+        return;
+    }
+    g_handAskFrom[g_teller] = p;
+    g_handAskSec = 30;
+    libNtve_gf_SetDialogItemText(g_handAskLbl,
+        BOTC_NameSubst(BOTC_FixedPlayerName(BOTC_PosOf(p)) + " 想当说书人"), PlayerGroupSingle(g_teller));
+    DialogControlSetVisible(g_handAskLbl, PlayerGroupSingle(g_teller), true);
+    DialogControlSetVisible(g_handAskYes, PlayerGroupSingle(g_teller), true);
+    DialogControlSetVisible(g_handAskNo, PlayerGroupSingle(g_teller), true);
+    DialogSetVisible(g_handAskDlg, PlayerGroupSingle(g_teller), true);
+    BOTC_PlaySfxTo(g_sfxReqName, g_teller);
+    BOTC_Notice(p, "已向说书人发出申请，等他同意。");
+}
+
+// 【说书人点同意 / 拒绝申请】（2026-12-11）
+void BOTC_HandAskAnswer (int p, bool yes) {
+    int from;
+    int seat;
+    if (p < 1 || p > 13 || p != g_teller) {
+        return;
+    }
+    from = g_handAskFrom[g_teller];
+    if (from == 0) {
+        return;
+    }
+    g_handAskFrom[g_teller] = 0;
+    g_handAskSec = 0;
+    libNtve_gf_SetDialogItemText(g_handAskLbl, StringToText(""), PlayerGroupSingle(p));
+    DialogControlSetVisible(g_handAskLbl, PlayerGroupSingle(p), false);
+    DialogControlSetVisible(g_handAskYes, PlayerGroupSingle(p), false);
+    DialogControlSetVisible(g_handAskNo, PlayerGroupSingle(p), false);
+    DialogSetVisible(g_handAskDlg, PlayerGroupSingle(p), false);
+    if (!yes) {
+        if (BOTC_PlayerHere(from)) {
+            BOTC_Notice(from, "说书人拒绝了你当说书人的申请。");
+        }
+        return;
+    }
+    if (g_started) {
+        BOTC_Notice(p, "已经正式开始了，这次申请作废。");
+        return;
+    }
+    if (!BOTC_PlayerHere(from) || from == g_teller) {
+        BOTC_Notice(p, "申请人已经离开了，这次申请作废。");
+        return;
+    }
+    seat = BOTC_PosOf(from);
+    if (seat < 2 || seat > 13) {
+        BOTC_Notice(p, "申请人不在玩家格里，这次申请作废。");
+        return;
+    }
+    BOTC_TellerHandover(p, seat);
+}
+
+// 【申请当说书人 15 秒超时】（2026-12-11）
+void BOTC_HandAskTimeout () {
+    int from;
+    from = g_handAskFrom[g_teller];
+    if (from == 0) {
+        return;
+    }
+    BOTC_HandAskAnswer(g_teller, false);
+    BOTC_NoticeSub(g_teller, "申请当说书人超时，已自动拒绝。");
+}
+
 // 【是否抄录魔典】（用户 2026-11-06）：间谍 / 寡妇看完说书人实时真魔典后由本人选择。
 //   只弹给当事人；抄录与否都会给说书人留一条记录。
 void BOTC_BuildCopyAsk () {
