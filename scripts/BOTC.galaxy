@@ -2433,8 +2433,10 @@ int         g_claimChance;
 int         g_viewFlipChance;
 int[14]     g_claimBtnP;
 int[14]     g_claimBtnDlg;
-// 【竞选角色】（用户 2026-11-26）：剧本页右上角入口 + 每个玩家一份的单选下拉框。
-//   0 不竞选 / 1 善良阵营 / 2 邪恶阵营 / 3 镇民 / 4 外来者 / 5 爪牙 / 6 恶魔。
+// 【玩家配置】（用户 2026-12-11 由「竞选角色」重构）：剧本页右上角入口 + 每个玩家一份面板。
+//   面板内含：本人战网名 + 开局场次/评分/积分快照（进图取一次，局内不再刷新）、
+//   竞选角色七选项下拉框、积分商店入口按钮。
+//   竞选选项 0 不竞选 / 1 善良阵营 / 2 邪恶阵营 / 3 镇民 / 4 外来者 / 5 爪牙 / 6 恶魔。
 //   默认不竞选；点【关闭（保存）】写入玩家本地 bank（opts 章节 jrs），
 //   下一次【随机配板】时重新同步存档，保存后立即生效。
 int[14]     g_jrBtnDlg;
@@ -2444,6 +2446,16 @@ int[14]     g_jrTitle;
 int[14]     g_jrPull;
 int[14]     g_jrCloseBtn;
 int[14]     g_jrOn;           // 面板是否打开
+int[14]     g_jrInfoLbl;      // 【玩家配置】本人战网名 + 快照统计文本
+int[14]     g_jrShopBtn;      // 【积分商店】入口按钮
+// 【积分商店】（用户 2026-12-11）：玩家配置面板内独立面板，数据存在本人 bank 的 shop 章节。
+//   商品「彩色名称」售价 1000 积分、每人限购一次；购买后自由取名阶段才允许写颜色代码。
+int[14]     g_shopDlg;
+int[14]     g_shopTitle;
+int[14]     g_shopPtLbl;      // 当前可用积分（显示开局快照值，实际购买读取 bank 最新值）
+int[14]     g_shopColorBuy;   // 【彩色名称】商品购买按钮（已购买后置灰显示）
+int[14]     g_shopCloseBtn;
+int[14]     g_shopOn;          // 面板是否打开
 int[16]     g_dealJoin;       // 本局随机配板读到的竞选选项（下标 = 逻辑格）
 int[14]     g_grimSeat;
 int[14]     g_grimIcon;
@@ -4123,10 +4135,15 @@ void   BOTC_NoteOpen (int p);
 void   BOTC_NoteSave (int p);
 void   BOTC_NoteClose (int p);
 
-void   BOTC_BuildJoinRole (int p);           // 【竞选角色】七选项下拉框（用户 2026-11-26）
+void   BOTC_BuildJoinRole (int p);           // 【玩家配置】面板（用户 2026-12-11 由「竞选角色」重构）
 void   BOTC_JrToggle (int p);
 int    BOTC_JrWeight (int join, int role, int roleType);
 void   BOTC_JrClose (int p);
+void   BOTC_BuildShop (int p);               // 【积分商店】面板（用户 2026-12-11）
+void   BOTC_ShopToggle (int p);
+void   BOTC_ShopClose (int p);
+void   BOTC_ShopBuyColor (int p);             // 购买【彩色名称】
+bool   BOTC_ShopHasColor (int p);            // 是否已购买【彩色名称】
 
 void   BOTC_BuildLog ();
 void   BOTC_BuildAbility ();
@@ -5965,14 +5982,13 @@ bool BOTC_NameUsesOfficialName (string s) {
     return false;
 }
 
-// 【能否使用颜色代码】（用户 2026-11-13）：账号积分 >= 1000 才允许；否则确认时自动过滤颜色标签。
-// 【说书人同样受限】（用户 2026-11-23）：说书人也必须积分 >= 1000 才能使用彩色名字。
+// 【能否使用颜色代码】（用户 2026-12-11 改）：改为已在积分商店购买【彩色名称】商品才允许；
+//   不再检测账号积分是否 >= 1000。说书人同样需已购买才能用彩色名字。
 bool BOTC_IntroCanColor (int p) {
     if (p < 1 || p > 13 || PlayerType(p) != 1) {
         return false;
     }
-    BOTC_BankEnsure(p);
-    return BOTC_StatsPointGet(g_bank[p]) >= 1000;
+    return BOTC_ShopHasColor(p);
 }
 
 // 【彩色名字 · 十六进制两位】（用户 2026-11-15）：0..255 → "00".."FF"。
@@ -6101,7 +6117,7 @@ void BOTC_IntroColorClick (int p, int mode) {
         return;
     }
     if (!BOTC_IntroCanColor(p)) {
-        BOTC_Notice(p, "积分达到 1000 后才能使用彩色名字。");
+        BOTC_Notice(p, "需先在【玩家配置 → 积分商店】购买【彩色名称】后才能使用彩色名字。");
         return;
     }
     if (g_introColorMode[p] == mode) {
@@ -6185,7 +6201,7 @@ void BOTC_IntroTryName (int p, string name) {
         BOTC_Notice(p, "说书人保持战网名，不能使用取名功能。");
         return;
     }
-    // 【颜色代码门槛】（用户 2026-11-13）：积分不足 1000 时自动过滤掉颜色标签，只保留文字。
+    // 【颜色代码门槛】（用户 2026-12-11 改）：未购买【彩色名称】时自动过滤掉颜色标签，只保留文字。
     if (!BOTC_IntroCanColor(p)) {
         name = BOTC_ChatNoColor(name);
     }
@@ -11845,13 +11861,26 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             return true;
         }
     }
-    // 【竞选角色】（用户 2026-11-26）：右上角入口 / 关闭（保存）
+    // 【玩家配置】（用户 2026-12-11 改名）：右上角入口 / 关闭（保存） / 积分商店
     if (g_jrOpenBtn[p] != 0 && c == g_jrOpenBtn[p]) {
         BOTC_JrToggle(p);
         return true;
     }
     if (g_jrCloseBtn[p] != 0 && c == g_jrCloseBtn[p]) {
         BOTC_JrClose(p);
+        return true;
+    }
+    if (g_jrShopBtn[p] != 0 && c == g_jrShopBtn[p]) {
+        BOTC_ShopToggle(p);
+        return true;
+    }
+    // 【积分商店】（用户 2026-12-11）：商品购买 / 关闭
+    if (g_shopColorBuy[p] != 0 && c == g_shopColorBuy[p]) {
+        BOTC_ShopBuyColor(p);
+        return true;
+    }
+    if (g_shopCloseBtn[p] != 0 && c == g_shopCloseBtn[p]) {
+        BOTC_ShopClose(p);
         return true;
     }
     // 【游戏配置】（用户 2026-11-17）：所有玩家可打开查看；只有说书人能改设置
@@ -16739,12 +16768,12 @@ void BOTC_BuildPanel (int p) {
     g_claimBtnP[p] = BOTC_NewButton(g_claimBtnDlg[p], 120, 26, 0, 0, "伪装身份");
     DialogSetVisible(g_claimBtnDlg[p], PlayerGroupSingle(p), false);
 
-    // 【竞选角色】按钮（用户 2026-11-11 三改）：挪到屏幕右上角【菜单】左边、同一行，
+    // 【玩家配置】按钮（用户 2026-12-11 由「竞选角色」改名）：挪到屏幕右上角【菜单】左边、同一行，
     //   剧本选择页与进入剧本后都持续显示（选板页由 HideAllUI 保留入口，只收面板）
     DialogCreate(120, 32, c_anchorTopRight, 128, 8, false);
     g_jrBtnDlg[p] = DialogLastCreated();
     DialogSetVisible(g_jrBtnDlg[p], PlayerGroupAll(), false);
-    g_jrOpenBtn[p] = BOTC_NewButton(g_jrBtnDlg[p], 120, 32, 0, 0, "竞选角色");
+    g_jrOpenBtn[p] = BOTC_NewButton(g_jrBtnDlg[p], 120, 32, 0, 0, "玩家配置");
     libNtve_gf_SetDialogItemStyle(g_jrOpenBtn[p], "CustomMenuBarButton", PlayerGroupAll());
     DialogSetVisible(g_jrBtnDlg[p], PlayerGroupSingle(p), false);
     // 【游戏配置】按钮（用户 2026-11-17）：右上角【竞选角色】左边，所有玩家可见；
@@ -17284,10 +17313,10 @@ void BOTC_BuildNotes (int p) {
 }
 
 //==================================================================================================
-// 【竞选角色】（用户 2026-11-26）：剧本页右上角入口，每个玩家一份七选项下拉框。
-//   0 不竞选 / 1 善良阵营 / 2 邪恶阵营 / 3 镇民 / 4 外来者 / 5 爪牙 / 6 恶魔。
-//   默认不竞选。状态保存在玩家本地 bank 的 opts 章节（键 jrs），只有点【关闭（保存）】才写入；
-//   随机配板会重新同步一次在场真人的存档（见 BOTC_JrFreshLoad），所以保存后再配板立即生效。
+// 【玩家配置】（用户 2026-12-11 由「竞选角色」重构）：剧本页右上角入口，每个玩家一份面板。
+//   上半部分显示本人战网名 + 开局快照统计（总场次 / 善良 / 邪恶 / 说书人场次 /
+//   说书人平均分 / 积分）；下半部分保留原竞选角色七选项下拉框；另设【积分商店】入口。
+//   快照在进图时由 BOTC_StatsSnapTake() 取一次，本局内不再刷新。
 //==================================================================================================
 // 读玩家本地保存的竞选选项；没存过、旧版位掩码或非法值都按不竞选处理。
 int BOTC_JrLoad (int p) {
@@ -17397,19 +17426,22 @@ int BOTC_JrWeight (int join, int role, int roleType) {
 }
 
 void BOTC_BuildJoinRole (int p) {
-    DialogCreate(560, 296, c_anchorCenter, 0, 0, false);
+    DialogCreate(560, 470, c_anchorCenter, 0, 0, false);
     g_jrDlg[p] = DialogLastCreated();
     DialogSetVisible(g_jrDlg[p], PlayerGroupAll(), false);
     DialogSetImageVisible(g_jrDlg[p], true);
-    g_jrTitle[p] = BOTC_NewLabel(g_jrDlg[p], 520, 30, 20, 12, StringToText("竞选角色"));
+    g_jrTitle[p] = BOTC_NewLabel(g_jrDlg[p], 520, 30, 20, 12, StringToText("玩家配置"));
     libNtve_gf_SetDialogItemStyle(g_jrTitle[p], "ModLeftSize20", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_jrTitle[p], false, PlayerGroupAll());
-    BOTC_NewLabel(g_jrDlg[p], 520, 40, 20, 42, StringToText("阵营竞选使对应角色基础权重 ×1.5，角色类型竞选 ×2；关闭（保存）后，下一次【随机配板】立即生效。"));
-    BOTC_NewLabel(g_jrDlg[p], 520, 56, 20, 82, StringToText("特殊归类：酒鬼 → 善良 / 镇民；悟道者 → 善良 / 外来者；疯子 → 邪恶 / 恶魔；提线木偶 → 善良 / 镇民 / 外来者。"));
+    // 【本人快照】（用户 2026-12-11）：战网名 + 进图时固定的场次 / 评分 / 积分，局内不再变化。
+    g_jrInfoLbl[p] = BOTC_NewLabel(g_jrDlg[p], 520, 130, 20, 44, StringToText(""));
+    libNtve_gf_SetDialogItemAcceptMouse(g_jrInfoLbl[p], false, PlayerGroupAll());
+    BOTC_NewLabel(g_jrDlg[p], 520, 40, 20, 180, StringToText("阵营竞选使对应角色基础权重 ×1.5，角色类型竞选 ×2；关闭（保存）后，下一次【随机配板】立即生效。"));
+    BOTC_NewLabel(g_jrDlg[p], 520, 56, 20, 220, StringToText("特殊归类：酒鬼 → 善良 / 镇民；悟道者 → 善良 / 外来者；疯子 → 邪恶 / 恶魔；提线木偶 → 善良 / 镇民 / 外来者。"));
     DialogControlCreate(g_jrDlg[p], c_triggerControlTypePulldown);
     g_jrPull[p] = DialogControlLastCreated();
     DialogControlSetSize(g_jrPull[p], PlayerGroupAll(), 520, 42);
-    DialogControlSetPosition(g_jrPull[p], PlayerGroupAll(), c_anchorTopLeft, 20, 146);
+    DialogControlSetPosition(g_jrPull[p], PlayerGroupAll(), c_anchorTopLeft, 20, 282);
     DialogControlAddItem(g_jrPull[p], PlayerGroupSingle(p), StringToText("不竞选"));
     DialogControlAddItem(g_jrPull[p], PlayerGroupSingle(p), StringToText("竞选善良阵营"));
     DialogControlAddItem(g_jrPull[p], PlayerGroupSingle(p), StringToText("竞选邪恶阵营"));
@@ -17417,8 +17449,46 @@ void BOTC_BuildJoinRole (int p) {
     DialogControlAddItem(g_jrPull[p], PlayerGroupSingle(p), StringToText("竞选外来者角色"));
     DialogControlAddItem(g_jrPull[p], PlayerGroupSingle(p), StringToText("竞选爪牙角色"));
     DialogControlAddItem(g_jrPull[p], PlayerGroupSingle(p), StringToText("竞选恶魔角色"));
-    g_jrCloseBtn[p] = BOTC_NewButton(g_jrDlg[p], 220, 40, 170, 232, "关闭（保存）");
+    // 【积分商店】入口按钮（用户 2026-12-11）：独立面板，见 BOTC_BuildShop。
+    g_jrShopBtn[p] = BOTC_NewButton(g_jrDlg[p], 240, 40, 20, 370, "积分商店");
+    g_jrCloseBtn[p] = BOTC_NewButton(g_jrDlg[p], 220, 40, 320, 370, "关闭（保存）");
     DialogSetVisible(g_jrDlg[p], PlayerGroupSingle(p), false);
+}
+
+// 【玩家配置 · 快照文本】（用户 2026-12-11）：战网名 + 进图时固定的统计快照。
+//   与结算页一致：说书人平均分 = 评分累计 / 次数（十分位），没有评分时显示 0。
+void BOTC_JrInfoRender (int p) {
+    string nm;
+    int avg10;
+    int rs;
+    int rc;
+    string line;
+    if (p < 1 || p > 13 || g_jrInfoLbl[p] == 0) {
+        return;
+    }
+    if (!g_statSnapOk) {
+        BOTC_StatsSnapTake();
+    }
+    nm = TextToString(BOTC_BattleNameText(p));
+    if (StringLength(nm) <= 0) {
+        nm = "玩家" + IntToString(p);
+    }
+    rs = g_statSnapRs[p];
+    rc = g_statSnapRc[p];
+    avg10 = 0;
+    if (rc > 0) {
+        avg10 = (rs * 10) / rc;
+    }
+    line = "星际名称：" + nm;
+    line = line + "\n总场次：" + IntToString(g_statSnapT[p]);
+    line = line + "    善良：" + IntToString(g_statSnapG[p]);
+    line = line + "    邪恶：" + IntToString(g_statSnapE[p]);
+    line = line + "    说书人：" + IntToString(g_statSnapS[p]);
+    line = line + "\n说书人评分：" + IntToString(avg10 / 10) + "." + IntToString(avg10 % 10);
+    line = line + "（" + IntToString(rc) + " 次）";
+    line = line + "    积分：" + IntToString(g_statSnapPt[p]);
+    line = line + "\n以上数据为进入游戏时的快照，下一局开始或重新进图后刷新。";
+    libNtve_gf_SetDialogItemText(g_jrInfoLbl[p], StringToText(line), PlayerGroupSingle(p));
 }
 
 void BOTC_JrOpen (int p) {
@@ -17428,6 +17498,7 @@ void BOTC_JrOpen (int p) {
     }
     v = BOTC_JrLoad(p);
     g_jrOn[p] = 1;
+    BOTC_JrInfoRender(p);
     DialogControlSelectItem(g_jrPull[p], PlayerGroupSingle(p), v + 1);
     DialogSetVisible(g_jrDlg[p], PlayerGroupSingle(p), true);
 }
@@ -17453,6 +17524,122 @@ void BOTC_JrToggle (int p) {
     else {
         BOTC_JrOpen(p);
     }
+}
+
+//==================================================================================================
+// 【积分商店】（用户 2026-12-11）：玩家配置面板内的独立面板，数据存本人账号 bank 的
+//   shop 章节（键 color = 是否已购买「彩色名称」，0/1），购买后永久有效、跨局保留。
+//   商品「彩色名称」售价 1000 积分，每人限购一次；购买成功立即扣积分并落盘。
+//==================================================================================================
+// 「彩色名称」是否已购买（读本人 bank；未存档按未购买处理）。
+bool BOTC_ShopHasColor (int p) {
+    bank bk;
+    if (p < 1 || p > 13 || PlayerType(p) != 1) {
+        return false;
+    }
+    BOTC_BankEnsure(p);
+    bk = g_bank[p];
+    if (!BankKeyExists(bk, "shop", "color")) {
+        return false;
+    }
+    return BankValueGetAsInt(bk, "shop", "color") == 1;
+}
+
+void BOTC_BuildShop (int p) {
+    DialogCreate(560, 296, c_anchorCenter, 0, 0, false);
+    g_shopDlg[p] = DialogLastCreated();
+    DialogSetVisible(g_shopDlg[p], PlayerGroupAll(), false);
+    DialogSetImageVisible(g_shopDlg[p], true);
+    g_shopTitle[p] = BOTC_NewLabel(g_shopDlg[p], 520, 30, 20, 12, StringToText("积分商店"));
+    libNtve_gf_SetDialogItemStyle(g_shopTitle[p], "ModLeftSize20", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_shopTitle[p], false, PlayerGroupAll());
+    // 可用积分显示开局快照值（与玩家配置面板一致），实际结算以 bank 最新值为准。
+    g_shopPtLbl[p] = BOTC_NewLabel(g_shopDlg[p], 520, 30, 20, 50, StringToText(""));
+    libNtve_gf_SetDialogItemAcceptMouse(g_shopPtLbl[p], false, PlayerGroupAll());
+    BOTC_NewLabel(g_shopDlg[p], 520, 56, 20, 92, StringToText("【彩色名称】1000 积分：购买一次后永久生效，自由取名阶段即可手写 <c val=\"RRGGBB\">文字</c> 颜色代码起名。"));
+    g_shopColorBuy[p] = BOTC_NewButton(g_shopDlg[p], 300, 44, 130, 170, "购买（1000 积分）");
+    g_shopCloseBtn[p] = BOTC_NewButton(g_shopDlg[p], 220, 40, 170, 232, "关闭");
+    DialogSetVisible(g_shopDlg[p], PlayerGroupSingle(p), false);
+}
+
+void BOTC_ShopRender (int p) {
+    string btn;
+    if (p < 1 || p > 13) {
+        return;
+    }
+    if (!g_statSnapOk) {
+        BOTC_StatsSnapTake();
+    }
+    libNtve_gf_SetDialogItemText(g_shopPtLbl[p], StringToText("当前可用积分：" + IntToString(g_statSnapPt[p])), PlayerGroupSingle(p));
+    if (BOTC_ShopHasColor(p)) {
+        btn = "已购买";
+    }
+    else if (g_statSnapPt[p] < 1000) {
+        btn = "积分不足（需 1000）";
+    }
+    else {
+        btn = "购买（1000 积分）";
+    }
+    libNtve_gf_SetDialogItemText(g_shopColorBuy[p], StringToText(btn), PlayerGroupSingle(p));
+}
+
+void BOTC_ShopOpen (int p) {
+    if (p < 1 || p > 13) {
+        return;
+    }
+    g_shopOn[p] = 1;
+    BOTC_ShopRender(p);
+    DialogSetVisible(g_shopDlg[p], PlayerGroupSingle(p), true);
+}
+
+void BOTC_ShopClose (int p) {
+    if (p < 1 || p > 13) {
+        return;
+    }
+    g_shopOn[p] = 0;
+    DialogSetVisible(g_shopDlg[p], PlayerGroupAll(), false);
+}
+
+void BOTC_ShopToggle (int p) {
+    if (p < 1 || p > 13) {
+        return;
+    }
+    if (g_shopOn[p] == 1) {
+        BOTC_ShopClose(p);
+    }
+    else {
+        BOTC_ShopOpen(p);
+    }
+}
+
+// 【购买【彩色名称】】：已购买 / 积分不足直接提示；成功后扣 1000 积分、写 shop/color=1 并落盘。
+void BOTC_ShopBuyColor (int p) {
+    bank bk;
+    int pt;
+    if (p < 1 || p > 13 || PlayerType(p) != 1) {
+        return;
+    }
+    if (PlayerStatus(p) == 2) {
+        return;
+    }
+    if (BOTC_ShopHasColor(p)) {
+        BOTC_Notice(p, "你已经购买过【彩色名称】，无需重复购买。");
+        return;
+    }
+    BOTC_BankEnsure(p);
+    bk = g_bank[p];
+    pt = BOTC_StatsPointGet(bk);
+    if (pt < 1000) {
+        BOTC_Notice(p, "积分不足 1000，无法购买【彩色名称】。");
+        return;
+    }
+    BOTC_StatsPointAdd(bk, -1000);
+    BankValueSetFromInt(bk, "shop", "color", 1);
+    BankSave(bk);
+    // 快照同步扣减，面板立刻显示新积分，不用等下一局重进。
+    g_statSnapPt[p] = g_statSnapPt[p] - 1000;
+    BOTC_Notice(p, "购买成功：已获得【彩色名称】，自由取名阶段可使用颜色代码起名。");
+    BOTC_ShopRender(p);
 }
 
 // 打开：先把存过的内容填回输入框
@@ -19942,6 +20129,12 @@ void BOTC_GameStart () {
         BOTC_Notice(g_teller, "异端分子与痢蛭互为克星，不能同时在场：已拦下正式开始。");
         return;
     }
+    // 异端分子（101）× 男爵20 / 麻脸巫婆67 / 教父39 / 间谍18 / 寡妇75：互为克星不能同时在场。
+    if (g_board != 7 && BOTC_RoleInPlay(101) && (BOTC_RoleInPlay(20) || BOTC_RoleInPlay(67) || BOTC_RoleInPlay(39) || BOTC_RoleInPlay(18) || BOTC_RoleInPlay(75))) {
+        BOTC_PmStore(g_teller, "【克星互斥】异端分子不能与男爵 / 麻脸巫婆 / 教父 / 间谍 / 寡妇同时在场。请换掉其中一个，再开始游戏。");
+        BOTC_Notice(g_teller, "异端分子与相克角色不能同时在场：已拦下正式开始。");
+        return;
+    }
     // 戏子（改）的互斥适用于所有板子（含自定义剧本），不能沿用上面的 board == 7 跳过。
     if (BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0)) {
         BOTC_PmStore(g_teller, "【克星互斥】戏子（改）不能与间谍 / 镜像双子 / 寡妇 / 召唤师 / 蛊雕同时在场。请换掉其中一个，再开始游戏。");
@@ -21060,6 +21253,11 @@ void BOTC_ResetGameVars () {
         g_jrOn[i] = 0;
         if (g_jrDlg[i] != 0) {
             DialogSetVisible(g_jrDlg[i], PlayerGroupAll(), false);
+        }
+        // 【积分商店】（用户 2026-12-11）：新一局同样收起；购买记录存在 bank，跨局保留。
+        g_shopOn[i] = 0;
+        if (g_shopDlg[i] != 0) {
+            DialogSetVisible(g_shopDlg[i], PlayerGroupAll(), false);
         }
         // 【借来的能力记账】（用户 2026-11-23）：按座位存，新一局一起清掉
         g_philoRoleBy[i] = 0;
@@ -40923,6 +41121,17 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
             g_halfSlot = 0;
             g_halfOriginal = 0;
         }
+        // 【相克 · 梼杌换角】（INDEX 189/190/191）：梼杌变成其他角色时，因梼杌而失去能力的爪牙立即死亡。
+        if (oldR == 167 && roleIdx != 167) {
+            for (i = 2; i <= 13; i += 1) {
+                if (!g_seatOn[i] || BOTC_SeatDead(i)) { continue; }
+                if (g_tokOn[(((g_teller * 14) + i) * 256) + 177]) {
+                    g_tokOn[(((g_teller * 14) + i) * 256) + 177] = false;
+                    BOTC_MarkDeathQuietSrc(i, 1, 0, 167);
+                    BOTC_PmStore(g_teller, "【梼杌相克】梼杌不再是梼杌 → 因梼杌失能的 " + BOTC_NameStr(i) + " 立即死亡。");
+                }
+            }
+        }
         if (g_brewAskOpen && (g_brewAskBrewer == seat || g_brewAskTarget == seat)) {
             BOTC_BrewerWakeClose(g_brewAskTarget);
         }
@@ -41661,6 +41870,19 @@ bool BOTC_TaowuCanSacrifice (int q) {
 }
 
 void BOTC_TaowuExecAsk (int q) {
+    int i;
+    // 【相克 · 梼杌 × 街头风琴手】（INDEX 187）：街头风琴手有能力时，说书人宣布"无人被处决"。
+    for (i = 2; i <= 13; i += 1) {
+        if (g_seatOn[i] && !BOTC_SeatDead(i) && BOTC_AbilityWorks(i, 140)) {
+            BOTC_PubAnnounce("【处决】今天似乎没有人被处决。");
+            BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：街头风琴手有能力 → 无人被处决 ----");
+            BOTC_PmStore(g_teller, "【梼杌×街头风琴手】街头风琴手有能力 → 宣布无人被处决。");
+            if (g_phase != 0) {
+                BOTC_NomCloseEx(false);
+            }
+            return;
+        }
+    }
     g_taowuExecAsk = true;
     g_taowuExecTarget = q;
     BOTC_NoticeKeep(g_teller, "【梼杌】" + BOTC_NameStr(q) + " 将被处决但不会死亡。请点一名存活且具有能力的爪牙，让他失去能力。");
@@ -41699,7 +41921,7 @@ bool BOTC_GuhuoRoleAllowed (int r) {
     if (BOTC_RoleTeam(r) != 2) {
         return false;                       // 只能获得爪牙能力
     }
-    if (r == 93 || r == 96 || r == 141) {
+    if (r == 93 || r == 99 || r == 141) {
         return false;                       // 相克：提线木偶 / 哥布林 / 维齐尔 不能获得
     }
     return true;
@@ -41828,14 +42050,38 @@ bool BOTC_LimaoEvilSource (int r) {
 void BOTC_LimaoSwap (int a, int b) {
     int ra;
     int rb;
+    bool profKeptUsed;
     if (a < 2 || a > 13 || b < 2 || b > 13 || a == b) { return; }
     ra = BOTC_SeatTrueRole(a);
     rb = BOTC_SeatTrueRole(b);
     if (ra < 0 || rb < 0) { return; }
+    // 【相克 · 狸猫 × 教授】（INDEX 150）：狸猫与使用过能力的教授交换，新教授仍然失去能力。
+    profKeptUsed = false;
+    if (ra == 30 && g_profUsed[a]) {
+        profKeptUsed = true;
+    }
+    if (rb == 30 && g_profUsed[b]) {
+        profKeptUsed = true;
+    }
     BOTC_SetSeatRole(g_teller, a, rb);
     BOTC_SetSeatRole(g_who[a], a, rb);
     BOTC_SetSeatRole(g_teller, b, ra);
     BOTC_SetSeatRole(g_who[b], b, ra);
+    if (profKeptUsed) {
+        // 交换后新教授（坐在原来的狸猫位置）标记为已使用。
+        if (ra == 30) { g_profUsed[b] = true; }
+        if (rb == 30) { g_profUsed[a] = true; }
+    }
+    // 【相克 · 狸猫 × 报丧女妖】（INDEX 151）：狸猫与报丧女妖交换，不触发报丧女妖的能力。
+    if (ra == 131 || rb == 131) {
+        BOTC_PmStore(g_teller, "【狸猫×报丧女妖】交换已完成：不触发报丧女妖的死亡后能力。");
+    }
+    // 【相克 · 狸猫 × 科学怪人】（INDEX 152）：科学怪人获得狸猫能力的恶魔与太子交换时，
+    //   改为太子变成狸猫、恶魔获得太子原本角色的能力。
+    if ((ra == 170 || rb == 170) && BOTC_RoleInPlay(132)) {
+        BOTC_PmStore(g_teller, "【狸猫×科学怪人】若这是科学怪人获得狸猫能力的恶魔与太子交换，" +
+            "改为太子变成狸猫、恶魔获得太子原本角色的能力。请说书人按此裁定。");
+    }
     g_tokOn[(((g_teller * 14) + a) * 256) + 218] = true;
     g_tokOn[(((g_teller * 14) + b) * 256) + 218] = true;
     BOTC_GrimRender(g_teller);
@@ -41911,10 +42157,11 @@ void BOTC_LimaoSpyPick (int role) {
     BOTC_PmStore(g_teller, "【狸猫】间谍变为狸猫；狸猫变为「" + g_roleName[role] + "」。" );
 }
 
-// 【戏子（改）· 在场互斥】目前已实装：间谍 18 / 镜像双子 64 / 寡妇 75 / 召唤师 150 / 蛊雕 162。
+// 【戏子（改）· 在场互斥】目前已实装：间谍 18 / 教父 39 / 镜像双子 64 / 麻脸巫婆 67 / 寡妇 75 /
+//   提线木偶 93 / 堤丰之首 111 / 召唤师 150 / 卡扎力 135 / 蛊雕 162。
 // 亡魂、暴乱尚未有可确认的角色 ID，不能凭空套用其他身份。
 bool BOTC_ActorJinxRole (int r) {
-    return r == 18 || r == 64 || r == 75 || r == 150 || r == 162;
+    return r == 18 || r == 39 || r == 64 || r == 67 || r == 75 || r == 93 || r == 111 || r == 135 || r == 150 || r == 162;
 }
 
 bool BOTC_ActorJinxConflict (int r, int exceptSeat) {
@@ -43125,6 +43372,7 @@ bool BOTC_MorticianExecTransform (int deadSeat) {
     int targetRole;
     int alive;
     int i;
+    int hdCount;
     if (deadSeat < 2 || deadSeat > 13 || !g_seatOn[deadSeat]) { return false; }
     if (!BOTC_SeatDead(deadSeat)) { return false; }
     mort = g_nomFromOf[deadSeat];
@@ -43170,6 +43418,21 @@ bool BOTC_MorticianExecTransform (int deadSeat) {
     if (demonRole < 0 || BOTC_RoleTeam(demonRole) != 3) { return false; }
     g_demonKind = demonRole;
     BOTC_PromoteTo(mort);
+    // 【相克 · 入殓师 × 哈迪寂亚】（INDEX 160）：出现两名存活哈迪寂亚时，入殓师变回入殓师但保持邪恶。
+    if (demonRole == 87) {
+        hdCount = 0;
+        for (i = 2; i <= 13; i += 1) {
+            if (g_seatOn[i] && !BOTC_SeatDead(i) && BOTC_SeatTrueRole(i) == 87) { hdCount = hdCount + 1; }
+        }
+        if (hdCount >= 2) {
+            BOTC_SetSeatRole(g_teller, mort, 166);
+            BOTC_SetSeatRole(g_who[mort], mort, 166);
+            g_tokOn[(((g_teller * 14) + mort) * 256) + 15] = true;
+            BOTC_SeatStateSync();
+            BOTC_ChangeRoleMsg(mort, 166);
+            BOTC_PmStore(g_teller, "【入殓师×哈迪寂亚】出现两名存活哈迪寂亚 → 入殓师变回入殓师（阵营保持邪恶）。");
+        }
+    }
     BOTC_PmStore(g_teller, "【入殓师】" + BOTC_NameStr(mort) + " 提名处决的恶魔死亡 → 当场继承，变成邪恶的「"
         + g_roleName[demonRole] + "」。");
     return true;
@@ -48734,6 +48997,10 @@ bool BOTC_VizierDayImmune (int q) {
     if (BOTC_SeatDead(q)) {
         return false;
     }
+    // 【相克 · 魔术师 × 维齐尔】（INDEX 039）：魔术师免疫维齐尔的能力。
+    if (BOTC_SeatTrueRole(q) == 136) {
+        return false;
+    }
     if (!g_tokOn[(((g_teller * 14) + q) * 256) + 166]) {
         return false;
     }
@@ -54120,6 +54387,10 @@ void BOTC_HdResolve () {
     int i;
     int t;
     int nLive;
+    int hdSeat;
+    int mmSeat;
+    int demonCnt;
+    int scarletSeat;
     if (!g_hdActive) {
         return;
     }
@@ -54153,6 +54424,26 @@ void BOTC_HdResolve () {
             }
         }
         BOTC_PmStore(g_teller, "【哈迪寂亚】三个人都选了「活着」→ 三个人全部死亡。");
+        // 【相克 · 主谋】（INDEX 001）：哈迪寂亚死于处决且主谋存活时，三人都选存活 → 邪恶获胜。
+        hdSeat = 0;
+        for (i = 2; i <= 13; i += 1) {
+            if (g_seatOn[i] && BOTC_SeatTrueRole(i) == 87 && BOTC_SeatDead(i) && g_deadKind[i] == 3) {
+                hdSeat = i;
+                break;
+            }
+        }
+        if (hdSeat >= 2) {
+            mmSeat = 0;
+            for (i = 2; i <= 13; i += 1) {
+                if (g_seatOn[i] && BOTC_AbilityWorks(i, 42) && !BOTC_SeatDead(i)) {
+                    mmSeat = i;
+                    break;
+                }
+            }
+            if (mmSeat >= 2) {
+                BOTC_ShowWin(1, "主谋的阴谋得逞：哈迪寂亚死于处决，三名善良玩家都选择了存活，", "邪恶阵营获胜。");
+            }
+        }
     }
     // 按标记落生死：「死亡（哈迪寂亚）」→ 死；「复活（哈迪寂亚）」→ 存活（原本已死的复活）
     for (i = 0; i < 3; i += 1) {
@@ -54181,6 +54472,26 @@ void BOTC_HdResolve () {
     }
     BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【哈迪寂亚】结算完成：本夜死亡已记录，复活标记保留到天亮统一公布。");
+    // 【相克 · 红唇女郎 × 哈迪寂亚】（INDEX 074）：哈迪寂亚复活导致两名存活恶魔（其中之一由红唇转变）→ 红唇变回。
+    // 【相克 · 红唇女郎 × 方古】（INDEX 075）：同上，红唇不变恶魔 / 变回。
+    demonCnt = 0;
+    scarletSeat = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i] || BOTC_SeatDead(i)) { continue; }
+        if (BOTC_RoleTeam(BOTC_SeatTrueRole(i)) == 3) {
+            demonCnt = demonCnt + 1;
+            // 红唇女郎变成的恶魔：token 144 在位表示她原本是红唇
+            if (g_tokOn[(((g_teller * 14) + i) * 256) + 144]) { scarletSeat = i; }
+        }
+    }
+    if (demonCnt >= 2 && scarletSeat >= 2) {
+        BOTC_SetSeatRole(g_teller, scarletSeat, 19);
+        BOTC_SetSeatRole(g_who[scarletSeat], scarletSeat, 19);
+        g_tokOn[(((g_teller * 14) + scarletSeat) * 256) + 144] = false;
+        BOTC_SeatStateSync();
+        BOTC_ChangeRoleMsg(scarletSeat, 19);
+        BOTC_PmStore(g_teller, "【红唇×哈迪寂亚】出现两名存活恶魔 → 红唇女郎变回红唇女郎。");
+    }
     BOTC_HdHide();
 }
 
@@ -57173,6 +57484,13 @@ int BOTC_ClockmakerDist () {
     for (i = 2; i <= 13; i += 1) {
         if (!g_seatOn[i]) { continue; }
         if (BOTC_RoleTeam(BOTC_SeatTrueRole(i)) == 3) { dm = i; }
+    }
+    // 【相克 · 召唤师 × 钟表匠】（INDEX 080）：召唤师会被钟表匠当作恶魔。
+    if (dm < 2) {
+        for (i = 2; i <= 13; i += 1) {
+            if (!g_seatOn[i]) { continue; }
+            if (BOTC_SeatTrueRole(i) == 150 && BOTC_AbilityWorks(i, 150)) { dm = i; }
+        }
     }
     if (dm < 2) {
         return 0;
@@ -65002,6 +65320,8 @@ bool BOTC_SummonerLmCheck (int target, int role) {
 void BOTC_SummonerSummon (int p, int target, int role) {
     bool targetWasDead;
     int i;
+    int j;
+    int aliveDemons;
     int absentMinion;   // 【召唤师×姑获鸟】召唤师本人变成的不在场爪牙
     if (p < 1 || p > 13 || target < 2 || target > 13 || (role < 0 || role > 174)) {
         return;
@@ -65115,8 +65435,27 @@ void BOTC_SummonerSummon (int p, int target, int role) {
         }
     }
     BOTC_SummonerLmCheck(target, role);
+    // 【相克 · 召唤师 × 帽匠/卡扎力/麻脸巫婆】（INDEX 083/084/088）：
+    //   如果召唤师创造了第二名存活的恶魔，当晚的死亡由说书人决定。
+    aliveDemons = 0;
+    for (j = 2; j <= 13; j += 1) {
+        if (!g_seatOn[j] || BOTC_SeatDead(j)) { continue; }
+        if (BOTC_RoleTeam(BOTC_SeatTrueRole(j)) == 3) { aliveDemons = aliveDemons + 1; }
+    }
+    if (aliveDemons >= 2 && (BOTC_RoleInPlay(120) || BOTC_RoleInPlay(135) || BOTC_RoleInPlay(67))) {
+        BOTC_PmStore(g_teller, "【召唤师相克】召唤师创造了第二名存活恶魔 → 当晚死亡由说书人决定（请手动裁定当晚谁死）。");
+        BOTC_Notice(g_teller, "召唤师相克：今晚死亡由你决定。");
+    }
+    // 【相克 · 召唤师 × 堤丰之首】（INDEX 086）：召唤堤丰之首时，必须与一名爪牙相邻，另一侧玩家变邪恶爪牙。
+    if (role == 111) {
+        BOTC_PmStore(g_teller, "【召唤师×堤丰之首】堤丰之首（" + BOTC_NameStr(target) + "）必须与一名爪牙相邻；另一侧玩家会变成邪恶爪牙。请说书人确认座位安排。");
+    }
     g_summonerPending = false;
     g_summonerDone = true;
+    // 【相克 · 召唤师 × 侍臣/工程师】（INDEX 081/082）：存活召唤师失去能力或离场时，说书人获得召唤师能力。
+    if (BOTC_RoleInPlay(29) || BOTC_RoleInPlay(78)) {
+        BOTC_PmStore(g_teller, "【召唤师×侍臣/工程师】若召唤师失去能力或离场，说书人需手动获得召唤师能力（请使用赋予工具）。");
+    }
     g_awake[target] = false;
     g_autoWoke[target] = false;
     g_testWoke[target] = false;
@@ -65193,6 +65532,14 @@ void BOTC_ComboResolve (int p) {
         return;
     }
     if (r == 150) {
+        // 【相克 · 召唤师 × 罂粟】（INDEX 089）：第三夜罂粟存活时，召唤师只选恶魔角色，说书人选目标。
+        if (g_nightNum >= 3 && BOTC_PoppyActive()) {
+            BOTC_PmStore(g_teller, "【召唤师×罂粟】罂粟种植者在第三夜存活 → 召唤师选了恶魔角色（" + g_roleName[role] + "），请说书人决定哪名玩家变成该恶魔。");
+            BOTC_Notice(g_teller, "召唤师×罂粟：请手动指定目标玩家。");
+            g_summonerPending = true;
+            g_summonerRoleSel = role;
+            return;
+        }
         if (!BOTC_SummonerCanUseRole(role)) {
             if (g_nightNum == 2) {
                 BOTC_Notice(g_who[p], "召唤师在第二个夜晚只能召唤普卡；若典狱长在剧本中，也可以召唤典狱长。");
@@ -65275,8 +65622,15 @@ void BOTC_OgreResolve (int p, int target) {
     if (targetAlign < 0) {
         targetAlign = 0;
     }
-    // 间谍真身本来就是邪恶、陌客真身本来就是善良，直接按真身算即可。
+    // 【相克 · 陌客 × 食人魔】（INDEX 061）：陌客被当作邪恶时，食人魔应得知自己转变为邪恶。
+    // 【相克 · 蛊雕 × 食人魔】（INDEX 172）：蛊毒玩家被当作邪恶的蛊雕时，食人魔应得知自己转变为邪恶。
     learnEvil = false;
+    if (BOTC_SeatTrueRole(target) == 15 && targetAlign == 1) {
+        learnEvil = true;
+    }
+    if (g_tokOn[(((g_teller * 14) + target) * 256) + 198] && targetAlign == 1) {
+        learnEvil = true;
+    }
     // 相克：麻脸巫婆创造的邪恶食人魔不能通过自身能力变回善良。
     hagCreated = g_tokOn[(((g_teller * 14) + p) * 256) + 74];
     if (hagCreated && BOTC_SeatAlign(p) == 1 && targetAlign == 0) {
@@ -80804,6 +81158,10 @@ bool BOTC_PoliticianAsk (int side, string why1, string why2) {
         if (!BOTC_AbilityWorks(i, 97)) {
             continue;
         }
+        // 【相克 · 麻脸巫婆 × 政客】（INDEX 113）：被麻脸巫婆创造的邪恶政客不能因自身能力转变为善良。
+        if (g_tokOn[(((g_teller * 14) + i) * 256) + 74] && BOTC_SeatAlign(i) == 1) {
+            continue;
+        }
         // 提线木偶 / 悟道者就算被说书人赋予了政客能力也不算「负责的政客」。
         if (BOTC_IsMarionette(i)) {
             continue;
@@ -82525,11 +82883,16 @@ void BOTC_HideAllUI () {
         DialogSetVisible(g_tipBtnDlg[p], PlayerGroupAll(), false);
         DialogSetVisible(g_noteBtnDlg[p], PlayerGroupAll(), false);
         DialogSetVisible(g_claimBtnDlg[p], PlayerGroupAll(), false);
-        // 【竞选角色】选板页也要能点（用户 2026-11-11 二改）：入口按钮保留，只收面板
+        // 【玩家配置】选板页也要能点（用户 2026-11-11 二改）：入口按钮保留，只收面板
         DialogSetVisible(g_jrBtnDlg[p], PlayerGroupSingle(p), true);
         if (g_jrDlg[p] != 0) {
             DialogSetVisible(g_jrDlg[p], PlayerGroupAll(), false);
         }
+        // 【积分商店】（用户 2026-12-11）：选板页一并收起，只留【玩家配置】入口。
+        if (g_shopDlg[p] != 0) {
+            DialogSetVisible(g_shopDlg[p], PlayerGroupAll(), false);
+        }
+        g_shopOn[p] = 0;
         // 【游戏配置】（用户 2026-11-17）：所有玩家的入口先全收，选板页由 BOTC_CfgBtnRender 统一放出
         if (g_cfgBtnDlg[p] != 0) {
             DialogSetVisible(g_cfgBtnDlg[p], PlayerGroupAll(), false);
@@ -99670,8 +100033,25 @@ void BOTC_AlcBorrowOpen (int p) {
     if (!BOTC_RoleInPlay(18) || !BOTC_RoleInPlay(75)) {
         BOTC_PmStore(g_teller, "【炼金术士×间谍/寡妇】按相克规则，炼金术士不能借用间谍或寡妇的能力；若本应获得该能力，改为该角色一定在场（可手工调整魔典）。");
     }
+    // 【炼金术士 × 街头风琴手】（INDEX 120）：若炼金获得街头风琴手能力，街头风琴手一定在场；
+    //   若两者都清醒，改为都醉酒。街头风琴手是镇民不在爪牙面板中，此处仅提示说书人注意。
+    if (BOTC_RoleInPlay(140)) {
+        BOTC_PmStore(g_teller, "【炼金术士×街头风琴手】若炼金获得街头风琴手能力，街头风琴手一定在场；若两者都清醒，改为都醉酒。");
+    }
+    // 【炼金术士 × 召唤师】（INDEX 092）：炼金获得召唤师能力时不获得伪装；只选恶魔角色，由说书人决定目标玩家。
+    if (BOTC_RoleInPlay(150)) {
+        BOTC_PmStore(g_teller, "【炼金术士×召唤师】炼金获得召唤师能力时不获得伪装；只选恶魔角色，由说书人决定哪名玩家变成邪恶恶魔。若炼金在选择前死亡，邪恶阵营获胜。");
+    }
+    // 【炼金术士 × 蛊雕】（INDEX 170）：本应获得蛊雕能力时，改为蛊雕一定在场。
+    if (BOTC_RoleInPlay(162)) {
+        BOTC_PmStore(g_teller, "【炼金术士×蛊雕】若炼金本应获得蛊雕能力，改为蛊雕一定在场；每次处决后炼金可公开猜测蛊雕，猜对则恶魔当晚必须选择蛊雕。");
+    }
+    // 【炼金术士 × 主谋】（INDEX 047）：本应获得主谋能力时，改为主谋一定不在场。
+    if (BOTC_RoleInPlay(42)) {
+        BOTC_PmStore(g_teller, "【炼金术士×主谋】若炼金本应获得主谋能力，改为主谋一定不在场（请说书人确保恶魔不是主谋）。");
+    }
     for (q = 0; q < 64; q += 1) {
-        if (BOTC_RoleTeam(g_gridSlot[q]) != 2 || g_gridSlot[q] == 18 || g_gridSlot[q] == 75) {
+        if (BOTC_RoleTeam(g_gridSlot[q]) != 2 || g_gridSlot[q] == 18 || g_gridSlot[q] == 75 || g_gridSlot[q] == 162) {
             DialogControlSetVisible(g_pickBtn[q], PlayerGroupSingle(g_teller), false);
             DialogControlSetVisible(g_pickIcon[q], PlayerGroupSingle(g_teller), false);
             DialogControlSetVisible(g_pickName[q], PlayerGroupSingle(g_teller), false);
@@ -103219,6 +103599,9 @@ void BOTC_MarionetteSeatAlign () {
         return;
     }
     dm = BOTC_FindDemon();
+    if (dm < 2 && g_lmOn && g_lmSeat >= 2) {
+        dm = g_lmSeat;                        // 小怪宝局：照看人就是恶魔锚点
+    }
     if (dm < 2) {
         dm = BOTC_SeatOfRole(111);            // 小怪宝局：没有真恶魔，小怪宝就是恶魔锚点
     }
@@ -111082,6 +111465,7 @@ void BOTC_Init () {
     BOTC_BuildArt();           // 【拓展阅读】入口在规则百科里，压在规则百科之上
     for (p = 1; p <= 13; p += 1) {
         BOTC_BuildJoinRole(p);
+        BOTC_BuildShop(p);
         BOTC_BuildNotes(p);
     }
     // 【面板层级】（用户 2026-11-06）：【添加传奇角色】按钮和弹窗放到最后建，
