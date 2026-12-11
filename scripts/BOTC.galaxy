@@ -2004,7 +2004,6 @@ int[14]     g_hagCandRole;      // 候选目标的击杀来源角色ID（恶魔�
 bool[14]    g_hagBlocked;       // 第①步说书人选择「阻止不死」的目标座位
 bool        g_hagAllBlock;      // 第①步「全部阻止」按钮已点击
 bool        g_hagPhase;         // 生死无常正在跑（所有夜序完毕后插入的步骤）
-bool        g_hagDemonKillNow;  // 【需求3】：正在跑"立即造成恶魔死亡"弹窗（必须留下至少一名存活恶魔）
 int[12]     g_hagExtraList;     // 第②步说书人选择的额外死亡座位列表
 int         g_hagExtraN;        // 第②步额外死亡数量
 int         g_cannSeat;         // 食人族坐在哪（0 = 没有）
@@ -14311,7 +14310,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     // 【生死无常 · 全部阻止】按钮（只在麻脸巫婆第①步弹窗时显示）
     if (c == g_taotieHagAll && g_hagPhase && g_hagCandN > 0) {
         g_hagAllBlock = true;
-        BOTC_PmStore(g_teller, "【麻脸巫婆】你选择了全部阻止：今晚所有候选目标都不会被恶魔攻击杀死。");
+        BOTC_PmStore(g_teller, "【提醒】麻脸巫婆：你选择了全部阻止，今晚所有候选目标都不会被恶魔攻击杀死。");
         // 关闭面板，自动弹第②步
         g_taotieOpen[p] = false;
         g_skillPicking[p] = false;
@@ -76400,15 +76399,15 @@ void BOTC_DemonStrike (int src, int srcRole, int q, bool selfPromote) {
         }
         // 检查是否会被保护（简化判断：士兵免疫、僧侣保护、DeathBlocker）
         if (BOTC_AbilityWorks(q, 11)) {
-            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(q) + " 是士兵，免疫恶魔的刀 → 不记入生死无常候选。");
+            BOTC_PmStore(g_teller, "【提醒】麻脸巫婆：" + BOTC_NameStr(q) + " 是士兵，免疫恶魔的刀，不记入生死无常候选。");
             return;
         }
         if (g_nightMonk == q) {
-            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(q) + " 被僧侣保护住了 → 不记入生死无常候选。");
+            BOTC_PmStore(g_teller, "【提醒】麻脸巫婆：" + BOTC_NameStr(q) + " 被僧侣保护住了，不记入生死无常候选。");
             return;
         }
         if (BOTC_DeathBlocker(q, 1, 1, false) != "") {
-            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(q) + " 有免死保护 → 不记入生死无常候选。");
+            BOTC_PmStore(g_teller, "【提醒】麻脸巫婆：" + BOTC_NameStr(q) + " 有免死保护，不记入生死无常候选。");
             return;
         }
         // 目标会被恶魔杀死 → 记入候选，同时记录击杀来源座位和角色（用于需求2：还原成对应恶魔造成的死亡）
@@ -76417,7 +76416,7 @@ void BOTC_DemonStrike (int src, int srcRole, int q, bool selfPromote) {
             g_hagCandN = g_hagCandN + 1;
             g_hagCandSrc[q] = src;          // 记录哪只恶魔砍的
             g_hagCandRole[q] = srcRole;      // 记录恶魔角色ID
-            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(q) + " 被 " + BOTC_NameStr(src) + "（" + BOTC_RoleNameSafe(srcRole) + "）刀命中（候选目标，待生死无常决定）。");
+            BOTC_PmStore(g_teller, "【信息】麻脸巫婆：" + BOTC_NameStr(q) + " 被 " + BOTC_NameStr(src) + "（" + BOTC_RoleNameSafe(srcRole) + "）刀命中（候选目标，待生死无常决定）。");
         }
         return;
     }
@@ -77676,10 +77675,7 @@ void BOTC_HagApplyReal (int who, int role) {
 //   【改版 2026-12-11】不再立刻弹窗，等所有恶魔行动结束后统一插入「生死无常」步骤：
 //     ① 多选阻止哪些恶魔目标不死（如果有目标）
 //     ② 多选任意玩家造成额外死亡（可取消）
-//   【新增 2026-12-11】：造恶魔的当晚立即弹窗多选恶魔玩家死亡（必须留下至少一名存活恶魔），点取消则不选
 void BOTC_HagDemonCheck (int role) {
-    int q;
-    int demonN;
     if ((role < 0 || role > 174)) {
         return;
     }
@@ -77687,34 +77683,7 @@ void BOTC_HagDemonCheck (int role) {
         return;
     }
     g_hagNoDemonKill = true;
-    BOTC_PmStore(g_teller, "【麻脸巫婆】她造出了一只恶魔（" + g_roleName[role] + "）→ 今晚恶魔自己的刀**不立即结算**，等所有恶魔行动结束后再由你在「生死无常」里决定谁被阻止死亡、谁被额外杀死。");
-    // 【需求3】：立即弹窗多选恶魔玩家死亡（必须留下至少一名存活恶魔）
-    demonN = 0;
-    for (q = 2; q <= 13; q += 1) {
-        if (!g_seatOn[q]) {
-            continue;
-        }
-        if (BOTC_SeatDead(q)) {
-            continue;
-        }
-        if (BOTC_RoleTeam(BOTC_SeatTrueRole(q)) == 3) {
-            demonN = demonN + 1;
-        }
-    }
-    if (demonN >= 2) {
-        // 至少有两名存活恶魔 → 弹窗让说书人多选恶魔死亡
-        BOTC_HagDemonKillOpen(demonN);
-    }
-}
-
-// 【需求3】：造恶魔当晚立即弹窗，多选要让麻脸巫婆额外杀死的恶魔（必须留下至少一名存活恶魔）
-void BOTC_HagDemonKillOpen (int demonN) {
-    int cp;
-    cp = g_teller;
-    BOTC_TaotieOpen(1);
-    libNtve_gf_SetDialogItemText(g_taotieTitle, StringToText("【麻脸巫婆 · 立即造成恶魔死亡】多选要杀死的恶魔玩家（必须留下至少一名存活恶魔）"), PlayerGroupSingle(cp));
-    BOTC_Notice(cp, "【麻脸巫婆】现在请多选要让她立即杀死的恶魔玩家（必须留下至少一名存活恶魔；点【无】则不杀死任何恶魔）。当前场上有 " + IntToString(demonN) + " 名存活恶魔。");
-    g_hagPhase = true;
+    BOTC_PmStore(g_teller, "【提醒】麻脸巫婆造出了一只恶魔（" + g_roleName[role] + "）。今晚恶魔自己的刀不立即结算；等所有恶魔行动结束后，夜序会自动插入「生死无常」步骤，由你多选阻止哪些恶魔目标不死、多选任意玩家造成额外死亡。详细规则请按弹窗提示操作。");
 }
 
 // 【生死无常 · 第①步弹窗】：多选原本要被恶魔杀死的目标，选择要阻止谁不死
@@ -77732,7 +77701,7 @@ void BOTC_HagPhase1Open () {
     cp = g_teller;
     BOTC_TaotieOpen(1);   // p=1 是说书人那一格
     libNtve_gf_SetDialogItemText(g_taotieTitle, StringToText("【生死无常 · 阻止恶魔】点选要阻止死亡的目标（默认不选 = 全部正常死亡）"), PlayerGroupSingle(cp));
-    BOTC_Notice(cp, "【麻脸巫婆 · 生死无常】今晚以下玩家会被恶魔刀命中：请在圆桌上点选要阻止谁不死；不点的目标会正常死亡。也可以点【全部阻止】一次性阻止所有目标。");
+    BOTC_Notice(cp, "【提醒】麻脸巫婆 · 生死无常：今晚以下玩家会被恶魔刀命中。请在圆桌上点选要阻止谁不死；不点的目标会正常死亡。也可以点【全部阻止】一次性阻止所有目标。");
     // 显示「全部阻止」按钮
     DialogControlSetVisible(g_taotieHagAll, PlayerGroupSingle(cp), true);
     // 列出候选目标供说书人参考
@@ -77750,7 +77719,7 @@ void BOTC_HagPhase2Open () {
     cp = g_teller;
     BOTC_TaotieOpen(1);
     libNtve_gf_SetDialogItemText(g_taotieTitle, StringToText("【生死无常 · 造成死亡】多选要让麻脸巫婆额外杀死的玩家（可点【无】取消）"), PlayerGroupSingle(cp));
-    BOTC_Notice(cp, "【麻脸巫婆 · 生死无常】现在请多选要让麻脸巫婆额外杀死的玩家；点【无】则不额外造成任何死亡。");
+    BOTC_Notice(cp, "【提醒】麻脸巫婆 · 生死无常：现在请多选要让麻脸巫婆额外杀死的玩家；点【无】则不额外造成任何死亡。");
     // 隐藏「全部阻止」按钮
     DialogControlSetVisible(g_taotieHagAll, PlayerGroupSingle(cp), false);
     g_hagPhase = true;
@@ -77772,14 +77741,14 @@ void BOTC_HagResolve () {
         }
         // 如果点了「全部阻止」按钮，或者该目标被单独选中阻止
         if (g_hagAllBlock || g_hagBlocked[i]) {
-            BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(i) + " 被阻止了恶魔的攻击，今晚不会因此死亡。");
+            BOTC_PmStore(g_teller, "【结果】麻脸巫婆：" + BOTC_NameStr(i) + " 被阻止了恶魔的攻击，今晚不会因此死亡。");
             blockedN = blockedN + 1;
         }
         else {
             // 恶魔刀原本要杀的目标 → 还原成对应恶魔造成的死亡（保留原恶魔的死因来源）
             if (!BOTC_SeatDead(i)) {
                 BOTC_MarkDeathQuietSrc(i, 1, 1, g_hagCandRole[i]);
-                BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(i) + " 被 " + BOTC_NameStr(g_hagCandSrc[i]) + "（" + BOTC_RoleNameSafe(g_hagCandRole[i]) + "）攻击死亡。");
+                BOTC_PmStore(g_teller, "【结果】麻脸巫婆：" + BOTC_NameStr(i) + " 被 " + BOTC_NameStr(g_hagCandSrc[i]) + "（" + BOTC_RoleNameSafe(g_hagCandRole[i]) + "）攻击死亡。");
                 killN = killN + 1;
             }
         }
@@ -77797,7 +77766,7 @@ void BOTC_HagResolve () {
             continue;
         }
         BOTC_MarkDeathByTok(q, 93);
-        BOTC_PmStore(g_teller, "【麻脸巫婆】" + BOTC_NameStr(q) + " 死于她的能力（死亡（麻脸巫婆））。");
+        BOTC_PmStore(g_teller, "【结果】麻脸巫婆：" + BOTC_NameStr(q) + " 死于她的能力（死亡（麻脸巫婆））。");
         killN = killN + 1;
     }
     // 清空生死无常状态
@@ -77815,7 +77784,7 @@ void BOTC_HagResolve () {
         g_hagExtraList[i] = 0;
     }
     if (killN == 0) {
-        BOTC_PmStore(g_teller, "【麻脸巫婆】今晚没有任何人死亡。");
+        BOTC_PmStore(g_teller, "【结果】麻脸巫婆：今晚没有任何人死亡。");
     }
     BOTC_CheckWin();
 }
