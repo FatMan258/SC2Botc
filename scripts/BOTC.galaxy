@@ -2842,6 +2842,8 @@ int[14]     g_shopColorBuy;   // 【彩色名称】商品购买按钮（已购�
 int[14]     g_shopCloseBtn;
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_shopOn;          // 面板是否打开
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+bool[14]    g_shopPtWarned;    // 「积分不足 1000，无法购买【彩色名称】。」已播报过一次（选剧本页走公聊去重）
 int[16]     g_dealJoin;       // 本局随机配板读到的竞选选项（下标 = 逻辑格）
 int[14]     g_grimSeat;
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
@@ -6247,8 +6249,9 @@ void BOTC_IntroBegin () {
     //   IntroCanColor / IntroColorRender 等任何一步出错，玩家至少还能看到取名框，不会满屏无按钮。
     DialogSetVisible(g_introDlg, PlayerGroupAll(), true);
     BOTC_HideAllUI();
-    DialogSetVisible(g_menuBtnDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_preDlg, PlayerGroupAll(), false);
+    // 【取名阶段保留菜单按钮】（用户 2026-12-12）：右上角菜单按钮始终显示，玩家可随时离开 / 返回大厅。
+    DialogSetVisible(g_menuBtnDlg, PlayerGroupAll(), true);
     for (p = 1; p <= 13; p += 1) {
         DialogSetVisible(g_jrBtnDlg[p], PlayerGroupAll(), false);
         // 20 秒取名期间只隐藏聊天框贴图与边框，不用文字底图遮住播报内容。
@@ -18024,6 +18027,7 @@ void BOTC_ShopClose (int p) {
         return;
     }
     g_shopOn[p] = 0;
+    g_shopPtWarned[p] = false;       // 下次再打开商店时，积分不足提示可重新触发一次
     DialogSetVisible(g_shopDlg[p], PlayerGroupAll(), false);
 }
 
@@ -18057,7 +18061,18 @@ void BOTC_ShopBuyColor (int p) {
     bk = g_bank[p];
     pt = BOTC_StatsPointGet(bk);
     if (pt < 1000) {
-        BOTC_Notice(p, "积分不足 1000，无法购买【彩色名称】。");
+        // 【选剧本页 · 同一提示每人只触发一次】（用户 2026-12-12）：面板打开期间（选剧本页）
+        //   走公聊并去重；游戏内不再触发商店，走默认 BOTC_Notice 私聊频道、仅本人可见。
+        if (g_shopOn[p] == 1) {
+            if (g_shopPtWarned[p]) {
+                return;
+            }
+            g_shopPtWarned[p] = true;
+            BOTC_PubAnnounce("<c val=\"FFD700\">【积分商店】</c>" + "积分不足 1000，无法购买【彩色名称】。");
+        }
+        else {
+            BOTC_Notice(p, "积分不足 1000，无法购买【彩色名称】。");
+        }
         return;
     }
     BOTC_StatsPointAdd(bk, -1000);
@@ -21753,6 +21768,7 @@ void BOTC_ResetGameVars () {
         }
         // 【积分商店】（用户 2026-12-11）：新一局同样收起；购买记录存在 bank，跨局保留。
         g_shopOn[i] = 0;
+        g_shopPtWarned[i] = false;
         if (g_shopDlg[i] != 0) {
             DialogSetVisible(g_shopDlg[i], PlayerGroupAll(), false);
         }
@@ -38203,41 +38219,42 @@ string BOTC_TokTabName (int q) {
 
 void BOTC_BuildTok () {
     int t;
-    DialogCreate(1053, 594, c_anchorRight, 150, -70, false);      // token 面板：一页 5 行（35 格），多的翻页（用户 2026-09-20）
+    DialogCreate(1320, 790, c_anchorRight, 150, -70, false);      // token 面板：一页 5 行（35 格），多的翻页（用户 2026-09-20）
+    //   【放大弹窗与格子】（用户 2026-12-12）：原 1053×594 按钮太小、长名省略号、最右分类被切
     g_tokDlg = DialogLastCreated();
     DialogSetVisible(g_tokDlg, PlayerGroupAll(), false);
-    g_tokTitle = BOTC_NewLabel(g_tokDlg, 440, 30, 14, 7, StringToText("添加 token"));
-    BOTC_NewLabel(g_tokDlg, 96, 30, 468, 10, StringToText("搜索 token"));
-    g_tokFindEdit = BOTC_NewEdit(g_tokDlg, 270, 40, 570, 2);
-    g_tokFindClear = BOTC_NewButton(g_tokDlg, 92, 30, 848, 5, "清空搜索");
-    g_tokClose = BOTC_NewButton(g_tokDlg, 92, 30, 948, 5, "关闭");
+    g_tokTitle = BOTC_NewLabel(g_tokDlg, 500, 34, 16, 8, StringToText("添加 token"));
+    BOTC_NewLabel(g_tokDlg, 110, 34, 590, 10, StringToText("搜索 token"));
+    g_tokFindEdit = BOTC_NewEdit(g_tokDlg, 330, 44, 700, 5);
+    g_tokFindClear = BOTC_NewButton(g_tokDlg, 110, 34, 1045, 8, "清空搜索");
+    g_tokClose = BOTC_NewButton(g_tokDlg, 110, 34, 1165, 8, "关闭");
     for (t = 1; t <= 13; t += 1) {
         g_tokFind[t] = "";
     }
-    // 一格 160×92：上半 48×48 的图、下半一行小字；7 列 × 3 行
+    // 一格 182×124：上半 43×43 的图、下半一行小字；7 列 × 5 行
     //   隐形槽（18）不占格子，位置由 BOTC_TokRender 按「他实际能看到的第几个」重排
     for (t = 0; t < 256; t += 1) {
-        g_tokBtn[t] = BOTC_NewButton(g_tokDlg, 83, 83, 11 + ((t % 7) * 148), 46 + ((t / 7) * 86), "");
+        g_tokBtn[t] = BOTC_NewButton(g_tokDlg, 140, 120, 14 + ((t % 7) * 182), 50 + ((t / 7) * 124), "");
         libNtve_gf_CreateDialogItemImage(g_tokDlg, 43, 43, c_anchorCenter, 0, 0, StringToText(""), null, c_triggerImageTypeNormal, true, Color(100, 100, 100), c_triggerBlendModeNormal);
         g_tokIconCtl[t] = DialogControlLastCreated();
         DialogControlSetSize(g_tokIconCtl[t], PlayerGroupAll(), 43, 43);
         libNtve_gf_SetDialogItemAcceptMouse(g_tokIconCtl[t], false, PlayerGroupAll());
         libNtve_gf_SetDialogItemImage(g_tokIconCtl[t], "botc_blank.dds", PlayerGroupAll());
         DialogControlSetVisible(g_tokIconCtl[t], PlayerGroupAll(), false);
-        g_tokLbl[t] = BOTC_NewLabel(g_tokDlg, 144, 18, 11 + ((t % 7) * 148), 96 + ((t / 7) * 86), StringToText(""));
+        g_tokLbl[t] = BOTC_NewLabel(g_tokDlg, 170, 24, 14 + ((t % 7) * 182), 100 + ((t / 7) * 124), StringToText(""));
         libNtve_gf_SetDialogItemStyle(g_tokLbl[t], "ModLeftSize16", PlayerGroupAll());
         libNtve_gf_SetDialogItemAcceptMouse(g_tokLbl[t], false, PlayerGroupAll());
         DialogControlSetVisible(g_tokLbl[t], PlayerGroupAll(), false);
     }
     // 翻页那一行（上下页 + 页码）
-    g_tokPrev = BOTC_NewButton(g_tokDlg, 180, 27, 11, 491, "上一页");
-    g_tokNext = BOTC_NewButton(g_tokDlg, 180, 27, 862, 491, "下一页");
-    g_tokPageLbl = BOTC_NewLabel(g_tokDlg, 630, 30, 212, 491, StringToText("第 1 / 1 页"));
+    g_tokPrev = BOTC_NewButton(g_tokDlg, 220, 34, 14, 684, "上一页");
+    g_tokNext = BOTC_NewButton(g_tokDlg, 220, 34, 1086, 684, "下一页");
+    g_tokPageLbl = BOTC_NewLabel(g_tokDlg, 630, 34, 345, 684, StringToText("第 1 / 1 页"));
     libNtve_gf_SetDialogItemStyle(g_tokPageLbl, "ModLeftSize16", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_tokPageLbl, false, PlayerGroupAll());
-    g_tokClear = BOTC_NewButton(g_tokDlg, 190, 30, 11, 538, "清除全部");
+    g_tokClear = BOTC_NewButton(g_tokDlg, 220, 36, 14, 736, "清除全部");
     for (t = 0; t < 8; t += 1) {
-        g_tokTabBtn[t] = BOTC_NewButton(g_tokDlg, 98, 30, 211 + t * 104, 538, BOTC_TokTabName(t));
+        g_tokTabBtn[t] = BOTC_NewButton(g_tokDlg, 120, 36, 270 + t * 128, 736, BOTC_TokTabName(t));
     }
 }
 
@@ -83785,6 +83802,7 @@ void BOTC_HideAllUI () {
             DialogSetVisible(g_shopDlg[p], PlayerGroupAll(), false);
         }
         g_shopOn[p] = 0;
+        g_shopPtWarned[p] = false;
         // 【游戏配置】（用户 2026-11-17）：所有玩家的入口先全收，选板页由 BOTC_CfgBtnRender 统一放出
         if (g_cfgBtnDlg[p] != 0) {
             DialogSetVisible(g_cfgBtnDlg[p], PlayerGroupAll(), false);
@@ -103804,8 +103822,9 @@ void BOTC_TokRender (int ob) {
             k = k + 1;
             continue;
         }
-        x = 11 + ((n % 7) * 148);
-        y = 46 + ((n / 7) * 86);
+        // 格子步长跟随 BOTC_BuildTok 的放大版（用户 2026-12-12：148/86 → 182/124）
+        x = 14 + ((n % 7) * 182);
+        y = 50 + ((n / 7) * 124);
         DialogControlSetPosition(g_tokBtn[t], PlayerGroupSingle(ob), c_anchorTopLeft, x, y);
         if (g_tokIcon[t] == "") {
             // 还没有图的 token（处决 / 善良 / 邪恶）：整格只显示名字
@@ -103817,10 +103836,10 @@ void BOTC_TokRender (int ob) {
                 s = g_tokName[t];
             }
             w = StringLength(s) * 16;
-            if (w > 144) {
-                w = 144;
+            if (w > 170) {
+                w = 170;
             }
-            DialogControlSetPosition(g_tokLbl[t], PlayerGroupSingle(ob), c_anchorTopLeft, x + ((144 - w) / 2), y + 32);
+            DialogControlSetPosition(g_tokLbl[t], PlayerGroupSingle(ob), c_anchorTopLeft, x + ((170 - w) / 2), y + 48);
             libNtve_gf_SetDialogItemText(g_tokLbl[t], StringToText(s), PlayerGroupSingle(ob));
         }
         else {
@@ -103833,19 +103852,19 @@ void BOTC_TokRender (int ob) {
                 libNtve_gf_SetDialogItemText(g_tokLbl[t], StringToText(s), PlayerGroupSingle(ob));
             }
             libNtve_gf_SetDialogItemImage(g_tokIconCtl[t], g_tokIcon[t], PlayerGroupSingle(ob));
-            DialogControlSetPosition(g_tokIconCtl[t], PlayerGroupSingle(ob), c_anchorTopLeft, x + 18, y + 7);   // 图标 X 偏移：56 → 20（用户 2026-09-19）
+            DialogControlSetPosition(g_tokIconCtl[t], PlayerGroupSingle(ob), c_anchorTopLeft, x + 48, y + 14);   // 图标居中到 140 宽按钮（格子放大后随动）
             DialogControlSetVisible(g_tokIconCtl[t], PlayerGroupSingle(ob), true);
             w = StringLength(s) * 16;
-            if (w > 43) {
-                w = (144 - w) / 2;
+            if (w > 170) {
+                w = (170 - w) / 2;
                 if (w < 0) {
                     w = 0;
                 }
             }
             else {
-                w = 18 + ((43 - w) / 2);      // 小字跟着图标居中（图标 X 偏移改成 20）
+                w = (170 - w) / 2;            // 小字整格居中（按钮加宽后不再跟图标偏移）
             }
-            DialogControlSetPosition(g_tokLbl[t], PlayerGroupSingle(ob), c_anchorTopLeft, x + w, y + 52);
+            DialogControlSetPosition(g_tokLbl[t], PlayerGroupSingle(ob), c_anchorTopLeft, x + w, y + 70);
         }
         DialogControlSetVisible(g_tokLbl[t], PlayerGroupSingle(ob), true);
         DialogControlSetVisible(g_tokBtn[t], PlayerGroupSingle(ob), true);
