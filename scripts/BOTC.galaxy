@@ -1508,6 +1508,7 @@ int         g_amneDoneNight;   // 失忆者首夜能力选择已经完成的夜�
 int[14]     g_cannDoneBy;     // 【食人族】每个座位今晚的能力选择是否已完成（存夜号；支持多名食人族）
 int         g_cannPending;     // 今天有玩家死于处决：夜里先给食人族发能力
 bool        g_poppyEvilPend;   // 罂粟种植者（或获得其能力者）死亡后待进行的邪恶互认
+bool        g_poppyManualOn;   // 已到罂粟互认夜序：说书人可连续选择收件人手动发送，点唤醒下一个结束
 int         g_poppyEvilNight;  // 这次互认属于第几夜（夜号对不上自动作废）
 int         g_poppyEvilWaitOrd;// 夜间死亡：以当时正在行动的夜序为界插到下一步；0 = 按罂粟自己的夜序；-1 = 立即
 int         g_cannPoisonSeat;  // 被「邪恶处决」自动中毒的食人族座位（0 = 没有）
@@ -1682,8 +1683,6 @@ int         g_teaQuietByDemon;// 那次死亡是否恶魔攻击
 int         g_teaQuietSrc;    // 那次死亡的来源角色
 bool        g_teaQuietForceZomb; // 本次死亡是否只穿透僵怖假死（恶魔求死用）
 bool[14]    g_teaDieOk;       // 说书人已裁定「这次可以死亡」→ 跳过茶艺师拦截
-bool[14]    g_cannFedEvilSet;// 食人族：已由说书人裁定「饱餐持有者是否邪恶」
-bool[14]    g_cannFedEvil;    // 食人族：说书人裁定的结果
 int[14]     g_gambleTarget;   // 赌徒（27）这次选了谁（等他在身份网格里点一个角色）
 bool[14]    g_gambleWait;     // 赌徒正在「猜角色」阶段（取消 / 天亮都要清掉）
 // 【黯月初升 · 第 3 批】造谣者（28）/ 侍臣（29）/ 教授（30）
@@ -1861,10 +1860,12 @@ bool[14]    g_boffinChosenBy;   // 每个来源是否已经选好能力与接收
 int[14]     g_boffinTargetBy;   // 每个来源当前把能力赋予哪名恶魔
 int[14]     g_boffinAnnouncedBy;// 每个来源已经通知过哪名恶魔
 int[14]     g_boffinPendingBy;  // 每个来源待确认的角色
+int[14]     g_boffinFirstNight; // 每个来源当前能力的首个可行动夜晚
 bool[196]   g_boffinDoneBy;     // 来源 × 接收者：这一夜该来源的借用能力是否已行动
 // 【科怪 × 哲学家 / 炼金术士】科怪把这两种能力给恶魔时，用独立附加能力，不改恶魔牌面。
 int[14]     g_bnestRoleBy;      // 每个科怪来源：嵌套选择的能力 + 1
 bool[14]    g_bnestChosenBy;    // 每个科怪来源是否已经完成嵌套选择
+int[14]     g_bnestFirstNight;  // 每个嵌套能力的首个可行动夜晚
 bool[196]   g_bnestDoneBy;      // 来源 × 接收者：嵌套能力今晚是否已经行动
 bool[14]    g_bnestActing;      // 当前正在使用科怪嵌套出来的能力
 int[14]     g_bnestSource;      // 当前嵌套能力来自哪个科怪来源
@@ -2350,9 +2351,6 @@ int[13]     g_boardBtn;
 int[13]     g_boardPic;
 int[13]     g_boardDiffP;       // 【剧本难度】玩家难度（红色，显示在板子按钮下方）
 int[13]     g_boardDiffS;       // 【剧本难度】说书人难度（红色，显示在板子按钮下方）
-int         g_boardPgPrev;       // 更多剧本：上一页
-int         g_boardPgNext;       // 更多剧本：下一页
-int         g_boardPgInfo;       // 更多剧本：页码文字
 bool        g_boardOpen;
 int         g_boardSel;           // 选板页当前打钩的剧本；0 = 尚未选择
 bool        g_boardStarting;      // 点开始后的 15 秒准备倒计时（逐秒更新）
@@ -2369,10 +2367,10 @@ int[14]     g_statSnapRc;         // 快照 · 说书人评分次数
 int[14]     g_statSnapRep;        // 快照 · 声望
 bool[14]    g_statSavePend;       // 【延后保存】结算先记内存，之后的心跳逐人 BankSave
 int         g_boardCount;
-int         g_boardPage;          // 选板页一级分类：1 = 官方剧本，2 = 更多剧本
-int         g_boardMorePage;      // 「更多剧本」第几页（每页 12 格，目前 2 页）
+int         g_boardPage;          // 选板页一级分类：1 = 官方剧本，2 = 民间剧本，3 = 华灯初上
 int         g_boardTabOfficial;    // 【官方剧本】分类按钮
-int         g_boardTabMore;        // 【更多剧本】分类按钮
+int         g_boardTabFolk;        // 【民间剧本】分类按钮
+int         g_boardTabHuadeng;     // 【华灯初上】分类按钮
 int         g_seatInfoLbl;         // 当前参与人数（只读，按实际在场人数自动刷新）
 int         g_board;
 int[15]     g_boardVote;
@@ -3078,7 +3076,7 @@ void   BOTC_HagBelieve (int role);
 int    BOTC_CannSeat ();                       // 【食人族（74）】坐在哪（0 = 没有）
 int    BOTC_CannAbilitySeat ();                // 借到食人族（74）能力的座位（0 = 没有）
 void   BOTC_CannSync ();                       // 食人族持续检测：同步「饱餐 / 中毒（食人族）」两枚标记
-bool   BOTC_CannFedBad ();                     // 饱餐持有者是否按邪恶结算（间谍取裁定；陌客按真实阵营）
+bool   BOTC_CannFedBad ();                     // 饱餐持有者是否按邪恶结算（统一取真实阵营）
 void   BOTC_DeadVoteSync ();                   // 死人票：同步「投票标记」内部 token（所有人不可见）
 void   BOTC_DeadVoteMarkClear (int q);         // 死人票已用 / 复活：移除该座位的投票标记
 void   BOTC_CannOpen (int kind);               // 弹身份网格：只挑恶魔（疯子）
@@ -3338,6 +3336,7 @@ void   BOTC_GoonRelease (int holder);   // 莽夫死亡 / 离场：撤掉他给�
 bool   BOTC_GoonChosenTonight (int p);  // 这个人今夜是不是某一名莽夫的首个选中者
 int    BOTC_GoonChooserAlign (int p);   // 莽夫：选他的那个人算哪个阵营（含说书人自己那一格）
 bool   BOTC_GoonDrunkOnly (int p);        // 这个人的醉酒是不是「只有莽夫那一份」
+bool   BOTC_GodfatherOutsider (int q);         // 教父（39）：这名死者是否按外来者结算
 bool   BOTC_GodfatherCanKill ();               // 教父（39）：今天有没有外来者死亡
 void   BOTC_LunaticInfo ();                    // 疯子（38）：假爪牙名单（首夜）
 void   BOTC_NotifyDemonsLunatic ();           // 邪恶互认完成后告诉恶魔谁是疯子
@@ -12318,7 +12317,7 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
             // 【倒计时期间禁止修改剧本】（用户 2026-11-13）：点剧本 / 分类给明确反馈
             if (p == g_teller) {
-                if (c == g_boardTabOfficial || c == g_boardTabMore || c == g_boardPgPrev || c == g_boardPgNext) {
+                if (c == g_boardTabOfficial || c == g_boardTabHuadeng || c == g_boardTabFolk) {
                     BOTC_PubAnnounce("【开始说书】正在进入剧本的倒计时中，说书人不能更换剧本；如需更换请先点【取消说书】。");
                     return true;
                 }
@@ -12339,30 +12338,20 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         if (p == g_teller && c == g_boardTabOfficial) {
             if (g_boardPage != 1) {
                 g_boardPage = 1;
-                g_boardMorePage = 1;
                 BOTC_BoardRender();
             }
             return true;
         }
-        if (p == g_teller && c == g_boardTabMore) {
+        if (p == g_teller && c == g_boardTabFolk) {
             if (g_boardPage != 2) {
                 g_boardPage = 2;
-                g_boardMorePage = 1;
                 BOTC_BoardRender();
             }
             return true;
         }
-        // 【更多剧本翻页】（用户 2026-11-22）
-        if (p == g_teller && c == g_boardPgPrev) {
-            if (g_boardPage == 2 && g_boardMorePage > 1) {
-                g_boardMorePage = g_boardMorePage - 1;
-                BOTC_BoardRender();
-            }
-            return true;
-        }
-        if (p == g_teller && c == g_boardPgNext) {
-            if (g_boardPage == 2 && g_boardMorePage < 2) {
-                g_boardMorePage = g_boardMorePage + 1;
+        if (p == g_teller && c == g_boardTabHuadeng) {
+            if (g_boardPage != 3) {
+                g_boardPage = 3;
                 BOTC_BoardRender();
             }
             return true;
@@ -20398,7 +20387,7 @@ void BOTC_LmDetectNoDemon () {
             continue;
         }
         r = BOTC_SeatTrueRole(q);
-        if ((r < 0 || r > 174)) {
+        if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
             continue;
         }
         if (BOTC_RoleTeam(r) == 3) {
@@ -21095,11 +21084,8 @@ void BOTC_ResetGameVars () {
     g_lunPickText = "";
     g_lunPickLu = 0;
     g_lunPickCann = false;
-    // 【间谍 / 陌客能力者 · 说书人判定】（用户 2026-11-12）：新一局清空所有待判定记录
     for (i = 0; i <= 13; i += 1) {
         g_teaDieOk[i] = false;
-        g_cannFedEvilSet[i] = false;
-        g_cannFedEvil[i] = false;
     }
     g_teaExecSeat = 0;
     g_teaQuietSeat = 0;
@@ -21189,6 +21175,7 @@ void BOTC_ResetGameVars () {
     }
     g_cannPending = 0;
     g_poppyEvilPend = false;
+    g_poppyManualOn = false;
     g_poppyEvilNight = 0;
     g_poppyEvilWaitOrd = 0;
     g_cannPoisonSeat = 0;
@@ -21679,8 +21666,10 @@ void BOTC_ResetGameVars () {
         g_boffinTargetBy[i] = 0;
         g_boffinAnnouncedBy[i] = 0;
         g_boffinPendingBy[i] = 0;
+        g_boffinFirstNight[i] = 0;
         g_bnestRoleBy[i] = 0;
         g_bnestChosenBy[i] = false;
+        g_bnestFirstNight[i] = 0;
         g_bnestActing[i] = false;
         g_bnestSource[i] = 0;
         g_grantRoleBy[i] = 0;
@@ -34006,6 +33995,7 @@ void BOTC_PhaseUiForceClose (bool keepPanels) {
     // ⑥ 说书人工具面板
     BOTC_SpecClose();
     BOTC_GrantClose();
+    g_poppyManualOn = false;
     BOTC_RecogClose();
     BOTC_MBluffCancel();
     BOTC_BluffTgtClose();
@@ -36285,7 +36275,12 @@ void BOTC_RecogOpen (int q) {
     }
     BOTC_RecogClose();
     g_recogTo = q;
-    libNtve_gf_SetDialogItemText(g_recogTitle, BOTC_NameSubstText(StringToText("发送互认：发给 " + BOTC_NameStr(q))), PlayerGroupSingle(g_teller));
+    if (g_poppyManualOn) {
+        libNtve_gf_SetDialogItemText(g_recogTitle, BOTC_NameSubstText(StringToText("罂粟手动互认：发给 " + BOTC_NameStr(q) + "（完成后点唤醒下一个）")), PlayerGroupSingle(g_teller));
+    }
+    else {
+        libNtve_gf_SetDialogItemText(g_recogTitle, BOTC_NameSubstText(StringToText("发送互认：发给 " + BOTC_NameStr(q))), PlayerGroupSingle(g_teller));
+    }
     DialogSetVisible(g_recogDlg, PlayerGroupSingle(g_teller), true);
 }
 
@@ -36360,7 +36355,12 @@ void BOTC_RecogSend () {
     }
     BOTC_PmInfo(g_who[g_recogTo], msg);
     BOTC_PmStore(g_teller, "【发送互认】已发给 " + BOTC_NameStr(g_recogTo) + "：" + msg);
+    q = g_recogTo;
     BOTC_RecogClose();
+    if (g_poppyManualOn) {
+        BOTC_SendRecognize();
+        BOTC_Notice(g_teller, "【罂粟种植者】已发送给 " + BOTC_NameStr(q) + "；继续点下一名收件人，或点【唤醒下一个】结束。");
+    }
 }
 
 // 选好收件人（q = 格子）：自定义文本走共用答题框；玩家号 + 身份 / 手动互认走各自面板
@@ -43788,7 +43788,7 @@ void BOTC_SyncDeathFromTokCore (int q, int t) {
                 //   跟 BOTC_GodfatherCanKill 的判定一致）；他今晚能不能动就看这一格。
                 // 【教父×陌客】（用户 2026-12-11）：陌客白天死亡固定按外来者，不再弹窗。
                 if (!BOTC_GfRecluseDayAsk(q)) {
-                    if (BOTC_RoleEffInPlay(39) && BOTC_SeatRegTeam(q) == 1) {
+                    if (BOTC_RoleEffInPlay(39) && BOTC_GodfatherOutsider(q)) {
                         g_tokOn[(((g_teller * 14) + q) * 256) + 56] = true;
                     }
                 }
@@ -44524,7 +44524,7 @@ void BOTC_MarkDeadPlainCore (int q) {
             // 【教父（39）的「死于今日」】（用户 2026-09-20）：白天死的是外来者才打
             // 【教父×陌客】（用户 2026-12-11）：陌客白天死亡固定按外来者，不再弹窗。
             if (!BOTC_GfRecluseDayAsk(q)) {
-                if (BOTC_RoleEffInPlay(39) && BOTC_SeatRegTeam(q) == 1) {
+                if (BOTC_RoleEffInPlay(39) && BOTC_GodfatherOutsider(q)) {
                     g_tokOn[(((g_teller * 14) + q) * 256) + 56] = true;
                 }
             }
@@ -44856,7 +44856,7 @@ void BOTC_MarkDeathRowTokCore (int q, int row, int tok, bool pierce, bool forceA
     // 教父（39）的「死于今日」：白天死的是**外来者**才打（按互动干扰算，跟 GodfatherCanKill 一致）
     // 【教父×陌客】（用户 2026-12-11）：陌客白天死亡固定按外来者，不再弹窗。
     if (!g_isNight && !BOTC_GfRecluseDayAsk(q)) {
-        if (BOTC_RoleEffInPlay(39) && BOTC_SeatRegTeam(q) == 1) {
+        if (BOTC_RoleEffInPlay(39) && BOTC_GodfatherOutsider(q)) {
             g_tokOn[(((g_teller * 14) + q) * 256) + 56] = true;
         }
     }
@@ -45840,7 +45840,7 @@ bool BOTC_DemonGoneCheck () {
     for (i = 0; i < g_seatN; i += 1) {
         q = g_seatList[i];
         r = BOTC_SeatTrueRole(q);
-        if (r >= 0 && r <= 172 && BOTC_RoleTeam(r) == 3) {
+        if (((r >= 0 && r <= 172) || (r >= 1000 && r <= 1199)) && BOTC_RoleTeam(r) == 3) {
             if (!BOTC_SeatDead(q)) {
                 return false;
             }
@@ -50866,6 +50866,10 @@ int BOTC_NightOrderOf (int q) {
             return 0;
         }
         if (g_nightNum <= g_philoLostNight[q] && BOTC_NoFirstOf(role) > 0) {
+            // 第二夜以后才获得祖母：走其他夜位次，但仍只在获得后的首个夜晚处理一次。
+            if (role == 22 && g_philoLostNight[q] > 1) {
+                return BOTC_NoOtherOf(role);
+            }
             return BOTC_NoFirstOf(role);
         }
         return BOTC_NoOtherOf(role);
@@ -50901,6 +50905,10 @@ int BOTC_NightOrderOf (int q) {
         return 0;
     }
     if (g_nightNum <= g_seatFirstNight[q] && BOTC_NoFirstOf(r) > 0) {
+        // 变脸师、哲学家等在第二夜以后变成祖母时，不能再用首夜的恶魔前位次。
+        if (r == 22 && g_seatFirstNight[q] > 1) {
+            return BOTC_NoOtherOf(r);
+        }
         return BOTC_NoFirstOf(r);
     }
     return BOTC_NightOrder(r);
@@ -60392,14 +60400,6 @@ void BOTC_JudgeAnswer (int yes) {
         BOTC_SkillBtnRender();
         return;
     }
-    // 【食人族 × 间谍 / 陌客能力者】：a = 被处决者
-    if (kind == 17) {
-        g_cannFedEvilSet[a] = true;
-        g_cannFedEvil[a] = (yes != 0);
-        BOTC_PmStore(g_teller, "【食人族】说书人判定 " + BOTC_NameStr(a) + " 被处决时按" + BOTC_AlignName(yes) + "阵营结算。");
-        BOTC_CannExecHooks(a);
-        return;
-    }
     // 【茶艺师 × 间谍 / 陌客能力者】：a = 目标，b = 1 处决 / 0 其他死亡
     if (kind == 18) {
         psyDay = (b == 0 && c > 0 && g_teaQuietSeat == a && g_teaQuietSrc == 84 && g_teaQuietKind == 2 && g_teaQuietByDemon == 0);
@@ -60973,6 +60973,7 @@ void BOTC_BoffinNestedClearSource (int src) {
     }
     g_bnestRoleBy[src] = 0;
     g_bnestChosenBy[src] = false;
+    g_bnestFirstNight[src] = 0;
     for (i = 0; i <= 13; i += 1) {
         g_bnestDoneBy[(src * 14) + i] = false;
         if (g_bnestSource[i] == src) {
@@ -61075,6 +61076,10 @@ void BOTC_BoffinNestedPick (int src, int role) {
     }
     g_bnestRoleBy[src] = role + 1;
     g_bnestChosenBy[src] = true;
+    g_bnestFirstNight[src] = g_nightNum;
+    if (!g_isNight || g_bnestFirstNight[src] < 1) {
+        g_bnestFirstNight[src] = g_nightNum + 1;
+    }
     g_bnestDoneBy[(src * 14) + q] = false;
     g_boffinDoneBy[(src * 14) + q] = true;     // 外层哲学家 / 炼金术士选择已经在这一步完成
     BOTC_SeatStateSync();
@@ -61143,19 +61148,21 @@ bool BOTC_BorrowedWakeAllowed (int q, int role, bool firstNight) {
 int BOTC_BoffinNestedRoleOrderFor (int src, int q) {
     int role;
     int act;
+    int first;
     if (!BOTC_BoffinNestedWorksAt(src, q)) {
         return 0;
     }
     role = g_bnestRoleBy[src] - 1;
+    first = g_bnestFirstNight[src];
     if ((role < 0 || role > 174)) {
         return 0;
     }
     // 杂耍艺人必须本人当天猜过且尚未领取结果；食人族代领补偿只走 Grant 路径。
     if (role == 58 && (g_juggUsed[q] || !g_juggDone[q])) { return 0; }
-    if (!BOTC_BorrowedWakeAllowed(q, role, g_nightNum <= g_seatFirstNight[q])) { return 0; }
+    if (!BOTC_BorrowedWakeAllowed(q, role, g_nightNum <= first)) { return 0; }
     act = g_roleAct[role];
     if (act == 2 && g_nightNum < 2) { return 0; }
-    if (act == 5 && g_nightNum > g_seatFirstNight[q]) { return 0; }
+    if (act == 5 && g_nightNum != first) { return 0; }
     if (act != 1 && act != 2 && act != 5 && act != 6) { return 0; }
     return BOTC_NightOrder(role);
 }
@@ -61222,6 +61229,7 @@ void BOTC_BoffinClearSource (int b) {
     g_boffinTargetBy[b] = 0;
     g_boffinAnnouncedBy[b] = 0;
     g_boffinPendingBy[b] = 0;
+    g_boffinFirstNight[b] = 0;
     for (j = 0; j <= 13; j += 1) {
         g_boffinDoneBy[(b * 14) + j] = false;
         if (g_boffinActingSource[j] == b) {
@@ -61501,6 +61509,10 @@ void BOTC_BoffinSetRecipient (int q) {
     g_boffinTargetBy[src] = q;
     g_boffinAnnouncedBy[src] = 0;
     g_boffinPendingBy[src] = 0;
+    g_boffinFirstNight[src] = g_nightNum;
+    if (!g_isNight || g_boffinFirstNight[src] < 1) {
+        g_boffinFirstNight[src] = g_nightNum + 1;
+    }
     g_boffinDoneBy[(src * 14) + q] = false;
     g_boffinRecipientPick = false;
     g_skillPicking[1] = false;
@@ -61591,6 +61603,7 @@ int BOTC_ActRoleOf (int p) {
 int BOTC_BoffinRoleOrderForSource (int src, int q) {
     int role;
     int act;
+    int first;
     if (q < 2 || q > 13 || BOTC_SeatDead(q) || g_boffinTargetBy[src] != q) {
         return 0;
     }
@@ -61598,6 +61611,7 @@ int BOTC_BoffinRoleOrderForSource (int src, int q) {
         return 0;
     }
     role = g_boffinRoleBy[src] - 1;
+    first = g_boffinFirstNight[src];
     if ((role < 0 || role > 174)) {
         return 0;
     }
@@ -61607,10 +61621,10 @@ int BOTC_BoffinRoleOrderForSource (int src, int q) {
     }
     // 杂耍艺人必须本人当天猜过且尚未领取结果；食人族代领补偿只走 Grant 路径。
     if (role == 58 && (g_juggUsed[q] || !g_juggDone[q])) { return 0; }
-    if (!BOTC_BorrowedWakeAllowed(q, role, g_nightNum <= g_seatFirstNight[q])) { return 0; }
+    if (!BOTC_BorrowedWakeAllowed(q, role, g_nightNum <= first)) { return 0; }
     act = g_roleAct[role];
     if (act == 2 && g_nightNum < 2) { return 0; }
-    if (act == 5 && g_nightNum > 1) { return 0; }
+    if (act == 5 && g_nightNum != first) { return 0; }
     if (act != 1 && act != 2 && act != 5 && act != 6) { return 0; }
     return BOTC_NightOrder(role);
 }
@@ -61708,6 +61722,9 @@ int BOTC_GrantNightOrder (int q) {
         return 0;
     }
     if (g_nightNum == first) {
+        if (role == 22 && first > 1) {
+            return BOTC_NoOtherOf(role);
+        }
         o = BOTC_NoFirstOf(role);
         // 【食人族吃到处决的教授】（用户 2026-11-08）：教授这类角色只在「其他夜」
         //   顺序表里有位置，首夜顺序为空。首次获得能力的当晚必须回退到正常夜序，
@@ -63033,7 +63050,17 @@ void BOTC_GoonRelease (int holder) {
     BOTC_PmStore(g_teller, "【莽夫】" + BOTC_NameStr(holder) + " 死亡 / 离场 → " + BOTC_NameStr(c) + " 的「醉酒（莽夫）」随之消失。");
 }
 
-// ■ 教父（39）：「今天有外来者死亡」才能在当晚杀人；陌客固定算外来者，其余按互动干扰判定
+// ■ 教父（39）：陌客固定算外来者；间谍按真实阵营，善良阵营间谍才按外来者计入；其余按登记阵营。
+bool BOTC_GodfatherOutsider (int q) {
+    if (BOTC_IsRecluseAbility(q)) {
+        return true;
+    }
+    if (BOTC_IsSpyAbility(q)) {
+        return BOTC_SeatAlign(q) == 0;
+    }
+    return BOTC_SeatRegTeam(q) == 1;
+}
+
 bool BOTC_GodfatherCanKill () {
     int q;
     if (g_dayNum <= 0) {
@@ -63046,11 +63073,8 @@ bool BOTC_GodfatherCanKill () {
         if (g_deadDay[q] != g_dayNum) {
             continue;
         }
-        if (BOTC_IsRecluseAbility(q)) {
+        if (BOTC_GodfatherOutsider(q)) {
             return true;
-        }
-        if (BOTC_SeatRegTeam(q) == 1) {
-            return true;                         // 今天死的这个人（按互动干扰）算外来者
         }
     }
     return false;
@@ -63523,9 +63547,11 @@ void BOTC_WakeManualApply (int q) {
     bool was;
     int s;
     int other;
+    int own;
     if (q < 2 || q > 13) {
         return;
     }
+    own = g_mark[(g_teller * 14) + q] - 1;
     was = g_awake[q];
     BOTC_WakeApply(q, true);
     if (!was && g_awake[q]) {
@@ -63553,8 +63579,11 @@ void BOTC_WakeManualApply (int q) {
         }
         g_manualWakeDoneBefore = g_wakeDone;
         g_wakeDone = false;
-        // 【手动唤醒也要自动跟他进私聊】（用户 2026-10-16）：统一走 BOTC_TellerPmTo
-        BOTC_TellerPmTo(q);
+        // 自定义角色只记录唤醒，不自动打开说书人私聊等任何弹窗。
+        if (own < 1000 || own > 1199) {
+            // 【手动唤醒也要自动跟他进私聊】（用户 2026-10-16）：统一走 BOTC_TellerPmTo
+            BOTC_TellerPmTo(q);
+        }
     }
     if (was && !g_awake[q]) {
         g_autoWoke[q] = false;
@@ -63652,7 +63681,9 @@ void BOTC_WakeManualPick (int q) {
     if (busy) {
         g_manualWakeQueue = q;
         g_wakeDone = false;
-        BOTC_Notice(g_teller, "【手动唤醒】" + BOTC_NameStr(q) + " 已排入下一个唤醒顺序。");
+        if (g_mark[(g_teller * 14) + q] - 1 < 1000 || g_mark[(g_teller * 14) + q] - 1 > 1199) {
+            BOTC_Notice(g_teller, "【手动唤醒】" + BOTC_NameStr(q) + " 已排入下一个唤醒顺序。");
+        }
         BOTC_WakeRender();
         return;
     }
@@ -63663,6 +63694,7 @@ void BOTC_WakeManualPick (int q) {
 void BOTC_WakeManualAt (int q) {
     bool was;
     int n;
+    int own;
     if (q < 2 || q > 13) {
         return;
     }
@@ -63670,6 +63702,17 @@ void BOTC_WakeManualAt (int q) {
     if (!was) {
         // 【首夜固定信息弹窗】（用户 2026-11-09）：手动唤醒离开上一步时同样先按取消收掉。
         BOTC_InfoPopupClosePending();
+        // 自定义角色没有内置行动：直接进入唤醒状态，不弹能力选择，也不进入赋予能力面板。
+        own = g_mark[(g_teller * 14) + q] - 1;
+        if (own >= 1000 && own <= 1199) {
+            g_boffinActing[q] = false;
+            g_boffinActingSource[q] = 0;
+            g_grantActing[q] = false;
+            g_bnestActing[q] = false;
+            g_bnestSource[q] = 0;
+            BOTC_WakeManualApply(q);
+            return;
+        }
         // 手工赋予科学怪人时，该座位也成为科怪来源；手动唤醒直接进入选能力网格。
         if (g_grantRoleBy[q] == 133 && g_mark[(g_teller * 14) + q] - 1 != 132) {
             g_awake[q] = true;
@@ -65273,31 +65316,17 @@ void BOTC_SendFirstNightMarionetteInfo () {
     BOTC_PmStore(g_teller, "【疯子·提线木偶】本次没有额外发送假提线信息。");
 }
 
-// 【罂粟种植者 · 死亡后的邪恶互认】（用户 2026-11-06）
-//   自动发送互认信息：爪牙与恶魔互相认识（提线木偶不参与），恶魔额外得知提线木偶；
-//   有疯子时按首夜口径让说书人填写假爪牙。
+// 【罂粟种植者 · 死亡后的邪恶互认】（用户 2026-11-06；2026-12-11 改为手动分别发送）
+//   不再按脚本阵容自动群发，避免信息错误时把非爪牙 / 非恶魔发给邪恶玩家。
+//   到点后进入连续手动发送：每发给一名玩家就重新选择下一名收件人；点【唤醒下一个】结束并继续夜序。
 void BOTC_PoppyRecognize () {
-    int lu;
     g_poppyEvilPend = false;
     g_poppyEvilNight = 0;
     g_poppyEvilWaitOrd = 0;
-    BOTC_PmStore(g_teller, "【罂粟种植者】现在进行邪恶互认：爪牙和恶魔互相认识（提线木偶不参与）。");
-    BOTC_Notice(g_teller, "【罂粟种植者】邪恶互认：已自动发送互认信息。");
-    if (BOTC_LegionOn()) {
-        BOTC_LegionRecognize();
-        return;
-    }
-    if (g_lmOn && !BOTC_LmHasDemon()) {
-        BOTC_PmStore(g_teller, "【罂粟种植者】场上没有恶魔（小怪宝）：邪恶互认跳过。");
-        return;
-    }
-    BOTC_SendFirstNightMinionInfo();
-    lu = BOTC_RealLunaticSeat();
-    if (lu >= 2 && !BOTC_SeatDead(lu)) {
-        BOTC_LunaticInfo();
-    }
-    BOTC_SendFirstNightDemonInfo();
-    BOTC_SendMarionetteToDemons();
+    g_poppyManualOn = true;
+    BOTC_PmStore(g_teller, "【罂粟种植者】改为手动互认：请逐名选择收件人并填写要让他得知的恶魔 / 爪牙；全部发送完后点【唤醒下一个】。");
+    BOTC_SendRecognize();
+    BOTC_Notice(g_teller, "【罂粟种植者】先点一名玩家作为收件人；发送后可继续选下一位，全部完成后点【唤醒下一个】。");
 }
 
 // 【首夜固定信息 · 官网最新顺序】（用户 2026-10-21）
@@ -68417,7 +68446,9 @@ void BOTC_WakeBtnPress () {
         // 【结束手动唤醒 ≠ 撤销这一晚的行动】（用户 2026-11-08）：收回唤醒会把 g_autoWoke 清掉，
         //   再点【唤醒下一个】时自动夜序会把这个座位重新唤醒一次；这里补回「今晚已行动」标记。
         g_autoWoke[q] = true;
-        BOTC_Notice(g_teller, "已结束手动唤醒。");
+        if (g_mark[(g_teller * 14) + q] - 1 < 1000 || g_mark[(g_teller * 14) + q] - 1 > 1199) {
+            BOTC_Notice(g_teller, "已结束手动唤醒。");
+        }
         BOTC_WakeRender();
         return;
     }
@@ -68480,6 +68511,13 @@ void BOTC_AutoWakeNext () {
     if (!g_isNight) {
         BOTC_Notice(g_teller, "白天不能唤醒：先点【进入夜晚】，夜里才唤醒。");
         return;
+    }
+    if (g_poppyManualOn) {
+        g_poppyManualOn = false;
+        g_specMode = 0;
+        g_specTo = 0;
+        BOTC_RecogClose();
+        BOTC_PmStore(g_teller, "【罂粟种植者】已结束手动互认，继续夜间唤醒。");
     }
     if (g_mdOpen || g_mdAsk) {
         BOTC_Notice(g_teller, "先在技能目标面板里确认或取消（小怪宝 / 军团 / 造谣者 / 赏金猎人），再继续唤醒。");
@@ -69517,9 +69555,11 @@ void BOTC_WakeActionPanelsClose (int q) {
 void BOTC_WakeApply (int q, bool manual) {
     int r;
     int dm;
+    bool custom;
     if (q < 1 || q > 13) {
         return;
     }
+    custom = g_mark[(g_teller * 14) + q] - 1 >= 1000 && g_mark[(g_teller * 14) + q] - 1 <= 1199;
     if (g_awake[q]) {
         if (g_twinInfoActive == q) {
             g_twinInfoActive = 0;
@@ -69548,10 +69588,12 @@ void BOTC_WakeApply (int q, bool manual) {
         g_skillT3[q] = 0;
         DialogSetVisible(g_skillDlg[q], PlayerGroupSingle(g_who[q]), false);
         BOTC_SkillBtnRender();
-        if (q >= 2) {
+        if (q >= 2 && !custom) {
             BOTC_PmInfo(g_who[q], "【夜晚】说书人收回了你的技能。");
         }
-        BOTC_Notice(g_teller, "取消唤醒 " + BOTC_NameStr(q) + " " + BOTC_SeatRoleStr(q) + "。");
+        if (!custom) {
+            BOTC_Notice(g_teller, "取消唤醒 " + BOTC_NameStr(q) + " " + BOTC_SeatRoleStr(q) + "。");
+        }
         BOTC_PmStore(g_teller, "【夜间】收回 " + BOTC_NameStr(q) + "（" + BOTC_SeatRoleStr(q) + "）的技能。");
         if (g_sgSeat == q) {                   // 【修行者（114）】收回他的唤醒 = 把那个面板一起收掉
             BOTC_SgClose();
@@ -69641,7 +69683,7 @@ void BOTC_WakeApply (int q, bool manual) {
         return;
     }
     r = BOTC_ActRoleOf(q);
-    if ((r < 0 || r > 174)) {
+    if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
         BOTC_Notice(g_teller, "这个座位还没有身份，不能唤醒。");
         return;
     }
@@ -69761,7 +69803,10 @@ void BOTC_WakeApply (int q, bool manual) {
         g_wakeCurrentOrd = BOTC_NightOrder(152);
     }
     else {
-        if (q == 1) {
+        if (custom || (r >= 1000 && r <= 1199)) {
+            g_wakeCurrentOrd = 0;
+        }
+        else if (q == 1) {
             g_wakeCurrentOrd = BOTC_NightOrder(r);
         }
         else {
@@ -69777,6 +69822,11 @@ void BOTC_WakeApply (int q, bool manual) {
     g_skillT3[q] = 0;
     g_skillPicking[q] = false;
     BOTC_SkillBtnRender();
+    // 自定义角色没有内置行动：只记录唤醒状态和说书人日志，不弹任何提示、魔典或能力面板。
+    if (custom || (r >= 1000 && r <= 1199)) {
+        BOTC_PmStore(g_teller, "【夜间】唤醒 " + BOTC_NameStr(q) + " " + BOTC_SeatRoleStr(q) + "。");
+        return;
+    }
     // 【理发师（62）】（用户 2026-09-21）：这一步**不是**唤醒理发师，而是再唤醒一次恶魔（让他交换角色）。
     //   所以私聊 / 提示都写给恶魔，理发师本人（已经死了）什么都不发、面板也不给他开。
     if (r == 62) {
@@ -77305,8 +77355,8 @@ int BOTC_CannAbilitySeat () {
     return 0;
 }
 
-// 【饱餐持有者是否按邪恶结算】：间谍能力者按说书人对那次处决的裁定；
-//   陌客能力者不再裁定阵营，只按当前真实阵营（默认善良，真实变为邪恶后才按邪恶）。
+// 【饱餐持有者是否按邪恶结算】：统一按当前真实阵营；间谍默认邪恶，
+//   只有真实阵营被改为善良后才按善良结算，不再由说书人逐次裁定。
 //   夜里「善良处决 → 食人族自动获得能力」与「邪恶处决 → 食人族中毒」共用这一口径。
 bool BOTC_CannFedBad () {
     int bearer;
@@ -77314,10 +77364,7 @@ bool BOTC_CannFedBad () {
     if (bearer < 2 || bearer > 13) {
         return false;
     }
-    // 同时有陌客能力时优先走陌客口径，不读取旧的阵营裁定。
-    if (BOTC_IsSpyAbility(bearer) && !BOTC_IsRecluseAbility(bearer) && g_cannFedEvilSet[bearer]) {
-        return g_cannFedEvil[bearer];
-    }
+    // 间谍也按真实阵营：默认邪恶，只有被改为善良阵营时才按善良结算。
     return (BOTC_SeatAlign(bearer) == 1);
 }
 
@@ -77379,7 +77426,7 @@ void BOTC_CannSync () {
         // 【失忆者 / 借用能力者】（用户 2026-11-06）：中毒标记要落到能力持有者身上。
         cs = BOTC_CannAbilitySeat();
     }
-    // 饱餐阵营：间谍按处决裁定，陌客按真实阵营。
+    // 饱餐阵营统一按当前真实阵营：间谍默认邪恶，只有真实阵营变为善良才按善良。
     bad = BOTC_CannFedBad();
     if (cs < 2 || cs > 13 || cs == bearer || BOTC_SeatDead(cs)) {
         bad = false;
@@ -77408,12 +77455,6 @@ void BOTC_CannExecHooks (int q) {
     int cs;
     int oldPoison;
     if (q < 1 || q > 13) {
-        return;
-    }
-    // 【食人族 × 间谍能力者】：死亡者是否邪恶仍由说书人裁定；陌客不再弹窗，直接按真实阵营。
-    if (q >= 2 && BOTC_IsSpyAbility(q) && !BOTC_IsRecluseAbility(q) && !g_cannFedEvilSet[q] && (BOTC_CannSeat() >= 2 || BOTC_CannAbilitySeat() >= 2)) {
-        BOTC_JudgeAsk(17, "【食人族】" + BOTC_NameStr(q) + "（间谍能力者）死于处决：这次是否按邪恶阵营结算？", q, 0, 0);
-        BOTC_PmStore(g_teller, "【食人族】" + BOTC_NameStr(q) + " 是间谍能力者 → 请选择这次处决是否按邪恶阵营结算。");
         return;
     }
     oldPoison = g_cannPoisonSeat;
@@ -79991,12 +80032,12 @@ void BOTC_CheckWin () {
         //   （死亡 token 自动打红叉 / 复活 token 自动复活）之后再来判胜负；
         //   僵怖那种「盖了红叉但其实还活着」的座位也不算死。
         if (BOTC_SettledDead(q)) {
-            if (r >= 0 && r <= 172 && BOTC_RoleTeam(r) == 3) {
+            if (((r >= 0 && r <= 172) || (r >= 1000 && r <= 1199)) && BOTC_RoleTeam(r) == 3) {
                 demonSeat = q;          // 已经公开死亡的恶魔（用来判断「是不是死于处决」）
             }
             continue;
         }
-        if ((r < 0 || r > 174)) {
+        if (!((r >= 0 && r <= 174) || (r >= 1000 && r <= 1199))) {
             continue;
         }
         if (BOTC_RoleTeam(r) == 3) {
@@ -80157,8 +80198,10 @@ bool BOTC_IsDemonSeat (int q) {
         return false;
     }
     r = BOTC_SeatTrueRole(q);
-    if (r >= 0 && r <= 172 && BOTC_RoleTeam(r) == 3) {
-        return true;
+    if ((r >= 0 && r <= 172) || (r >= 1000 && r <= 1199)) {
+        if (BOTC_RoleTeam(r) == 3) {
+            return true;
+        }
     }
     if (g_lmOn && q == g_lmSeat) {
         return true;
@@ -80185,8 +80228,10 @@ bool BOTC_GoodWinNow () {
             continue;
         }
         r = BOTC_SeatTrueRole(q);
-        if (r >= 0 && r <= 172 && BOTC_RoleTeam(r) == 3) {
-            return false;
+        if ((r >= 0 && r <= 172) || (r >= 1000 && r <= 1199)) {
+            if (BOTC_RoleTeam(r) == 3) {
+                return false;
+            }
         }
     }
     return true;
@@ -82038,18 +82083,13 @@ void BOTC_BuildBoard () {
     libNtve_gf_SetDialogItemStyle(g_boardTime, "ModLeftSize20", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_boardTime, false, PlayerGroupAll());
     DialogControlSetVisible(g_boardTime, PlayerGroupAll(), false);
-    // 【一级分类】（用户 2026-11-01）：官方剧本 / 更多剧本
+    // 【一级分类】：从左到右依次为官方剧本 / 民间剧本 / 华灯初上
     g_boardTabOfficial = BOTC_NewButton(g_boardDlg, 220, 48, 40, 24, "【官方剧本】");
     DialogControlSetVisible(g_boardTabOfficial, PlayerGroupAll(), false);
-    g_boardTabMore = BOTC_NewButton(g_boardDlg, 220, 48, 280, 24, "更多剧本");
-    DialogControlSetVisible(g_boardTabMore, PlayerGroupAll(), false);
-    // 【翻页】（用户 2026-11-22）：更多剧本每页 12 格，第 2 页放「各怀鬼胎」
-    g_boardPgPrev = BOTC_NewButton(g_boardDlg, 110, 48, 530, 24, "‹ 上一页");
-    g_boardPgNext = BOTC_NewButton(g_boardDlg, 110, 48, 660, 24, "下一页 ›");
-    g_boardPgInfo = BOTC_NewLabelC(g_boardDlg, 260, 36, 790, 30, StringToText("更多剧本 1 / 2"));
-    DialogControlSetVisible(g_boardPgPrev, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_boardPgNext, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_boardPgInfo, PlayerGroupAll(), false);
+    g_boardTabFolk = BOTC_NewButton(g_boardDlg, 220, 48, 280, 24, "民间剧本");
+    DialogControlSetVisible(g_boardTabFolk, PlayerGroupAll(), false);
+    g_boardTabHuadeng = BOTC_NewButton(g_boardDlg, 220, 48, 520, 24, "华灯初上");
+    DialogControlSetVisible(g_boardTabHuadeng, PlayerGroupAll(), false);
     // 当前参与人数：按实际在场玩家自动统计，只读（用户 2026-11-01 删除手动调整）
     g_seatInfoLbl = BOTC_NewLabel(g_boardDlg, 900, 36, 980, 956, StringToText(""));
     libNtve_gf_SetDialogItemStyle(g_seatInfoLbl, "ModLeftSize20", PlayerGroupAll());
@@ -83243,6 +83283,7 @@ void BOTC_SeatChangeUiCancel () {
     // ⑥ 说书人工具面板
     BOTC_SpecClose();
     BOTC_GrantClose();
+    g_poppyManualOn = false;
     BOTC_RecogClose();
     BOTC_MBluffCancel();
     BOTC_BluffTgtClose();
@@ -84304,6 +84345,7 @@ void BOTC_SeatSwap (int x, int y) {
     bb = g_bansheeSecondNom[x]; g_bansheeSecondNom[x] = g_bansheeSecondNom[y]; g_bansheeSecondNom[y] = bb;
     t = g_bnestRoleBy[x]; g_bnestRoleBy[x] = g_bnestRoleBy[y]; g_bnestRoleBy[y] = t;
     bb = g_bnestChosenBy[x]; g_bnestChosenBy[x] = g_bnestChosenBy[y]; g_bnestChosenBy[y] = bb;
+    t = g_bnestFirstNight[x]; g_bnestFirstNight[x] = g_bnestFirstNight[y]; g_bnestFirstNight[y] = t;
     bb = g_bnestActing[x]; g_bnestActing[x] = g_bnestActing[y]; g_bnestActing[y] = bb;
     t = g_bnestSource[x]; g_bnestSource[x] = g_bnestSource[y]; g_bnestSource[y] = t;
     t = g_harpyFirstBy[x]; g_harpyFirstBy[x] = g_harpyFirstBy[y]; g_harpyFirstBy[y] = t;
@@ -84501,6 +84543,9 @@ void BOTC_TellerHandover (int p, int seat) {
     b = g_bnestChosenBy[posOld];
     g_bnestChosenBy[posOld] = g_bnestChosenBy[seat];
     g_bnestChosenBy[seat] = b;
+    t = g_bnestFirstNight[posOld];
+    g_bnestFirstNight[posOld] = g_bnestFirstNight[seat];
+    g_bnestFirstNight[seat] = t;
     b = g_bnestActing[posOld];
     g_bnestActing[posOld] = g_bnestActing[seat];
     g_bnestActing[seat] = b;
@@ -84603,7 +84648,6 @@ void BOTC_BoardOpen () {
     BOTC_ResetPlayerNames();
     BOTC_BvReset();                // 本局设置投票：每局重新来（顺便把默认值填上）
     g_boardPage = 1;               // 每次打开选板页都先回到官方剧本分类
-    g_boardMorePage = 1;           // 更多剧本也从第 1 页开始
     g_boardSel = 0;
     g_boardStarting = false;
     BOTC_StartCdStop();
@@ -84622,7 +84666,7 @@ void BOTC_BoardOpen () {
     BOTC_BoardFadeRender();
     GameSetLighting(BOTC_BoardLightName(), 2.0);
     DialogSetVisible(g_boardDlg, PlayerGroupAll(), true);
-    // 【当前说书人】只在选板页显示（用户 2026-11-01），并往右挪，别被【更多剧本】挡住
+    // 【当前说书人】只在选板页显示（用户 2026-11-01），并往右挪，别被【民间剧本】挡住
     BOTC_PreNoticeRender();
     DialogSetVisible(g_preDlg, PlayerGroupAll(), true);
     BOTC_BoardRender();
@@ -84638,59 +84682,57 @@ void BOTC_BoardOpen () {
     BOTC_BsBtnRender();            // 选板子页面打开时把【切换板子】收起来
 }
 
-// 刷新选板子页面：标题、说明、板子按钮和票数（倒计时单独走 BoardTick，避免整块重刷导致闪）
-// 【选板子界面显示顺序】（用户 2026-09-22）：梦殒春宵 / 暗流涌动 / 黯月初升（内部编号不变）
-// 【一级分类】（用户 2026-11-01）：官方剧本 = 暗流涌动 / 黯月初升 / 梦殒春宵；
-//   其余全部归入更多剧本，自定义剧本排在更多剧本第一个。
-//   返回 -1 = 自定义剧本入口，0 = 空槽位。
+// 选板页格子 -> 真实板子编号，内部编号不因分类调整而改变：
+//   官方剧本：1 暗流涌动 / 2 黯月初升 / 3 梦殒春宵
+//   民间剧本：-1 自定义入口，以及 4,5,6,8,9,11,12,13
+//   华灯初上：10 风雅集 / 14 成双成对 / 15 移花接木 / 16 各怀鬼胎 / 17 牵丝戏
+//   返回 0 = 该格为空（不可点）；-1 = 自定义剧本入口。
 int BOTC_BoardAtSlot (int slot) {
-    int k;
     if (g_boardPage == 2) {
-        k = ((g_boardMorePage - 1) * 12) + slot;    // 每页 12 格
-        if (k < 0) {
-            return 0;
-        }
-        if (k == 0) {
+        if (slot == 0) {
             return -1;              // 自定义剧本入口（只对说书人可点）
         }
-        if (k == 1) {
+        if (slot == 1) {
             return 4;               // 瓦釜雷鸣
         }
-        if (k == 2) {
+        if (slot == 2) {
             return 5;               // 夜半狂欢
         }
-        if (k == 3) {
+        if (slot == 3) {
             return 6;               // 罂粟花开
         }
-        if (k == 4) {
+        if (slot == 4) {
             return 8;               // 横行霸道
         }
-        if (k == 5) {
+        if (slot == 5) {
             return 9;               // 何方教众
         }
-        if (k == 6) {
-            return 10;              // 风雅集
-        }
-        if (k == 7) {
+        if (slot == 6) {
             return 11;              // 心理博弈 XI
         }
-        if (k == 8) {
+        if (slot == 7) {
             return 12;              // 信口雌黄
         }
-        if (k == 9) {
+        if (slot == 8) {
             return 13;              // 全员追忆
         }
-        if (k == 10) {
+        return 0;
+    }
+    if (g_boardPage == 3) {
+        if (slot == 0) {
+            return 10;              // 风雅集
+        }
+        if (slot == 1) {
             return 14;              // 成双成对
         }
-        if (k == 11) {
+        if (slot == 2) {
             return 15;              // 移花接木
         }
-        if (k == 12) {
-            return 16;              // 各怀鬼胎（第 2 页第 1 格）
-    }
-    if (k == 13) {
-        return 17;              // 牵丝戏（第 2 页第 3 格）
+        if (slot == 3) {
+            return 16;              // 各怀鬼胎
+        }
+        if (slot == 4) {
+            return 17;              // 牵丝戏
         }
         return 0;
     }
@@ -84725,7 +84767,7 @@ void BOTC_BoardRender () {
         }
         else {
             if (b < 0) {
-                // 【自定义剧本】入口：更多剧本的第一个（用户 2026-11-01）
+                // 【自定义剧本】入口：民间剧本的第一个（用户 2026-11-01）
                 if (g_boardSel == 7) {
                     libNtve_gf_SetDialogItemText(g_boardBtn[i], TextWithColor(StringToText("√"), Color(120, 255, 120)) + StringToText(" 自定义剧本"), PlayerGroupAll());
                 }
@@ -84761,7 +84803,7 @@ void BOTC_BoardRender () {
             DialogControlSetVisible(g_boardPic[i], PlayerGroupAll(), true);
         }
     }
-    // 【一级分类布局】（恢复每行 6 张）：官方剧本 3 张；更多剧本每页 12 张，翻页查看第 13 张。
+    // 各分类均使用每行 6 张、最多 2 行的布局，具体显示哪些板子由 BOTC_BoardAtSlot 决定。
     for (i = 0; i < 12; i += 1) {
         if (i < 6) {
             DialogControlSetPosition(g_boardPic[i], PlayerGroupAll(), c_anchorTopLeft, 72 + (i * 310), 90);
@@ -84776,31 +84818,25 @@ void BOTC_BoardRender () {
             DialogControlSetPosition(g_boardDiffS[i], PlayerGroupAll(), c_anchorTopLeft, 40 + ((i - 6) * 310), 884);
         }
     }
-    // 【翻页按钮】只在「更多剧本」页显示；页码文字跟着页数走
-    if (g_boardPage == 2) {
-        if (g_boardMorePage < 1) { g_boardMorePage = 1; }
-        if (g_boardMorePage > 2) { g_boardMorePage = 2; }
-        DialogControlSetVisible(g_boardPgPrev, PlayerGroupAll(), g_boardMorePage > 1);
-        DialogControlSetVisible(g_boardPgNext, PlayerGroupAll(), g_boardMorePage < 2);
-        DialogControlSetVisible(g_boardPgInfo, PlayerGroupAll(), true);
-        libNtve_gf_SetDialogItemText(g_boardPgInfo, StringToText("更多剧本 " + IntToString(g_boardMorePage) + " / 2"), PlayerGroupAll());
-    }
-    else {
-        DialogControlSetVisible(g_boardPgPrev, PlayerGroupAll(), false);
-        DialogControlSetVisible(g_boardPgNext, PlayerGroupAll(), false);
-        DialogControlSetVisible(g_boardPgInfo, PlayerGroupAll(), false);
-    }
     // 分类按钮：当前所在分类用【】标出来
-    if (g_boardPage == 2) {
+    if (g_boardPage == 1) {
+        libNtve_gf_SetDialogItemText(g_boardTabOfficial, StringToText("【官方剧本】"), PlayerGroupAll());
+        libNtve_gf_SetDialogItemText(g_boardTabFolk, StringToText("民间剧本"), PlayerGroupAll());
+        libNtve_gf_SetDialogItemText(g_boardTabHuadeng, StringToText("华灯初上"), PlayerGroupAll());
+    }
+    else if (g_boardPage == 2) {
         libNtve_gf_SetDialogItemText(g_boardTabOfficial, StringToText("官方剧本"), PlayerGroupAll());
-        libNtve_gf_SetDialogItemText(g_boardTabMore, StringToText("【更多剧本】"), PlayerGroupAll());
+        libNtve_gf_SetDialogItemText(g_boardTabFolk, StringToText("【民间剧本】"), PlayerGroupAll());
+        libNtve_gf_SetDialogItemText(g_boardTabHuadeng, StringToText("华灯初上"), PlayerGroupAll());
     }
     else {
-        libNtve_gf_SetDialogItemText(g_boardTabOfficial, StringToText("【官方剧本】"), PlayerGroupAll());
-        libNtve_gf_SetDialogItemText(g_boardTabMore, StringToText("更多剧本"), PlayerGroupAll());
+        libNtve_gf_SetDialogItemText(g_boardTabOfficial, StringToText("官方剧本"), PlayerGroupAll());
+        libNtve_gf_SetDialogItemText(g_boardTabFolk, StringToText("民间剧本"), PlayerGroupAll());
+        libNtve_gf_SetDialogItemText(g_boardTabHuadeng, StringToText("【华灯初上】"), PlayerGroupAll());
     }
     DialogControlSetVisible(g_boardTabOfficial, PlayerGroupAll(), true);
-    DialogControlSetVisible(g_boardTabMore, PlayerGroupAll(), true);
+    DialogControlSetVisible(g_boardTabFolk, PlayerGroupAll(), true);
+    DialogControlSetVisible(g_boardTabHuadeng, PlayerGroupAll(), true);
     // 人数按实际在场玩家自动统计，不再提供手动修正（用户 2026-11-01）
     libNtve_gf_SetDialogItemText(g_seatInfoLbl, StringToText("当前参与人数：" + IntToString(g_seatN) + " 人（按实际在场玩家自动调整）"), PlayerGroupAll());
     DialogControlSetVisible(g_seatInfoLbl, PlayerGroupAll(), true);
@@ -99419,7 +99455,7 @@ void BOTC_BuildCustom () {
     int rw;
     int x;
     int y;
-    // 选板页入口改成「更多剧本」第一格（用户 2026-11-01），不再单独建按钮。
+    // 选板页入口改成「民间剧本」第一格（用户 2026-11-01），不再单独建按钮。
     g_customSlot = 0;
     // 面板本体（铺满整屏、不要底框，黑布透出来；用户 2026-10-03）
     DialogCreate(2640, 1512, c_anchorTopLeft, 0, 0, false);
@@ -99511,11 +99547,8 @@ void BOTC_CustomShowEditor () {
     DialogControlSetVisible(g_boardTime, PlayerGroupAll(), false);
     BOTC_CfgBtnRender();           // 【游戏配置】入口与面板：自定义剧本页一并收起
     DialogControlSetVisible(g_boardTabOfficial, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_boardTabMore, PlayerGroupAll(), false);
-    // 自定义剧本页不显示「更多剧本」的翻页按钮与页码
-    DialogControlSetVisible(g_boardPgPrev, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_boardPgNext, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_boardPgInfo, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_boardTabFolk, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_boardTabHuadeng, PlayerGroupAll(), false);
     DialogControlSetVisible(g_seatInfoLbl, PlayerGroupAll(), false);
     for (i = 0; i < 6; i += 1) {
         DialogControlSetVisible(g_customSlotBtn[i], PlayerGroupAll(), true);
@@ -107949,7 +107982,7 @@ void BOTC_NomUI () {
         // 不在自由提名阶段 → 顺手把已经打开的弹窗收掉
         DialogSetVisible(g_fnDlg, PlayerGroupAll(), false);
     }
-    if (g_phase == 1 && g_nomStartOn && g_nomDayCount < BOTC_NomDayMax()) {
+    if (g_phase == 1 && g_nomStartOn && g_nomFreeOn && g_nomDayCount < BOTC_NomDayMax()) {
         // 【换过说书人也要给】（用户 2026-10-09）：原来写死"2..13"，而 1 号位换过之后可能是普通玩家 ----
         //   说书人不管坐在哪个物理座位都不发起提名（按 g_teller 判），g_nomUsed 是**格子**表（要 BOTC_PosOf）。
         for (pb = 1; pb <= 13; pb += 1) {
@@ -108333,7 +108366,7 @@ void BOTC_NomOpen () {
     if (nomLeft < 0) {
         nomLeft = 0;
     }
-    BOTC_PubAnnounceWrap("【提名阶段】", "今日提名上限为 " + IntToString(nomMax) + " 次，玩家自行发起还剩 " + IntToString(nomLeft) + " 次；说书人可强制发起，不受上限限制。");
+    BOTC_PubAnnounceWrap("【提名阶段】", "今日提名上限为 " + IntToString(nomMax) + " 次，玩家自行发起还剩 " + IntToString(nomLeft) + " 次。");
     if (nomLeft <= 0) {
         g_nomFreeOn = false;
         g_nomFreeSec = 0;
@@ -108422,6 +108455,7 @@ bool BOTC_NomFreeFunc (bool testConds, bool runActions) {
         g_nomFreeSec = 0;
         g_nomFreeOn = false;
         libNtve_gf_StopTimer(g_tNomFree);
+        BOTC_NomUI();                  // 立即收起普通玩家的【发起提名】；说书人强制提名按钮不受影响
         // 【到 0 只在私聊提醒说书人】（用户 2026-11-08）：有待处决就提醒去处理，
         //   没有待处决直接提示进入夜晚。
         if (BOTC_LegionOn()) {
@@ -108535,6 +108569,10 @@ void BOTC_NomWant (int p) {
     }
     if (g_nomDayCount >= BOTC_NomDayMax()) {
         BOTC_Notice(g_who[p], "今日提名总次数已达上限，不能再发起提名。");
+        return;
+    }
+    if (!g_nomFreeOn) {
+        BOTC_Notice(g_who[p], "提名倒计时已经结束，不能再发起提名。");
         return;
     }
     if (g_nomUsed[p] && !BOTC_BansheeCanNominate(p)) {
