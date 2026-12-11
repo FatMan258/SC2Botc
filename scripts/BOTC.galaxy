@@ -18959,6 +18959,28 @@ string BOTC_EvilPartyBlockReason () {
     return "";
 }
 
+// 【传奇/奇遇播报名规范化】（用户 2026-12-11）：自定义角色 1000+ 在编辑器里可以起任意名字，
+//   但本局播报时按图标反查标准名：图标 176 → 灯神；图标 130 → 私货商人。
+//   【用户 2026-12-11 补充】：邪恶茶会（173）/ 疯子助手（175）在清单里也统一叫「私货商人」，
+//   因为它们都使用私货商人（130）的图标。规则说明播报（【私货商人·邪恶茶会】…）不受影响。
+string BOTC_LegacyDisplayName (int r) {
+    int icon;
+    if (r == 173 || r == 175) {
+        return "私货商人";
+    }
+    if (r < 1000 || r > 1199) {
+        return g_roleName[r];
+    }
+    icon = g_cRoleIcon[r];
+    if (icon == 176) {
+        return "灯神";
+    }
+    if (icon == 130) {
+        return "私货商人";
+    }
+    return g_roleName[r];
+}
+
 // 【传奇角色播报】（用户 2026-10-16）：游戏正式开始的时候，把「本局板上带的传奇角色」在左下角公聊播一条。
 //   判定 = 这块板的传奇清单（`g_boardLegacy`，进游戏时由 BOTC_LegacyApply 写进 `g_legacyOn`）---- 板子上有就播；
 //   说书人在「添加传奇角色」面板里手动开 / 关的也算数。一个传奇都没有就一个字都不播。
@@ -19003,7 +19025,7 @@ void BOTC_LegacyAnnounce () {
         if (n > 0) {
             s = s + "、";
         }
-        s = s + g_roleName[r];
+        s = s + BOTC_LegacyDisplayName(r);   // 【2026-12-11】自定义按图标反查标准名
         n = n + 1;
     }
     if (n > 0) {
@@ -19022,7 +19044,7 @@ void BOTC_LegacyAnnounce () {
         if (n > 0) {
             s = s + "、";
         }
-        s = s + g_roleName[r];
+        s = s + BOTC_LegacyDisplayName(r);   // 【2026-12-11】自定义按图标反查标准名
         n = n + 1;
     }
     if (n > 0) {
@@ -103304,7 +103326,9 @@ void BOTC_CustomStart () {
     g_cStormPick = false;
     g_cOpen = false;
     DialogSetVisible(g_cDlg, PlayerGroupAll(), false);
-    BOTC_PmStore(g_teller, "【自定义板 " + IntToString(g_customSlot) + "】已选用：共 " + IntToString(n) + " 个角色（传奇角色 " + IntToString(lg) + " 个）。");
+    // 【2026-12-11 用户新规则】：lg 已是 team=4（传奇）+ team=5（奇遇）合计，
+    //   文案改为「传奇角色+奇遇角色共计 X 个」，避免玩家以为只算了传奇。
+    BOTC_PmStore(g_teller, "【自定义板 " + IntToString(g_customSlot) + "】已选用：共 " + IntToString(n) + " 个角色（传奇角色+奇遇角色共计 " + IntToString(lg) + " 个）。");
     BOTC_BoardSelect(7);
 }
 
