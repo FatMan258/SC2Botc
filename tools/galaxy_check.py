@@ -705,6 +705,137 @@ def find_guard_order_regression_errors(
     return errors
 
 
+# 【P1⑤ 换位注册表 lint】（2026-12-11）：按格（随人走）的数组必须在换位时对调。
+#   新角色接入时最常见的事故就是忘了在 BOTC_SeatSwap / BOTC_SwapPerSeatRuntime 里加一行对调。
+#   这里扫描所有显式标注 [SEAT] 的 14 格数组，要求至少出现在这两个换位函数之一里。
+SEAT_ARRAY_DECL = re.compile(r"^\s*(?:bool|int|string)\[14\]\s+(g_\w+)", re.MULTILINE)
+SWAP_FUNCTIONS = ("BOTC_SeatSwap", "BOTC_SwapPerSeatRuntime", "BOTC_TellerHandover")
+
+
+def find_seat_array_missing_swap_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
+    errors: list[str] = []
+    # 收集换位函数体（在 clean 上定位，避免注释干扰）
+    swap_bodies: list[str] = []
+    for name in SWAP_FUNCTIONS:
+        for match in FUNCTION_DEF.finditer(clean):
+            if match.group(1) != name:
+                continue
+            opening = match.end() - 1
+            closing = matching_brace(clean, opening)
+            if closing >= 0:
+                swap_bodies.append(clean[opening:closing])
+    if not swap_bodies:
+        return errors
+    # 在**原始 text** 上找声明（[SEAT] 标注在注释里，不能用被 mask 的 clean）
+    for match in re.finditer(r"^\s*(bool|int|string)\[\d+\]\s+(g_\w+)\s*;", text, re.MULTILINE):
+        line_no = text.count("\n", 0, match.start()) + 1
+        # 看上一行或本行行尾有没有 [SEAT] 标注
+        line_start = text.rfind("\n", 0, match.start()) + 1
+        prev_line_end = text.rfind("\n", 0, line_start)
+        prev_line_start = text.rfind("\n", 0, prev_line_end) + 1 if prev_line_end >= 0 else 0
+        prev_line = text[prev_line_start:prev_line_end]
+        this_line_end = text.find("\n", match.end())
+        this_line = text[match.start():this_line_end] if this_line_end >= 0 else text[match.start():]
+        if "[SEAT]" not in prev_line and "[SEAT]" not in this_line:
+            continue
+        arr = match.group(2)
+        # 要求它出现在任一换位函数体里（clean 里搜，避免字符串干扰）
+        if not any(re.search(rf"\b{re.escape(arr)}\b", body) for body in swap_bodies):
+            errors.append(
+                f"{arr}（第 {line_no} 行）标注 [SEAT]（按格随人走），"
+                f"但未在 {'/'.join(SWAP_FUNCTIONS)} 中对调——换座位时会漏搬，"
+                f"请在换位函数里补一行对调，或改标注为 [PLAYER]（按物理玩家记）"
+            )
+    return errors
+
+
+# 【P1 规则 B 反向校验】（2026-12-11）：换位函数里对调的数组，必须也标了 [SEAT]。
+#   防止"对调了但没标注"——这种数组将来被误标 [PLAYER] 时，lint 不会报警，
+#   但它实际上是按格随人走的。
+def find_swapped_array_missing_annotation_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
+    errors: list[str] = []
+    # 收集所有标了 [SEAT] 的数组（在原始 text 上，支持任意 [N] 容量）
+    seat_tagged: set[str] = set()
+    for m in re.finditer(r"^\s*(bool|int|string)\[\d+\]\s+(g_\w+)\s*;", text, re.MULTILINE):
+        line_start = text.rfind("\n", 0, m.start()) + 1
+        prev_line_end = text.rfind("\n", 0, line_start)
+        prev_line_start = text.rfind("\n", 0, prev_line_end) + 1 if prev_line_end >= 0 else 0
+        prev_line = text[prev_line_start:prev_line_end]
+        # 上一行有 [SEAT] 或本行行尾有 [SEAT]
+        this_line = text[line_start:text.find("\n", m.end()) if "\n" in text[m.end():] else len(text)]
+        if "[SEAT]" in prev_line or "[SEAT]" in this_line:
+            seat_tagged.add(m.group(2))
+    # 收集换位函数体里对调的数组（在 clean 上）
+    swapped: set[str] = set()
+    for name in SWAP_FUNCTIONS:
+        for match in FUNCTION_DEF.finditer(clean):
+            if match.group(1) != name:
+                continue
+            opening = match.end() - 1
+            closing = matching_brace(clean, opening)
+            if closing < 0:
+                continue
+            body = clean[opening:closing]
+            for m in re.finditer(r"\b(g_\w+)\[[xy]\]", body):
+                swapped.add(m.group(1))
+    # 反向：对调了但没标 [SEAT] 的
+    for arr in sorted(swapped):
+        if arr not in seat_tagged:
+            # 找它的声明行号（支持任意 [N] 容量，不限于 [14]）
+            decl = re.search(rf"^\s*(?:bool|int|string)\[\d+\]\s+{re.escape(arr)}\s*;", text, re.MULTILINE)
+            line_no = text.count("\n", 0, decl.start()) + 1 if decl else 0
+            errors.append(
+                f"{arr}（第 {line_no} 行）在 {'/'.join(SWAP_FUNCTIONS)} 中对调了，"
+                f"但没标 [SEAT]——它是按格随人走的，请补标注"
+            )
+    return errors
+
+
+# 【P1 规则 C 同类型校验】（2026-12-11）：换位函数体里对调的数组，
+#   必须用对应类型的临时变量（bool 用 b、int 用 t、string 用 s）。
+#   防止把 string 数组用 b = 对调导致类型错误。
+def find_swap_type_mismatch_errors(
+    text: str, clean: str | None = None
+) -> list[str]:
+    clean = mask_galaxy_comments_and_strings(text) if clean is None else clean
+    errors: list[str] = []
+    # 收集所有 [14] 数组的类型（在原始 text 上）
+    arr_type: dict[str, str] = {}
+    for m in re.finditer(r"^\s*(bool|int|string)\[\d+\]\s+(g_\w+)\s*;", text, re.MULTILINE):
+        arr_type[m.group(2)] = m.group(1)
+    # 在换位函数体里找对调模式：b = g_xxx[x]; g_xxx[x] = g_xxx[y]; g_xxx[y] = b;
+    swap_pattern = re.compile(r"(b|t|s)\s*=\s*(g_\w+)\[[xy]\];\s*(g_\w+)\[[xy]\]\s*=\s*(g_\w+)\[[xy]\];\s*(g_\w+)\[[xy]\]\s*=\s*(b|t|s)\s*;")
+    for name in SWAP_FUNCTIONS:
+        for match in FUNCTION_DEF.finditer(clean):
+            if match.group(1) != name:
+                continue
+            opening = match.end() - 1
+            closing = matching_brace(clean, opening)
+            if closing < 0:
+                continue
+            body = clean[opening:closing]
+            for m in swap_pattern.finditer(body):
+                tmp_var = m.group(1)
+                arr = m.group(2)
+                declared_type = arr_type.get(arr)
+                if not declared_type:
+                    continue
+                expected_tmp = {"bool": "b", "int": "t", "string": "s"}[declared_type]
+                if tmp_var != expected_tmp:
+                    line_no = text.count("\n", 0, opening + m.start()) + 1
+                    errors.append(
+                        f"{arr}（第 {line_no} 行）是 {declared_type} 型，"
+                        f"但换位时用 {tmp_var} = 对调（应用 {expected_tmp} = ）"
+                    )
+    return errors
+
+
 def check_script(
     path: Path, deep: bool = True
 ) -> tuple[list[str], list[str]]:
@@ -745,6 +876,9 @@ def check_script(
     errors.extend(find_trigger_callback_errors(text, clean))
     errors.extend(find_static_text_initialization_errors(text, clean))
     errors.extend(find_guard_order_regression_errors(text, clean))
+    errors.extend(find_seat_array_missing_swap_errors(text, clean))
+    errors.extend(find_swapped_array_missing_annotation_errors(text, clean))
+    errors.extend(find_swap_type_mismatch_errors(text, clean))
 
     if "void BOTC_Init (" not in text and "void BOTC_Init()" not in text:
         errors.append("找不到 BOTC_Init()")
