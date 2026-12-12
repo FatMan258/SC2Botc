@@ -41808,6 +41808,19 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
     else {
         g_mark[(ob * 14) + seat] = roleIdx + 1;
     }
+    // 【自定义「首个夜晚」角色 · 座位首夜】（用户 2026-12-12）：正式开局后，说书人把某座位改成
+    //   1000+ 自定义角色时，把该座位的「首夜」记为当前夜数——这样第 N 夜（N>1）才获得该角色时，
+    //   BOTC_NightOrderOf 能把第 N 夜当成「他的首夜」按首夜夜序唤醒一次，之后再读 g_noAllOther（=0）。
+    //   配板阶段（g_started == false）不记：此时还没入夜，首夜仍由全局第 1 夜统一处理。
+    if (ob == g_teller && seat >= 2 && seat <= 13 && g_started && roleIdx >= 1000 && roleIdx <= 1199) {
+        g_seatFirstNight[seat] = g_nightNum;
+    }
+    // 【通用「失去能力」token 224 · 换身份清】（用户 2026-12-12）：换身份 = 旧角色离场，
+    //   旧身份用掉的「失去能力」标记不跟到新身份上——不管新旧是不是 1000+ 自定义角色，一律清掉。
+    //   新身份如果是限次角色，由新身份自己的流程重新打 224。
+    if (ob == g_teller && seat >= 2 && seat <= 13 && oldR != roleIdx) {
+        g_tokOn[(((g_teller * 14) + seat) * 256) + 224] = false;
+    }
     if (ob == g_teller && seat >= 2) {
         // 【写给"这一格现在坐的人"自己那一份】（用户 2026-10-07）：行号 = 他的**物理座位**
         //   （g_who[seat]），列号 = **格子** seat。原来写 `(seat * 14) + seat`，随机座位后就错人了。
@@ -46726,6 +46739,10 @@ void BOTC_ClearDeath (int q) {
     BOTC_DeadVoteMarkClear(q);
     // 僵怖（43）：复活之后他只是普通的活着，不再是「看起来死了其实活着」
     g_zombFake[q] = false;
+    // 【通用「失去能力」token 224 · 复活清】（用户 2026-12-12）：复活 = 重新进场，
+    //   之前用掉的一次性机会应该恢复——不管是官方限次角色还是 1000+ 自定义角色，
+    //   复活后都清掉「失去能力」标记，下一夜重新参与唤醒判定。
+    g_tokOn[(((g_teller * 14) + q) * 256) + 224] = false;
     for (t = 0; t < g_deathN; t += 1) {
         g_tokOn[(((g_teller * 14) + q) * 256) + g_deathTok[t]] = false;
     }
@@ -52047,7 +52064,7 @@ int BOTC_NightOrderOf (int q) {
     if (g_lmOn && q == g_lmSeat) {
         r = 112;
     }
-    if ((r < 0 || r > 174)) {
+    if ((r < 0 || (r > 174 && r < 1000) || r > 1199)) {
         return 0;
     }
     if (g_nightNum <= g_seatFirstNight[q] && BOTC_NoFirstOf(r) > 0) {
@@ -65719,11 +65736,20 @@ string BOTC_SkillPickTextFor (int p) {
 }
 
 // 夜间唤醒时采用「先确认是否发动」的限次角色。
+//   【自定义一次性角色】（用户 2026-12-12）：r 在 1000..1199 且 g_cRoleOnce[r] == true 也算限次角色，
+//   唤醒时同样弹「是否发动能力？」是/否框——点「是」后打 token 224 收口；点「否」保留机会。
 bool BOTC_NightLimitRole (int r) {
+    if (r >= 1000 && r <= 1199) {
+        return g_cRoleOnce[r];
+    }
     return (r == 29 || r == 30 || r == 41 || r == 55 || r == 56 || r == 77 || r == 78 || r == 109 || r == 124 || r == 128);
 }
 
 bool BOTC_NightLimitUsed (int p, int r) {
+    // 【自定义一次性角色】（用户 2026-12-12）：打过通用「失去能力」token 224 就算用过。
+    if (r >= 1000 && r <= 1199) {
+        return g_tokOn[(((g_teller * 14) + p) * 256) + 224];
+    }
     if (r == 29) { return g_courtUsed[p] || g_tokOn[(((g_teller * 14) + p) * 256) + 47]; }
     if (r == 30) { return g_profUsed[p]; }
     if (r == 41) { return g_assiUsed[p]; }
@@ -65740,6 +65766,10 @@ bool BOTC_NightLimitUsed (int p, int r) {
 string BOTC_LimitedAskText (int p, int r) {
     string pick;
     if (p < 1 || p > 13 || (r < 0 || r > 174)) {
+        // 【自定义一次性角色】（用户 2026-12-12）：无目标选择，直接问「是否发动能力？」
+        if (r >= 1000 && r <= 1199) {
+            return "是否发动能力？";
+        }
         return "是否发动能力？";
     }
     pick = "选择一名玩家";
@@ -65810,6 +65840,16 @@ void BOTC_LimitedAccept (int p) {
     g_skillT1[p] = 0;
     g_skillT2[p] = 0;
     g_skillT3[p] = 0;
+    // 【自定义一次性角色】（用户 2026-12-12）：点「是」→ 直接打 token 224「失去能力」收口，
+    //   不开任何子面板（自定义角色无代码级目标逻辑），私聊提醒说书人「已使用、本局机会用完」。
+    if (r >= 1000 && r <= 1199) {
+        g_tokOn[(((g_teller * 14) + p) * 256) + 224] = true;
+        BOTC_GrimRender(g_teller);
+        DialogSetVisible(g_skillDlg[p], PlayerGroupSingle(g_who[p]), false);
+        BOTC_Notice(g_who[p], "你已发动能力，本局机会用完。");
+        BOTC_PmStore(g_teller, "【自定义一次性角色】" + BOTC_NameStr(p) + " 已发动能力，已为他打上「失去能力」token 224。");
+        return;
+    }
     libNtve_gf_SetDialogItemText(g_skillOk[p], StringToText("确认"), PlayerGroupSingle(g_who[p]));
     libNtve_gf_SetDialogItemText(g_skillCancel[p], StringToText("取消"), PlayerGroupSingle(g_who[p]));
     DialogControlSetVisible(g_skillCancel[p], PlayerGroupSingle(g_who[p]), false);
@@ -103980,10 +104020,13 @@ void BOTC_BoardInfoRender () {
 // 画某个玩家的 token 面板：一格 = 图 + 小字
 //   死亡类 token 现在所有人可见、可点；隐形槽（18）不占格子，后面的 token 自动往前排
 bool BOTC_TokMarkedFor (int ob, int t);  // 前置声明：天使 token 可见性判断在定义前调用
+bool BOTC_HasCustomRoleOnBoard ();       // 前置声明：通用 token 可见性判断在定义前调用（用户 2026-12-12）
 bool BOTC_TokVisibleFor (int ob, int t) {
-    // 【手动标记面板不再列出】（用户 2026-11-11）：处决 / 夜间·其他 死亡分类、通用醉酒、无敌
+    // 【手动标记面板不再列出】（用户 2026-11-11）：处决 / 通用醉酒 / 军团内部标记
     //   只由系统或死亡流程自动使用，玩家与说书人都不再手动点选。
-    if (t == 10 || t == 22 || t == 24 || t == 176 || t == 222) {
+    //   【22 夜间·其他 / 176 无敌 / 224 失去能力】（用户 2026-12-12）：从永久拦截改为
+    //   「按剧本是否含自定义角色放行」——有自定义角色时说书人可手动打，无自定义角色时隐藏。
+    if (t == 10 || t == 24 || t == 222) {
         return false;
     }
     // 222「革命者同伴」只用于内部配对计算，任何观察者与伪造魔典都不列出。
@@ -103995,9 +104038,9 @@ bool BOTC_TokVisibleFor (int ob, int t) {
     if (g_tokFake) {
         return (t != 18 && t != 212 && t != 222 && g_tokName[t] != "");
     }
-    // 【通用「失去能力」token 224】（用户 2026-12-12）：只在剧本里有自定义角色（1000..1199）时才显示，
-    //   没有自定义角色的局整个 token 面板不列它，避免干扰常规局的 token 选择。
-    if (t == 224) {
+    // 【通用 token 22 / 176 / 224】（用户 2026-12-12）：只在剧本里有自定义角色（1000..1199）时才显示，
+    //   没有自定义角色的局整个 token 面板不列这 3 个通用 token，避免干扰常规局的 token 选择。
+    if (t == 22 || t == 176 || t == 224) {
         return BOTC_HasCustomRoleOnBoard();
     }
     // 【天使（177）】：开启时两枚都能手动放置；关闭后只允许当前选中座位上已经存在的标记继续显示，
@@ -104066,6 +104109,26 @@ void BOTC_TokRecentAdd (int ob, int t) {
     }
     g_tokRecent[(ob * 16)] = t;
     g_tokRecentN[ob] = n + 1;
+}
+
+// 【当前剧本是否含自定义角色】（用户 2026-12-12）：扫描当前板子 g_boardRole 是否含 1000..1199。
+//   用于 token 面板过滤：通用死亡（22）/ 通用无敌（176）/ 通用失去能力（224）只在剧本有自定义角色时显示，
+//   纯官方剧本时这 3 个通用 token 对说书人 / 玩家隐藏（避免面板里混进用不上的占位项）。
+bool BOTC_HasCustomRoleOnBoard () {
+    int b;
+    int i;
+    int r;
+    b = g_board;
+    if (b < 1 || b > 17) {
+        b = 1;
+    }
+    for (i = 0; i < g_boardRoleN[b]; i += 1) {
+        r = g_boardRole[(b * 256) + i];
+        if (r >= 1000 && r <= 1199) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool BOTC_TokMatch (int ob, int t) {
