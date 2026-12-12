@@ -11,6 +11,7 @@
 - UI 依赖源：由 `BOTC_UI_MOD` 指定。
 - 可提交素材：`assets/source/` 保存原图，`assets/game/` 保存自动注入地图的运行素材。
 - 仅本地素材：`data/local_assets/`。
+- 本地化字符串 `zhCN.SC2Data/LocalizedData/GameStrings.txt`（含加载屏文字 `LoadingScreen/Title`、`LoadingScreen/TextBody`）已从二进制包导出为独立可入库文件 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt`。日后改加载屏文字或地图名、PatchNote 等本地化内容，只改这份 txt，不要在 SC2 编辑器里直接改 `base/BOTC.map` 内部的同名成员——否则下次 build 会被这份 `assets/game/` 文件覆盖回去。
 - 构建输出：由 `BOTC_BUILD_DIR` 指定，默认 `work/`。
 - 工具目录：仓库内的 `tools/`；完整说明见 [tools/README.md](../../tools/README.md)。
 - 脚本检查器：`tools/vendor/galaxy_checker`（galaxy-checker 0.1.0，GPL-3.0）；官方库精简集在 `tools/vendor/galaxy_libs/98370`，可用 `BOTC_GALAXY_LIBS` 覆盖。
