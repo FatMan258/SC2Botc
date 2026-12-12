@@ -1908,6 +1908,10 @@ int         g_mdList;           // 死亡目标面板里的「已选玩家」列
 // 【单个目标改用技能面板】（用户 2026-11-10）：小怪宝 / 造谣者 / 赏金猎人改成
 //   和筑梦师同款的「选择一名玩家」技能面板，所选玩家直接显示在「目标1」槽里。
 bool        g_mdAsk;            // 这次单目标选择走技能面板（g_skillDlg[1]）
+// 【守夜人 × 涡流】（用户 2026-12-13）：守夜人信息错误（涡流/活尸）时，不能让目标得知真守夜人是谁，
+//   改为再由说书人点一名「假守夜人 Y」发给目标。g_nwFakeBy = 真守夜人座位（0=空闲），g_nwFakeTo = 收到信息的目标座位。
+int         g_nwFakeBy;         // 真守夜人座位（1..13）；0 = 没有待选假守夜人
+int         g_nwFakeTo;         // 这条错误信息要发给谁（目标座位）
 // 【帽匠 · 茶会换角色】（用户 2026-11-09）：茶会把邪恶玩家拉进私聊后，逐个询问是否换角色。
 int[14]     g_hatQ;             // 待询问的邪恶玩家（逻辑座位）
 int         g_hatN;             // 队列长度
@@ -72273,6 +72277,35 @@ void BOTC_SkillPickSeat (int p, int q) {
         BOTC_TaotieToggle(g_who[p], q);
         return;
     }
+    // 【守夜人 × 涡流/活尸】（用户 2026-12-13）：说书人正在为守夜人选「假守夜人 Y」。
+    //   被点的座位 q 就是 Y：把「Y 是守夜人」发给目标 g_nwFakeTo；Y 不能是真守夜人本人（g_nwFakeBy）。
+    if (g_nwFakeBy > 0 && p == 1) {
+        if (!g_seatOn[q]) {
+            BOTC_Notice(g_teller, "【守夜人】只能选择在场的玩家冒充守夜人。");
+            return;
+        }
+        if (BOTC_SeatDead(q)) {
+            BOTC_Notice(g_teller, "【守夜人】" + BOTC_NameStr(q) + " 已经死亡：冒充守夜人必须选存活玩家，请改点。");
+            return;
+        }
+        if (q == g_nwFakeBy) {
+            BOTC_Notice(g_teller, "【守夜人】" + BOTC_NameStr(q) + " 就是真守夜人本人：涡流/活尸局不能把真守夜人告诉目标，请改点另一名玩家。");
+            return;
+        }
+        if (g_nwFakeTo < 2 || g_nwFakeTo > 13) {
+            g_nwFakeBy = 0;
+            g_nwFakeTo = 0;
+            g_skillPicking[1] = false;
+            BOTC_Notice(g_teller, "【守夜人】目标座位已失效，本次假守夜人选择已取消。");
+            return;
+        }
+        BOTC_PmInfo(g_who[g_nwFakeTo], "【信息】你得知" + BOTC_NameStr(q) + "是守夜人。");
+        BOTC_PmStore(g_teller, "【守夜人】已告诉目标 " + BOTC_NameStr(g_nwFakeTo) + "：" + BOTC_NameStr(q) + " 是守夜人（涡流/活尸错误信息；真守夜人是 " + BOTC_NameStr(g_nwFakeBy) + "）。");
+        g_nwFakeBy = 0;
+        g_nwFakeTo = 0;
+        g_skillPicking[1] = false;
+        return;
+    }
     if (BOTC_ActRoleOf(p) == 154) {
         BOTC_TaotieToggle(g_who[p], q);
         return;
@@ -75778,6 +75811,17 @@ void BOTC_SkillConfirmCore (int p) {
             BOTC_PmStore(g_teller, "【守夜人】" + BOTC_NameStr(p) + " 中毒/酒鬼/提线木偶：这次能力失效，目标不会收到任何信息；一次性机会已消耗（他原本选择了 " + BOTC_NameStr(t) + "）。");
             return;
         }
+        // 【守夜人 × 涡流/活尸】（用户 2026-12-13）：守夜人带「信息错误」时，不能让目标得知真守夜人是谁。
+        //   改为挂起：一次性机会已消耗（147 已打），等说书人点一名「假守夜人 Y」后再把「Y 是守夜人」发给目标 t。
+        //   Y 必须 ≠ 真守夜人 p（校验在座位点击路由里做）。
+        if (BOTC_InfoErrorOn(p)) {
+            g_nwFakeBy = p;
+            g_nwFakeTo = t;
+            g_skillPicking[g_teller] = true;   // 让说书人接下来点魔典座位 = 选假守夜人 Y（走 BOTC_SkillPickSeat p==1 分支）
+            BOTC_Notice(g_teller, "【守夜人】" + BOTC_NameStr(p) + " 带信息错误（涡流/活尸）：请点一名存活的非守夜人玩家冒充守夜人，将由他告诉 " + BOTC_NameStr(t) + " 「Y 是守夜人」；目标收不到真实的守夜人。");
+            BOTC_PmStore(g_teller, "【守夜人】" + BOTC_NameStr(p) + " 带「信息错误」（涡流/活尸）：一次性机会已消耗。请在魔典上点一名存活的非守夜人玩家（" + BOTC_NameStr(p) + " 本人除外，死亡玩家也不能冒充）作为「假守夜人」，系统会把「他是守夜人」告诉目标 " + BOTC_NameStr(t) + "。");
+            return;
+        }
         BOTC_PmInfo(g_who[t], "【信息】你得知" + BOTC_NameStr(p) + "是守夜人。");
         BOTC_PmStore(g_teller, "【守夜人】已告诉 " + BOTC_NameStr(t) + "：" + BOTC_NameStr(p) + " 是守夜人。");
         return;
@@ -76992,6 +77036,9 @@ void BOTC_NightSkillReset () {
         g_hagExtraList[i] = 0;
     }
     g_hagPhase = false;                 // 【麻脸巫婆 · 生死无常】弹窗阶段重置
+    g_nwFakeBy = 0;                     // 【守夜人 × 涡流/活尸】待选假守夜人清空（用户 2026-12-13）
+    g_nwFakeTo = 0;
+    g_skillPicking[1] = false;          // 守夜人涡流挂起给说书人开的点座位通道，跨夜必须收掉
     g_lycanNoDemon = false;            // 【半兽人（107）】「今晚恶魔不造成死亡」只算今晚（用户 2026-10-10 补）
     g_lycanBy = 0;                     // 【半兽人×陌客/间谍】待判定目标每夜清空
     g_lycanTgt = 0;
