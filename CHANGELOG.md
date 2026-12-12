@@ -42,6 +42,9 @@
 - 【报丧女妖 · 借能力被恶魔杀不触发】哲学家（56）/ 炼金术士（95）借到报丧女妖（131）能力后被恶魔夜间击杀，死亡结算时 BOTC_SourceGoneCleanup 已先清掉「是哲学家」token /「是炼金术士」token 与借用记录，导致天亮公告 BOTC_BansheeAnnounce 重查 HasAbility(131) 翻 false，双倍提名与免费投票能力永远拿不到。修复：cleanup 清对应 token 之前先打 g_bansheeFromBorrow 快照，天亮公告认该快照位并按借用者本人是否中毒 / 醉酒判生效；真身路径与食人族 / 变脸师 / 失忆者等走 g_grantRoleBy 的借用路径未受影响。
 - 【日志序号错位 · 换说书人后名字解析】换说书人后 g_lab 已按槽位重排为连续 1..N，旧硬编码「玩家N → 格子N+1」会把标签 N 错绑到另一格，日志下拉 / 聊天占位名全部错位（1 号玩家要翻到 2 号才看到自己的内容）。修复：BOTC_NameSubstText 改为按当前 g_lab 反查标签 N 所在格子，查不到再回退旧硬编码兜底。
 
+### 其他
+- 【本地化字符串 · 导出为可入库文件】把原来锁在 `base/BOTC.map` 二进制包内部的中文本地化文件 `zhCN.SC2Data/LocalizedData/GameStrings.txt`（含加载屏标题与说明文字 `LoadingScreen/Title`、`LoadingScreen/TextBody`，地图名、PatchNote、HowToPlay 等）原样导出为独立文本文件，放到已被 git 追踪的素材目录 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt`。build 时这份文件会自动覆盖进地图包，最终地图内容不变。此后修改加载屏文字、地图名、PatchNote 等本地化内容，只改这份 txt 即可进 git 并上传 GitHub，不再需要直接改二进制地图包。
+
 ## 2026-12-11
 
 ### 角色与机制
