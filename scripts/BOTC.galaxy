@@ -3153,7 +3153,7 @@ string[1200] g_roleName;
 string[256]  g_tokName;
 string[256]  g_tokShort;
 string[256]  g_tokIcon;         // 这个 token 用哪张图（空 = 没有图，只显示文字）
-int[256]     g_tokOrder;        // 【token 面板排序】（用户 2026-11-18）：善良/邪恶 → 是X → 按来源的死亡/无敌 → 其余名称升序
+int[256]     g_tokOrder;        // 【token 面板排序】（用户 2026-12-12 改）：全部 token 按名称 StringCompare 升序，名称相同按槽位号升序
 bool         g_tokOrderOk;      // g_tokOrder 是否已经生成过
 int[176]     g_roleDeathTok;    // 【角色 → 专属死亡 token】-1 = 这个角色没有专属死因，用大类 token（用户 2026-09-20；长度必须 ≥ 角色上限 +1）
 bool[1200]    g_scrUsed;          // 随机发牌用过的身份（下标 = 身份索引；1000..1199 = 自定义角色）
@@ -18345,7 +18345,18 @@ void BOTC_NightOrderRender (int p) {
             }
             row = row + 1;
         }
+        // 【角色扫描扩到自定义角色】（用户 2026-12-12）：官方 0..172 + 自定义 1000..1199。
         for (r = 0; r <= 172; r += 1) {
+            if (!showRole[r]) { continue; }
+            if (g_noAllFirst[r] != o) {
+                continue;
+            }
+            if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
+                BOTC_NightOrderRow(p, 0, row - g_noShift[p], r);
+            }
+            row = row + 1;
+        }
+        for (r = 1000; r <= 1199; r += 1) {
             if (!showRole[r]) { continue; }
             if (g_noAllFirst[r] != o) {
                 continue;
@@ -18381,7 +18392,18 @@ void BOTC_NightOrderRender (int p) {
             }
             row = row + 1;
         }
+        // 【角色扫描扩到自定义角色】（用户 2026-12-12）：官方 0..172 + 自定义 1000..1199。
         for (r = 0; r <= 172; r += 1) {
+            if (!showRole[r]) { continue; }
+            if (g_noAllOther[r] != o) {
+                continue;
+            }
+            if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
+                BOTC_NightOrderRow(p, 1, row - g_noShift[p], r);
+            }
+            row = row + 1;
+        }
+        for (r = 1000; r <= 1199; r += 1) {
             if (!showRole[r]) { continue; }
             if (g_noAllOther[r] != o) {
                 continue;
@@ -31142,76 +31164,26 @@ void BOTC_AbilCatMark (int r, int c) {
 }
 
 
-
-
-
-// 【token 面板排序】（用户 2026-11-18）：置顶组的先后完全按用户给定顺序，其余按名称升序
-//   0 善良 / 1 邪恶
-//   2 是酒鬼 / 3 是疯子 / 4 是提线木偶 / 5 是炼金术士 / 6 是哲学家 / 7 是悟道者
-//   8 恶魔造成的死亡 / 9 爪牙造成的死亡 / 10 其他角色造成的死亡
-//   11 恶魔的无敌 / 12 爪牙的无敌 / 13 其他角色的无敌 / 14 其余
-int BOTC_TokSortCat (int t) {
-    string nm;
-    int r;
-    int team;
-    nm = g_tokName[t];
-    if (StringCompare(nm, "善良", true) == 0) { return 0; }
-    if (StringCompare(nm, "邪恶", true) == 0) { return 1; }
-    if (StringCompare(nm, "是酒鬼", true) == 0) { return 2; }
-    if (StringCompare(nm, "是疯子", true) == 0) { return 3; }
-    if (StringCompare(nm, "是提线木偶", true) == 0) { return 4; }
-    if (StringCompare(nm, "是炼金术士", true) == 0) { return 5; }
-    if (StringCompare(nm, "是哲学家", true) == 0) { return 6; }
-    if (StringCompare(nm, "是悟道者", true) == 0) { return 7; }
-    r = g_tokRole[t];
-    team = -1;
-    if (r >= 0 && r <= 172) {
-        team = g_roleTeam[r];
-    }
-    // 【前缀判断】（用户 2026-11-18）：Galaxy 的 StringFind 是 1-based，
-    //   命中字符串开头时返回 1（不是 0）；写成 == 0 会让死亡 / 无敌分组永远不命中。
-    if (StringFind(nm, "死亡", false) == 1) {
-        if (team == 3) { return 8; }
-        if (team == 2) { return 9; }
-        return 10;
-    }
-    if (StringFind(nm, "无敌", false) == 1
-        || StringFind(nm, "不会死亡", false) == 1
-        || StringFind(nm, "免死", false) == 1
-        || StringFind(nm, "处决不死", false) == 1
-        || StringFind(nm, "首次未死", false) == 1) {
-        if (team == 3) { return 11; }
-        if (team == 2) { return 12; }
-        return 13;
-    }
-    return 14;
-}
-
-// 生成 g_tokOrder：插入排序，先类别、再名称（StringCompare）、最后槽位号
+// 生成 g_tokOrder：插入排序，按名称（StringCompare 升序）、名称相同时按槽位号升序。
+//   【取消类别分组】（用户 2026-12-12）：旧版先按「善良/邪恶 → 是X → 死亡/无敌归属」分 15 组，
+//   现在 token 都有分类图标，分组失去意义，统一改为按名称升序排列。
 void BOTC_TokOrderBuild () {
     int i;
     int j;
     int cur;
     int a;
-    int ca;
-    int cb;
     int cmp;
     for (i = 0; i < 256; i += 1) {
         g_tokOrder[i] = i;
     }
     for (i = 1; i < 256; i += 1) {
         cur = g_tokOrder[i];
-        ca = BOTC_TokSortCat(cur);
         j = i - 1;
         while (j >= 0) {
             a = g_tokOrder[j];
-            cb = BOTC_TokSortCat(a);
-            if (cb < ca) { break; }
-            if (cb == ca) {
-                cmp = StringCompare(g_tokName[a], g_tokName[cur], true);
-                if (cmp < 0) { break; }
-                if (cmp == 0 && a < cur) { break; }
-            }
+            cmp = StringCompare(g_tokName[a], g_tokName[cur], true);
+            if (cmp < 0) { break; }
+            if (cmp == 0 && a < cur) { break; }
             g_tokOrder[(j + 1)] = a;
             j = j - 1;
         }
@@ -31815,7 +31787,7 @@ void BOTC_GrimInitData () {
     //   处决 / 善良 / 邪恶暂时没有图，那三格只显示文字。
     // 【token 空串初始化】（用户 2026-11-18）：g_tokName / g_tokShort / g_tokIcon 是 string[256]，
     //   只赋值到 211，中间还有空洞（177/179/181..191/203 等），212..255 全部保持默认 0（null）。
-    //   BOTC_TokSortCat / BOTC_TokOrderBuild 会对 256 个槽逐个调 StringFind / StringCompare，
+    //   BOTC_TokOrderBuild 会对 256 个槽逐个调 StringCompare，
     //   null 槽直接抛「无法从参数获取 string（值 0）」，初始化触发器反复中断。
     for (i = 0; i < 256; i += 1) {
         g_tokName[i] = "";
@@ -33164,7 +33136,7 @@ g_tokName[117] = "获得能力（小精灵）"; g_tokShort[117] = "获得能力"
 g_tokName[118] = "是提线木偶"; g_tokShort[118] = "提线木偶"; g_tokIcon[118] = "botc_tk93.dds"; g_tokRole[118] = 93;
 g_tokName[119] = "即将被处决（军团）"; g_tokShort[119] = "即将被处决"; g_tokIcon[119] = "botc_tk94.dds"; g_tokRole[119] = 94;
     g_tokName[21] = "死亡（普卡）";     g_tokShort[21] = "死亡";       g_tokIcon[21] = "botc_tk44.dds";   // 普卡的角色图
-    g_tokName[22] = "死亡（夜间·其他）"; g_tokShort[22] = "死亡";       g_tokIcon[22] = "";
+    g_tokName[22] = "死亡（夜间·其他）"; g_tokShort[22] = "死亡";       g_tokIcon[22] = "botc_tk07.dds";   // 通用夜间死亡：复用无敌 token（176）同款图标（用户 2026-12-12）
     g_tokName[20] = "主人（管家）";
     g_tokShort[20] = "主人";
     g_tokIcon[20] = "botc_tk13.dds";
@@ -33286,6 +33258,11 @@ g_tokName[119] = "即将被处决（军团）"; g_tokShort[119] = "即将被处�
     // 【革命者（178）】222 仅作内部配对记账，不在魔典 / 圆桌 / token 面板显示；223 显示错误登记伪装。
     g_tokName[222] = "革命者同伴"; g_tokShort[222] = "同伴"; g_tokIcon[222] = "botc_tk223.dds"; g_tokRole[222] = 178;
     g_tokName[223] = "被当作其他"; g_tokShort[223] = "当作其他"; g_tokIcon[223] = "botc_tk223.dds"; g_tokRole[223] = 178;
+    // 【通用 token】（用户 2026-12-12）：失去能力 ---- 不绑任何角色（g_tokRole = -1），
+    //   供自定义一次性能力角色用完能力后统一打这个 token，也供说书人手动给任意角色标记「失去能力」。
+    //   与角色专属「失去能力（XX）」（如 98 巡山人 / 99 工程师）不冲突：专属 token 仍走各角色自己的
+    //   清理逻辑；本通用 token 只作标记，系统不自动调用。
+    g_tokName[224] = "失去能力"; g_tokShort[224] = "失去能力"; g_tokIcon[224] = "botc_tk09.dds"; g_tokRole[224] = -1;
 
     // 【token 面板排序】名字全部登记完之后生成一次：按用户指定的置顶顺序，其余名称升序
     BOTC_TokOrderBuild();
@@ -51717,7 +51694,8 @@ bool BOTC_CanWakeAt (int q) {
         return true;
     }
     r = g_mark[(g_teller * 14) + q] - 1;
-    if ((r < 0 || r > 174)) {
+    // 【守卫扩到自定义角色】（用户 2026-12-12）：r 在 0..174 或 1000..1199 才允许唤醒判定。
+    if ((r < 0 || (r > 174 && r < 1000) || r > 1199)) {
         return false;
     }
     if (r == 150 && BOTC_HasAbility(q, 150)) {
@@ -51729,6 +51707,12 @@ bool BOTC_CanWakeAt (int q) {
         }
     }
     if (BOTC_NightLimitUsed(q, r)) {
+        return false;
+    }
+    // 【通用「失去能力」token 224】（用户 2026-12-12）：打了这个通用标记的角色，
+    //   无论原本是哪个角色、是否自定义角色，都不再被夜间唤醒。供自定义一次性能力角色
+    //   用完能力后由说书人打这个 token 收口，也供说书人手动标记任意角色失能。
+    if (g_tokOn[(((g_teller * 14) + q) * 256) + 224]) {
         return false;
     }
     // 【女巫（65）】只剩 3 名存活后永久失去能力，不能继续被唤醒。
@@ -70070,7 +70054,7 @@ void BOTC_AutoWakeNext () {
             g_insertWake[q] = false;
             continue;                       // 只作为夜序提示，不占唤醒位
         }
-        if ((r < 0 || r > 174) || BOTC_NightOrderOf(q) <= 0 || BOTC_WakeSkipNow(q)) {
+        if ((r < 0 || (r > 174 && r < 1000) || r > 1199) || BOTC_NightOrderOf(q) <= 0 || BOTC_WakeSkipNow(q)) {
             g_insertWake[q] = false;
             continue;
         }
@@ -70100,7 +70084,7 @@ void BOTC_AutoWakeNext () {
             if (r == 136 || r == 141) {
                 continue;                   // 魔术师由邪恶信息直接处理；维齐尔在白天公开
             }
-            if ((r < 0 || r > 174)) {
+            if ((r < 0 || (r > 174 && r < 1000) || r > 1199)) {
                 continue;
             }
             if (BOTC_NightOrderOf(q) <= 0) {
@@ -80277,7 +80261,7 @@ void BOTC_SeatDump (int q) {
         return;
     }
     // 【查看座位 · token 顺序】（用户 2026-11-18）：和手动打 token 面板共用 g_tokOrder，
-    //   不再按 0..255 原始槽位输出，保证死亡类排在免死 / 无敌前面。
+    //   不再按 0..255 原始槽位输出，按名称升序显示。
     if (!g_tokOrderOk) {
         BOTC_TokOrderBuild();
     }
@@ -104010,6 +103994,11 @@ bool BOTC_TokVisibleFor (int ob, int t) {
     // 【伪造魔典 token 面板】（用户 2026-11-07）：伪造面板列全部具名 token，不按板子过滤。
     if (g_tokFake) {
         return (t != 18 && t != 212 && t != 222 && g_tokName[t] != "");
+    }
+    // 【通用「失去能力」token 224】（用户 2026-12-12）：只在剧本里有自定义角色（1000..1199）时才显示，
+    //   没有自定义角色的局整个 token 面板不列它，避免干扰常规局的 token 选择。
+    if (t == 224) {
+        return BOTC_HasCustomRoleOnBoard();
     }
     // 【天使（177）】：开启时两枚都能手动放置；关闭后只允许当前选中座位上已经存在的标记继续显示，
     //   这样「不好的事」可以保留到惩罚结束并由说书人撤掉，而「庇护」不会继续出现在候选列表里。
