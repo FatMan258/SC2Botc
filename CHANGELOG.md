@@ -44,6 +44,7 @@
 
 ### 其他
 - 【本地化字符串 · 导出为可入库文件】把原来锁在 `base/BOTC.map` 二进制包内部的中文本地化文件 `zhCN.SC2Data/LocalizedData/GameStrings.txt`（含加载屏标题与说明文字 `LoadingScreen/Title`、`LoadingScreen/TextBody`，地图名、PatchNote、HowToPlay 等）原样导出为独立文本文件，放到已被 git 追踪的素材目录 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt`。build 时这份文件会自动覆盖进地图包，最终地图内容不变。此后修改加载屏文字、地图名、PatchNote 等本地化内容，只改这份 txt 即可进 git 并上传 GitHub，不再需要直接改二进制地图包。
+- 【原生 UI · APM/CPM 数值彻底隐藏】把 `Observer_LeaderPanels.SC2Layout` 从二进制包导出到 `assets/game/`（可入库），并在原有 `StatInfoFrame Alpha=0`、图片 Alpha=0 的基础上，给此前缺失显式隐藏的 4 个关键点补上 `<Alpha val="0"/>`：`CurrentAPMLabel`、`AverageAPMLabel`（APM 文字数字本身）、`APMFrame`、`CPMFrame`（实际挂载实例）。此前只靠父帧继承 Alpha，游戏运行时会被引擎重算锚点并重新启用，导致右下角绿色 APM 数字偶发冒出来；现在从文字 label 到挂载实例都有显式 Alpha=0，任何情况下都不再显示。
 
 ## 2026-12-11
 
