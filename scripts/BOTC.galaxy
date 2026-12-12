@@ -738,6 +738,14 @@ string[1200] g_cRoleTip;         // 自定义角色的能力文本（1000..1199 
 string[1200] g_cRoleTip2;        // 【自定义角色·第 2 条能力】（用户 2026-12-05）：一个角色可有多个能力，剧本角色表只显示第 1 条 g_cRoleTip
 string[1200] g_cRoleTip3;        // 【自定义角色·第 3 条能力】（用户 2026-12-05）
 int[1200]    g_cRoleIcon;        // 自定义角色的图标基底角色 ID（0..175；<0 或缺省 = 用 73 失忆者）
+// 【自定义角色 · 能力定义】（用户 2026-12-12）：夜间行动顺序 + 能力类型 + 限一次，按槽位存储。
+//   g_cRoleNightMode：0=没有行动（默认） 1=首个夜晚 2=每个夜晚 3=每个夜晚*（从第二夜起）
+//   g_cRoleAbility：0=没有能力（默认） 镇民：1=获得信息 2=发起保护 3=主动功能 4=获得能力
+//                 爪牙：1=获得信息 3=主动功能
+//   g_cRoleOnce：是否「能力限一次」（默认 false）；仅镇民 / 爪牙显示勾选项。
+int[1200]    g_cRoleNightMode;
+int[1200]    g_cRoleAbility;
+bool[1200]   g_cRoleOnce;
 bool         g_cMgrOpen;         // 自定义角色管理面板是否开着
 int          g_cMgrDlg;          // 管理面板对话框
 int          g_cMgrTitle;        // 标题
@@ -780,6 +788,18 @@ int[6]       g_cIconCatBtn;      // 顶部 6 个分类按钮（镇民/外来者/
 int[6]       g_cIconCatSec;      // 每个分块的彩色类别标题
 int          g_cIconPickPage;    // 当前分类内的页码（0 起）
 int          g_cIconCat;         // 当前分类（0..5 = 镇民/外来者/爪牙/恶魔/传奇/奇遇）
+// 【角色能力定义】（用户 2026-12-12）：夜间行动顺序下拉 + 能力类型下拉 + 限一次勾选。
+//   块整体 = g_cMgrDefBlock；仅镇民（team=0）/ 爪牙（team=2）显示，外来者/恶魔/传奇/奇遇隐藏。
+int          g_cMgrDefBlock;      // 能力定义块容器（用于整体显隐）
+int          g_cMgrNightLbl;      // 「夜间行动顺序：」标签
+int          g_cMgrNightBtn;      // 夜间行动顺序自绘下拉（显示当前值）
+bool         g_cMgrNightOpen;     // 是否展开夜间行动顺序选项列表
+int[4]       g_cMgrNightOpt;      // 4 个选项按钮（没有行动/首个夜晚/每个夜晚/每个夜晚*）
+int          g_cMgrAbilityLbl;   // 「能力类型：」标签
+int          g_cMgrAbilityBtn;   // 能力类型自绘下拉
+bool         g_cMgrAbilityOpen;  // 是否展开能力类型选项列表
+int[5]       g_cMgrAbilityOpt;   // 最多 5 个选项按钮（没有能力/获得信息/发起保护/主动功能/获得能力）
+int          g_cMgrOnceBtn;       // 「能力限一次」勾选框
 int         g_cMgrOpenBtn;       // 【自定义剧本】页顶部第 7 个按钮：打开自定义角色编辑器
 int         g_jinxCount;
 int[156]    g_jinxA;
@@ -1162,7 +1182,7 @@ int         g_brewAskNo;
 int         g_brewAskX;
 int[14]     g_skinActionNight;
 bool[14]    g_levGoodExec;     // 【利维坦（127）】哪些善良玩家已经计入过一次「被处决」
-int         g_levAnnouncedSeat; // 【利维坦（127）】本个生效阶段已经公开过的那名利维坦座位
+bool        g_levDayAnnounced; // 【利维坦（127）】本局是否已完成首次「天数播报」：首次播报前需清醒，播报后不再受中毒/醉酒/离场影响
 bool        g_levAfterFifth;   // 【利维坦（127）】第五个白天已经结束（之后禁止创造利维坦）
 int         g_levTargetLast;   // 【利维坦×守鸦人/贤者/农夫】上一夜选中的善良玩家
 int[14]     g_levTargetHist;   // 【利维坦相克】所有既往夜间目标（防止重复选择同一人）
@@ -1350,8 +1370,39 @@ int[14]     g_deadClaimDay;     // 死亡公布发生在哪一天（月之子 / 
 int[176]     g_nightOrderFirst;
 int[176]     g_nightOrder;
 // 【官方全角色夜间顺序表】（用户 2026-09-23 给的 8 张图）：编号 = 那张表里的行号（首夜列 / 其他夜晚列各自从 1 数）
-int[176]     g_noAllFirst;
-int[176]     g_noAllOther;
+//   【扩容 176 → 1200】（用户 2026-12-12）：自定义角色（1000..1199）按「角色能力定义」自动写入夜序位次，
+//   原 176 长度（0..175）会越界访问 1000+ 索引，扩容到 1200 以覆盖自定义角色槽位。
+int[1200]    g_noAllFirst;
+int[1200]    g_noAllOther;
+// 【信息类角色行动开始 · 锚点】（用户 2026-12-12）：百科「夜晚行动顺序一览」中部的非角色占位行。
+//   首夜锚点 = 洗衣妇（0=53）之前；其他夜锚点 = 共情者（4=94）之前。
+//   以后给自定义角色（1000+）定义为信息类时，把它的唤醒位次插在锚点之后，即自动归入「信息类角色段」。
+int          g_infoPhaseAnchorFirst;
+int          g_infoPhaseAnchorOther;
+// 【保护类角色行动开始 · 锚点】（用户 2026-12-12）：其他夜自然分段——僧侣（7=25）是其他夜第一个保护类角色
+//   （僧侣→赌徒→杂技演员…）。首夜无保护类分段，故只有其他夜锚点。
+//   以后给自定义角色（1000+）定义为保护类时，把它的其他夜唤醒位次插在 25 之后。
+int          g_protectPhaseAnchorOther;
+// 【恶魔角色行动开始 · 锚点】（用户 2026-12-12）：
+//   首夜锚点 = 15：疯子（38=15）/ 恶魔信息暴露环节之前；此后位次算「恶魔信息段」。
+//   其他夜锚点 = 46：小恶魔（21=46）是其他夜第一个刀人恶魔；此后位次算「恶魔刀人段」。
+//   以后给自定义恶魔（1000+）定义为刀人类时，把它的唤醒位次插在锚点之后。
+int          g_demonPhaseAnchorFirst;
+int          g_demonPhaseAnchorOther;
+// 【能力类型细分锚点】（用户 2026-12-12）：为自定义角色「角色能力定义」自动夜序插入服务。
+//   镇民：获得信息 = 信息类锚点（53/94，已有）；发起保护 = 保护类锚点（25，已有）。
+//   镇民主动功能 = 以巡山人为锚点（首夜 52 / 其他夜 92）。
+//   镇民获得能力 = 以哲学家为锚点（首夜 6 / 其他夜 3）。
+//   爪牙获得信息 = 以间谍为锚点（首夜 79 / 其他夜 115）。
+//   爪牙主动功能 = 在女巫（首夜 40 / 其他夜 30）与洗脑师（首夜 41 / 其他夜 31）中间新增，取 40 / 30。
+int          g_townsmanActAnchorFirst;
+int          g_townsmanActAnchorOther;
+int          g_townsmanGainAnchorFirst;
+int          g_townsmanGainAnchorOther;
+int          g_minionInfoAnchorFirst;
+int          g_minionInfoAnchorOther;
+int          g_minionActAnchorFirst;
+int          g_minionActAnchorOther;
 // 公开死亡：只有「处决标记 / 死亡标记 / 小恶魔天亮结算 / 猎手命中」这些会公开播报的死法才点亮，
 //   别人看到的就是它（红叉 + 存活人数）。单纯在 token 面板点的死亡 token 只做技能检测，不公开。
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
@@ -1689,9 +1740,7 @@ int         g_specQuickBtn;  // 快捷发送互认（自动发给全场恶魔 / 
 int         g_specCastBtn;   // 【使用技能】按钮已废弃（用户 2026-12-11）：入口移到说书人点击自己座位（格 1）；变量保留仅为兼容历史引用。
 int         g_specGrantBtn;  // 【赋予能力】：从魔典移入说书人工具面板
 int         g_wakeManualBtn; // 【手动唤醒】按钮（魔典左侧，【唤醒 / 唤醒下一个】右边）
-int         g_specMarkBtn;   // 【标记能力使用】（用户 2026-11-11）：点完再点圆桌座位，打 / 取消失去能力 token
 int         g_specLegacyBtn; // 【添加传奇角色】：只列出允许中途添加的传奇
-bool        g_markUseMode;   // 说书人正在「标记能力使用」选座位模式
 int         g_tellCastRole;  // 说书人【使用技能】临时扮演的角色（角色索引 + 1；0 = 没有）
 int[6]      g_specSeatEdit;   // 6 个玩家号输入框
 int[6]      g_specRoleBtn;    // 6 个身份选择按钮
@@ -4155,8 +4204,7 @@ void   BOTC_WakeApply (int q, bool manual);
 void   BOTC_WakeToggle (int q);
 void   BOTC_WakeManualToggle ();
 void   BOTC_WakeManualPick (int q);
-int    BOTC_LoseTokOfRole (int role);
-void   BOTC_MarkUseToggleSeat (int q);
+
 void   BOTC_WakeManualAt (int q);
 void   BOTC_WakeManualApply (int q);
 void   BOTC_WakeBtnPress ();
@@ -4209,6 +4257,8 @@ int    BOTC_DamselSeat ();
 void   BOTC_DamselClick (int p);
 void   BOTC_DamselGuess (int p, int q);
 void   BOTC_DamselPoisonSync ();
+void   BOTC_FirstNightMarkerSetup ();       // 【首夜标记放置阶段】开局锁数据：不唤醒、不播报
+void   BOTC_OtherNightMarkerSetup ();       // 【其他夜晚标记放置阶段】每晚黄昏先清上一夜只活到本黄昏的旧标记
 void   BOTC_DamselDealInfo ();
 bool   BOTC_DamselMinionLike (int q);
 void   BOTC_DamselTellSeat (int seat);
@@ -4670,6 +4720,7 @@ void   BOTC_RoleListRender (int p);
 void   BOTC_NightOrderOpen (int p);
 void   BOTC_NightOrderClose (int p);
 void   BOTC_NightOrderRender (int p);
+void   BOTC_NightOrderDivider (int p, int col, int row, string label);   // 【分段锚点】分隔线行
 void   BOTC_NightOrderScroll (int p, int delta);
 void   BOTC_AbViewNight (int p);             // 剧本角色表 → 夜间行动顺序（用户 2026-11-04）
 void   BOTC_AbViewRole (int p);              // 夜间行动顺序 → 剧本角色表
@@ -4765,6 +4816,11 @@ void   BOTC_DeclareCancelAll ();              // 【进提名环节时把所有�
 void   BOTC_BoardSwitch ();
 bool   BOTC_CustomClick (int p, int c);        // 【自定义剧本】面板的点击（用户 2026-10-03）
 bool   BOTC_CMgrClick (int p, int c);          // 【自定义角色编辑器 + 图标选择弹窗】的点击路由（用户 2026-12-04）
+// 【角色能力定义】（用户 2026-12-12）：下拉显隐 / 块显隐 / 回填 / 自动夜序插入。
+void   BOTC_CMgrDefOptionsRefresh ();            // 按 g_cMgrNightOpen / g_cMgrAbilityOpen 显示或隐藏选项列表
+void   BOTC_CMgrDefBlockRefresh ();              // 按当前角色 team 决定整个能力定义块显隐
+void   BOTC_CMgrDefEditRefresh ();             // 把当前槽位的能力定义值回填到下拉按钮文字
+void   BOTC_CCustomRoleNightApply (int r);      // 方案 B：按夜间行动顺序×能力类型把位次写入 g_noAllFirst/Other
 void   BOTC_CRolesSaveBank ();                  // 把 1000..1199 的自定义角色写入 bank「croles」section
 void   BOTC_CRolesLoadBank ();                  // 从 bank 读回自定义角色（进图时调用一次）
 void   BOTC_AlchemistAsk (int p);              // 【炼金术士 × 间谍/寡妇】：先选「间谍 / 寡妇」
@@ -12528,15 +12584,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
         }
     }
-    // 【标记能力使用】（用户 2026-11-11）：点完按钮再点一个圆桌座位，按真身切换「失去能力」token
-    if (p == g_teller && g_markUseMode) {
-        for (q = 2; q <= 13; q += 1) {
-            if (c == g_grimSeat[q]) {
-                BOTC_MarkUseToggleSeat(q);
-                return true;
-            }
-        }
-    }
     if (p == g_teller && g_bluffPickSeat) {
         for (q = 2; q <= 13; q += 1) {
             if (c == g_grimSeat[q]) {
@@ -13552,14 +13599,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             if (p == g_teller) {
                 BOTC_SpecClose();
                 BOTC_QuickRecognize();
-            }
-            return true;
-        }
-        if (c == g_specMarkBtn) {
-            if (p == g_teller) {
-                BOTC_SpecClose();
-                g_markUseMode = true;
-                BOTC_NoticeKeep(g_teller, "【标记能力使用】点一个圆桌座位：该角色有对应的「失去能力」token 就自动打上，已经有则取消。");
             }
             return true;
         }
@@ -15193,14 +15232,6 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         if (p == g_teller) {
             BOTC_SpecClose();
             BOTC_QuickRecognize();
-        }
-        return true;
-    }
-    if (c == g_specMarkBtn) {
-        if (p == g_teller) {
-            BOTC_SpecClose();
-            g_markUseMode = true;
-            BOTC_NoticeKeep(g_teller, "【标记能力使用】点一个圆桌座位：该角色有对应的「失去能力」token 就自动打上，已经有则取消。");
         }
         return true;
     }
@@ -18192,6 +18223,23 @@ void BOTC_BuildNightOrder () {
     }
 }
 
+// 画一行分隔线：col 0 = 首夜 / 1 = 第二夜起，row 0..11。不显示图标，只显示一行居中灰字。
+// 【分段锚点】（用户 2026-12-12）：信息类 / 保护类 / 恶魔类行动开始的分段线；
+//   自定义角色（1000+）的唤醒位次插在对应分段线之后即自动归入该段。
+void BOTC_NightOrderDivider (int p, int col, int row, string label) {
+    int idx;
+    int x;
+    int y;
+    idx = (p * 24) + (col * 12) + row;
+    x = 40 + (col * 490);
+    y = 60 + (row * 84);
+    DialogControlSetVisible(g_noIcon[idx], PlayerGroupSingle(p), false);
+    libNtve_gf_SetDialogItemText(g_noName[idx], StringToText(label), PlayerGroupSingle(p));
+    libNtve_gf_SetDialogItemStyle(g_noName[idx], "ModLeftSize20", PlayerGroupSingle(p));
+    DialogControlSetPosition(g_noName[idx], PlayerGroupSingle(p), c_anchorTopLeft, x, y);
+    DialogControlSetVisible(g_noName[idx], PlayerGroupSingle(p), true);
+}
+
 // 画一行：col 0 = 首夜 / 1 = 第二夜起，row 0..11，r = 身份索引
 void BOTC_NightOrderRow (int p, int col, int row, int r) {
     int idx;
@@ -18218,7 +18266,9 @@ void BOTC_NightOrderRender (int p) {
     int b;
     int base;
     int last;
-    bool[175] showRole;
+    // 【showRole 扩容 175 → 1200】（用户 2026-12-12）：让自定义角色（1000..1199）也能显示在夜序视图。
+    //   判定口径：r 在 1000..1199、且 g_roleName[r] 非空、且夜序位次非 0（配过能力定义），才列入。
+    bool[1200] showRole;
     base = p * 24;
     for (i = 0; i < 24; i += 1) {
         DialogControlSetVisible(g_noIcon[base + i], PlayerGroupSingle(p), false);
@@ -18231,9 +18281,17 @@ void BOTC_NightOrderRender (int p) {
     for (r = 0; r <= 172; r += 1) {
         showRole[r] = false;
     }
+    for (r = 1000; r <= 1199; r += 1) {
+        showRole[r] = false;
+    }
     for (i = 0; i < g_boardRoleN[b]; i += 1) {
         r = g_boardRole[(b * 256) + i];
         if (r >= 0 && r <= 172) {
+            showRole[r] = true;
+        }
+        // 【自定义角色进板子也显示】（用户 2026-12-12）：g_boardRole 里有 1000+ 索引时列入。
+        if (r >= 1000 && r <= 1199 && g_roleName[r] != "" &&
+            (g_noAllFirst[r] != 0 || g_noAllOther[r] != 0)) {
             showRole[r] = true;
         }
     }
@@ -18241,6 +18299,10 @@ void BOTC_NightOrderRender (int p) {
     for (i = 2; i <= 13; i += 1) {
         r = g_mark[(g_teller * 14) + i] - 1;
         if (r >= 0 && r <= 172) {
+            showRole[r] = true;
+        }
+        if (r >= 1000 && r <= 1199 && g_roleName[r] != "" &&
+            (g_noAllFirst[r] != 0 || g_noAllOther[r] != 0)) {
             showRole[r] = true;
         }
     }
@@ -18270,6 +18332,19 @@ void BOTC_NightOrderRender (int p) {
     // 左栏：按首夜顺序
     row = 1;
     for (o = 1; o <= 127; o += 1) {
+        // 【分段锚点 · 分隔线】（用户 2026-12-12）：首夜只画「恶魔信息」与「信息类」两条分段线。
+        if (o == g_demonPhaseAnchorFirst) {
+            if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
+                BOTC_NightOrderDivider(p, 0, row - g_noShift[p], "—— 恶魔角色行动开始 ——");
+            }
+            row = row + 1;
+        }
+        if (o == g_infoPhaseAnchorFirst) {
+            if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
+                BOTC_NightOrderDivider(p, 0, row - g_noShift[p], "—— 信息类角色行动开始 ——");
+            }
+            row = row + 1;
+        }
         for (r = 0; r <= 172; r += 1) {
             if (!showRole[r]) { continue; }
             if (g_noAllFirst[r] != o) {
@@ -18287,6 +18362,25 @@ void BOTC_NightOrderRender (int p) {
     // 右栏：第二夜起
     row = 0;
     for (o = 1; o <= 127; o += 1) {
+        // 【分段锚点 · 分隔线】（用户 2026-12-12）：其他夜画「保护类」「恶魔刀人」「信息类」三条分段线。
+        if (o == g_protectPhaseAnchorOther) {
+            if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
+                BOTC_NightOrderDivider(p, 1, row - g_noShift[p], "—— 保护类角色行动开始 ——");
+            }
+            row = row + 1;
+        }
+        if (o == g_demonPhaseAnchorOther) {
+            if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
+                BOTC_NightOrderDivider(p, 1, row - g_noShift[p], "—— 恶魔角色行动开始 ——");
+            }
+            row = row + 1;
+        }
+        if (o == g_infoPhaseAnchorOther) {
+            if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
+                BOTC_NightOrderDivider(p, 1, row - g_noShift[p], "—— 信息类角色行动开始 ——");
+            }
+            row = row + 1;
+        }
         for (r = 0; r <= 172; r += 1) {
             if (!showRole[r]) { continue; }
             if (g_noAllOther[r] != o) {
@@ -21649,15 +21743,14 @@ void BOTC_GameStartGo () {
     BOTC_WakeRender();
     BOTC_SkillBtnRender();
     BOTC_DeclareRender();
-    // 首夜暴露信息不再在开局抢跑：落难少女 / 疯子的爪牙信息都交给
-    // BOTC_AutoWakeEvilStep()，严格按官网当前夜序，在对应位次逐次发出。
-    BOTC_DamselPoisonSync();       // 只先结算落难少女相克中毒，不提前告诉爪牙
-    BOTC_HfSetupFirstNight();      // 【何方教众（板子 9）】：村夫醉酒 / 暴风捕手
+    // 【首夜标记放置阶段】（用户 2026-12-12）：落难少女相克中毒 / 何方教众首夜设置 /
+    //   酒鬼·中毒占卜师的假干扰项 —— 都是「只锁数据、不唤醒、不播报」的一次性标记，
+    //   集中归到 BOTC_FirstNightMarkerSetup。首夜暴露信息（落难少女 / 疯子爪牙信息）
+    //   仍交给 BOTC_AutoWakeEvilStep()，严格按官网夜序在对应位次逐次发出。
+    BOTC_FirstNightMarkerSetup();
     // 【小怪宝】（用户 2026-11-20 改）：正式开始只识别小怪宝局，不再立刻打开恶人频道；
     //   改为排到小怪宝自己的夜序位（BOTC_NonWakeOrderStep）再唤醒爪牙选择照看者。
     BOTC_LmDetectNoDemon();
-    // 智能说书：占卜师要是开局就中毒 / 是酒鬼，先把「假干扰项」打上（日志里有【诊断占卜师】那行）
-    BOTC_FtFakeSync();
     BOTC_BootleggerAnnounce();     // 【私货商人】自定义规则：正式开局公屏播报
     BOTC_LegacyAnnounce();         // 【传奇角色】正式开局把这一局板上带的传奇角色播一句
     // 【首夜唤醒提示】（用户 2026-11-04）：正式开始直接进第 1 夜，不经过 BOTC_NightGo，
@@ -21986,7 +22079,7 @@ void BOTC_ResetGameVars () {
     g_summonerPending = false;
     g_summonerDone = false;
     g_execGoodCount = 0;           // 利维坦（127）：新一局重新计数
-    g_levAnnouncedSeat = 0;
+    g_levDayAnnounced = false;     // 利维坦（127）：新一局重置首次天数播报状态
     g_levAfterFifth = false;
     g_levTargetLast = 0;
     for (q = 2; q <= 13; q += 1) {
@@ -33883,7 +33976,7 @@ g_noAllOther[102] = 28;     // 恐惧之灵（其他夜第 28）
     g_noAllFirst[115] = 68;    // 店小二（首夜第 68 位）
     g_noAllFirst[114] = 80;    // 修行者（首夜第 80 位）
     g_noAllOther[120] = 3;     // 帽匠（其他夜第 3 位：他死了才开茶会）
-    g_noAllFirst[120] = 3;     // 帽匠（首夜第 3 位：他死了才开茶会）
+    g_noAllFirst[120] = 0;     // 帽匠：首夜不唤醒（他死于白天才开茶会，其他夜第 4 位处理）
     g_noAllOther[119] = 32;    // 逆臣（其他夜第 32 位：通知阵营变化）
     g_noAllOther[121] = 60;    // 混沌（其他夜第 60 位）
     g_noAllOther[116] = 108;   // 郎中（其他夜第 108 位）
@@ -34060,7 +34153,7 @@ g_noAllOther[102] = 28;     // 恐惧之灵（其他夜第 28）
     g_noAllFirst[139] = 43;   // 鹰身女妖
     g_noAllFirst[141] = 88;   // 维齐尔：首夜结束时公开
     g_noAllFirst[147] = 29;   // 限：排在投毒者之前
-    g_noAllFirst[148] = 28;   // 食人魔：首夜阵营选择
+    g_noAllFirst[148] = 80;   // 食人魔：百科首夜第 81 位 → 间谍（79）之后、女祭司（81）之前
     g_noAllFirst[149] = 0;    // 戏法师：白天公开触发，不进入夜序
     g_noAllFirst[150] = 0;    // 召唤师：首夜伪装由说书人手工处理
     g_noAllFirst[151] = 50;   // 熊孩子：小精灵之前
@@ -34076,14 +34169,14 @@ g_noAllOther[102] = 28;     // 恐惧之灵（其他夜第 28）
     g_noAllOther[153] = 35;   // 狐媚娘：处决后的下一夜处理阵营变化
     g_noAllFirst[154] = 0;    // 饕餮：首夜不行动
     g_noAllOther[154] = 63;   // 饕餮：穷奇之后、梼杌之前
-    g_noAllFirst[155] = 24;   // 画皮：痢蛭之后
-    g_noAllOther[155] = 24;   // 画皮：信息干扰类，和首夜一样排在夜间前段
+    g_noAllFirst[155] = 28;   // 画皮：百科首夜第 29 位 → 痢蛭（27）之后、限（29）之前
+    g_noAllOther[155] = 21;   // 画皮：信息干扰类，仍排夜间前段；从舞蛇人（24）错开，落在狸猫（20）与赌徒（22）之间
     g_noAllFirst[156] = 85;   // 引路人：侍女之后、数学家之前
     g_noAllOther[156] = 119;  // 引路人：侍女之后、数学家之前
     g_noAllFirst[159] = 17;   // 掮客：爪牙与恶魔信息之后、水手之前
-    g_noAllOther[159] = 4;    // 掮客：水手之前
-    g_noAllFirst[162] = 26;   // 蛊雕：投毒者之后，先于多数镇民信息位
-    g_noAllOther[162] = 1;    // 蛊雕：先施加蛊毒，再让目标使用能力
+    g_noAllOther[159] = 6;    // 掮客：百科其他夜第 7 位 → 罂粟（5）之后、水手（7）之前
+    g_noAllFirst[162] = 32;   // 蛊雕：百科首夜第 33 位 → 寡妇（31）之后、侍臣（33）之前
+    g_noAllOther[162] = 13;    // 蛊雕：百科其他夜第 15 位 → 投毒者（12）之后、旅店老板（14）之前（用户 2026-12-12 从 1 改回对齐百科）
     g_noAllFirst[163] = 48;   // 典狱长：牙噶巴卜之后、熊孩子之前
     g_noAllFirst[164] = 69;   // 阴阳师：气球驾驶员之后、郎中之前（空位 69）
     g_noAllOther[164] = 0;    // 阴阳师：只在首夜行动
@@ -34095,12 +34188,34 @@ g_noAllOther[102] = 28;     // 恐惧之灵（其他夜第 28）
     g_noAllOther[168] = 65;   // 姑获鸟：梼杌之后行动
     g_noAllFirst[170] = 0;
     g_noAllOther[170] = 20;   // 狸猫：官方其他夜序在巫师（17）与赌徒（22）之间，狸猫第 20 位
-    g_noAllFirst[171] = 87;    // 偃师：夜里死亡后在自己的轮次处理交换
+    g_noAllFirst[171] = 89;    // 偃师：夜里死亡后交换身份，排在首夜最末（维齐尔 88 之后）
     g_noAllOther[171] = 87;    // 偃师：夜序放在农夫（89）与守鸦人（84）附近
-    g_noAllFirst[172] = 26;   // 酿酒师：官方夜序在僧侣（25）与熊孩子（27）之间
+    g_noAllFirst[172] = 49;   // 酿酒师：百科首夜第 50 位 → 典狱长（48）之后、熊孩子（50）之前
     g_noAllOther[172] = 26;
     g_noAllOther[163] = 69;   // 典狱长：所有恶魔之后、书生之前
+    g_noAllOther[166] = 37;   // 入殓师：百科其他夜第 38 位 → 逆臣（36）之后、红唇女郎（38）之前
     g_noAllOther[137] = 0;    // 瘟疫医生：死亡触发，不占夜序
+    // ---- 【信息类角色行动开始 · 锚点】（用户 2026-12-12）----
+    //   百科「夜晚行动顺序一览」中部的非角色占位行：信息类角色从这里开始行动。
+    //   · 首夜锚点 = 53：洗衣妇（0=53）这一行之前；此后的位次都算「信息类角色段」。
+    //   · 其他夜锚点 = 94：共情者（4=94）这一行之前；此后的位次都算「信息类角色段」。
+    //   用途：以后给自定义角色（1000+）定义为信息类时，把它的唤醒位次插在锚点之后
+    //   （首夜 53 之后、其他夜 94 之后），即自动归入「信息类角色段」，无需另建阶段。
+    //   夜序视图（BOTC_NightOrderRender）在锚点对应位次处画分隔线。
+    g_infoPhaseAnchorFirst = 53;
+    g_infoPhaseAnchorOther = 94;
+    g_protectPhaseAnchorOther = 25;   // 僧侣（7=25）之前
+    g_demonPhaseAnchorFirst = 15;     // 疯子（38=15）/ 恶魔信息暴露之前
+    g_demonPhaseAnchorOther = 46;     // 小恶魔（21=46）之前
+    // 【能力类型细分锚点】（用户 2026-12-12）：自定义角色自动夜序插入用。
+    g_townsmanActAnchorFirst = 52;    // 镇民主动功能：巡山人（77=52）为锚点
+    g_townsmanActAnchorOther = 92;    // 镇民主动功能：巡山人（77=92）为锚点
+    g_townsmanGainAnchorFirst = 6;    // 镇民获得能力：哲学家（56=6）为锚点
+    g_townsmanGainAnchorOther = 3;    // 镇民获得能力：哲学家（56=3）为锚点
+    g_minionInfoAnchorFirst = 79;    // 爪牙获得信息：间谍（18=79）为锚点
+    g_minionInfoAnchorOther = 115;   // 爪牙获得信息：间谍（18=115）为锚点
+    g_minionActAnchorFirst = 40;    // 爪牙主动功能：女巫（65=40）与洗脑师（66=41）之间
+    g_minionActAnchorOther = 30;    // 爪牙主动功能：女巫（65=30）与洗脑师（66=31）之间
     // 赶尸人（126）是纯被动，不占夜序。
     // 变脸师（117）/ 悟道者（118）：官方表里没有他们自己的夜序 → 不占位次（拿到的能力按那个角色排）
     // 2026-10-21 官网最新表（覆盖上方旧值）：村夫 107 / 国王 111 / 异教领袖 114
@@ -34117,7 +34232,7 @@ g_noAllOther[102] = 28;     // 恐惧之灵（其他夜第 28）
         g_skillT3[i] = 0;
     }
     g_wakeMode = false;
-    g_markUseMode = false;   // 【标记能力使用】：新开一局 / 初始化时退出选座位
+
     g_manualWakeSeat = 0;
     g_manualWakeQueue = 0;
     g_manualWakeInsert = false;
@@ -35525,11 +35640,9 @@ void BOTC_BuildSpec () {
     // 【使用技能】入口（用户 2026-12-11）：从说书人工具面板移除，改为说书人点击魔典上自己的座位（格 1）触发。
     // 【赋予能力】：从魔典移入说书人工具面板。
     g_specGrantBtn = BOTC_NewButton(g_specDlg, 255, 56, 30, 196, "赋予能力");
-    // 【标记能力使用】（用户 2026-11-11）：点一下再点圆桌座位，目标角色若有对应的「失去能力」token
-    //   就自动打上；已经有则取消。白天 / 夜间都可用。
-    g_specMarkBtn = BOTC_NewButton(g_specDlg, 255, 56, 600, 196, "标记能力使用");
     // 【伪造魔典】（用户 2026-11-15）：从魔典下方移入说书人工具第二行；显示条件不变。
-    g_fakeOpenBtn = BOTC_NewButton(g_specDlg, 255, 56, 885, 196, "伪造魔典");
+    //   （用户 2026-12-12）：原位于第二行右侧的「标记能力使用」按钮已删除，伪造魔典移到右侧第二位。
+    g_fakeOpenBtn = BOTC_NewButton(g_specDlg, 255, 56, 600, 196, "伪造魔典");
     DialogControlSetVisible(g_fakeOpenBtn, PlayerGroupAll(), false);
     g_specLegacyBtn = BOTC_NewButton(g_specDlg, 255, 56, 30, 266, "添加传奇角色");
     for (i = 0; i < 6; i += 1) {
@@ -35795,8 +35908,9 @@ bool BOTC_CultTimer_Func (bool testConds, bool runActions) {
     return true;
 }
 // 【说书人工具 · 再点一次 = 取消】（用户 2026-11-08）：自定义文本 / 玩家号 + 身份 / 发送互认 /
-//   赋予能力 / 使用技能 / 标记能力使用 点开后会收起工具面板、进入等待状态；此时再点【说书人工具】
+//   赋予能力 / 使用技能 点开后会收起工具面板、进入等待状态；此时再点【说书人工具】
 //   直接取消这次操作并给出反馈，不再重新打开工具面板。（快捷发送互认是立即发送，无等待状态。）
+//   （用户 2026-12-12）：「标记能力使用」按钮已删除，相关等待状态一并移除。
 bool BOTC_SpecToolCancel () {
     // 自定义文本 / 玩家号 + 身份 / 发送互认：正在等说书人点座位选收件人
     if (g_specMode == 1 || g_specMode == 2 || g_specMode == 5) {
@@ -35852,12 +35966,6 @@ bool BOTC_SpecToolCancel () {
         BOTC_NoticeKeep(g_teller, "【使用技能】已取消。");
         return true;
     }
-    // 标记能力使用：退出点座位
-    if (g_markUseMode) {
-        g_markUseMode = false;
-        BOTC_NoticeKeep(g_teller, "已退出【标记能力使用】。");
-        return true;
-    }
     // 手动唤醒：退出点座位唤醒 / 收回
     if (g_wakeMode) {
         g_wakeMode = false;
@@ -35909,7 +36017,6 @@ void BOTC_SpecOpen () {
     DialogControlSetVisible(g_specRecogBtn, PlayerGroupAll(), true);
     DialogControlSetVisible(g_specQuickBtn, PlayerGroupAll(), true);
     DialogControlSetVisible(g_specGrantBtn, PlayerGroupAll(), true);
-    DialogControlSetVisible(g_specMarkBtn, PlayerGroupAll(), true);
     DialogControlSetVisible(g_specLegacyBtn, PlayerGroupAll(), true);
     BOTC_FakeBtnRender();          // 伪造魔典按钮：同样按板子是否含间谍 / 寡妇决定显隐
     for (i = 0; i < 6; i += 1) {
@@ -36912,7 +37019,6 @@ void BOTC_SpecSeatShow (int q) {
     DialogControlSetVisible(g_specRecogBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specQuickBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specGrantBtn, PlayerGroupAll(), false);
-    DialogControlSetVisible(g_specMarkBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specLegacyBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_fakeOpenBtn, PlayerGroupAll(), false);
     for (i = 0; i < 6; i += 1) {
@@ -37370,7 +37476,7 @@ void BOTC_BuildGrim () {
     //   点完直接进入点座位模式（与白天同位置的【声称/猜测】不会同时出现）。
     g_wakeManualBtn = BOTC_NewButton(g_grimDlg, 180, 36, 207, 54, "手动唤醒");
     DialogControlSetVisible(g_wakeManualBtn, PlayerGroupAll(), false);
-    // 【说书人工具】：原发送互认按钮位置，面板内含赋予能力 / 使用技能 / 标记能力使用等。
+    // 【说书人工具】：原发送互认按钮位置，面板内含赋予能力 / 使用技能（点自己座位进入）等。
     //   点开一个小面板，里面装着几条固定文案（假疯子 / 疯子刀人 …），都是「先点一条 → 再点收件人 → 填编号」
     g_specBtn = BOTC_NewButton(g_grimDlg, 180, 36, 18, 96, "说书人工具");
     DialogControlSetVisible(g_specBtn, PlayerGroupAll(), false);
@@ -41801,7 +41907,6 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
     // 【利维坦（127）】游戏中途成为利维坦：不在这里公开，只按当前天数打 token；进入下一个白天再播报。
     if (ob == g_teller && g_started && seat >= 2 && seat <= 13) {
         if (oldR == 127 && roleIdx != 127) {
-            g_levAnnouncedSeat = 0;
             g_levTargetLast = 0;
             for (i = 2; i <= 13; i += 1) {
                 g_tokOn[(((g_teller * 14) + i) * 256) + 149] = false;
@@ -51857,22 +51962,24 @@ string BOTC_WakeBlockStr (int q) {
 // 进唤醒模式时把「今晚该醒的角色」私聊写给说书人
 // 这个身份今晚的行动顺序（0 = 今晚不醒；首夜和其他夜用不同的表）
 // 【官方全角色夜序表】（用户 2026-09-23）：直接读表；表里没有（0）就是这一夜不唤醒
+//   【扩展 1000..1199】（用户 2026-12-12）：自定义角色按「角色能力定义」自动写入夜序位次，
+//   读取守卫从「仅 0..174」扩到「0..174 或 1000..1199」，让自定义角色能被夜序表读到。
 int BOTC_NoFirstOf (int r) {
-    if ((r < 0 || r > 174)) {
+    if ((r < 0 || (r > 174 && r < 1000) || r > 1199)) {
         return 0;
     }
     return g_noAllFirst[r];
 }
 
 int BOTC_NoOtherOf (int r) {
-    if ((r < 0 || r > 174)) {
+    if ((r < 0 || (r > 174 && r < 1000) || r > 1199)) {
         return 0;
     }
     return g_noAllOther[r];
 }
 
 int BOTC_NightOrder (int r) {
-    if ((r < 0 || r > 174)) {
+    if ((r < 0 || (r > 174 && r < 1000) || r > 1199)) {
         return 0;
     }
     if (g_nightNum <= 1) {
@@ -54556,6 +54663,17 @@ void BOTC_DamselTellSeat (int seat) {
     g_damselTold[g_who[seat]] = true;
     BOTC_PmInfo(g_who[seat], "【信息】你得知落难少女在场。");
     BOTC_PmStore(g_teller, "【落难少女】" + BOTC_NameStr(seat) + " 成为爪牙 → 已告知「落难少女在场」。");
+}
+
+// 【首夜标记放置阶段】（用户 2026-12-12）：游戏正式开始后、第 1 夜黄昏之前，
+//   把「只锁数据、不唤醒任何人、不公屏播报」的一次性标记集中在这里完成。
+//   归入：落难少女相克中毒、何方教众首夜设置（村夫醉酒 / 暴风捕手）、
+//         酒鬼 / 中毒占卜师的「假干扰项」。
+//   不归入：小怪宝检测、私货商人 / 传奇播报、革命者登记等需要唤醒或公开的步骤。
+void BOTC_FirstNightMarkerSetup () {
+    BOTC_DamselPoisonSync();       // 只先结算落难少女相克中毒，不提前告诉爪牙
+    BOTC_HfSetupFirstNight();      // 【何方教众（板子 9）】：村夫醉酒 / 暴风捕手
+    BOTC_FtFakeSync();             // 占卜师开局就中毒 / 是酒鬼时，先把「假干扰项」打上
 }
 
 void BOTC_DamselPoisonSync () {
@@ -64795,58 +64913,6 @@ void BOTC_WakeManualApply (int q) {
     BOTC_WakeRender();
 }
 
-// 【标记能力使用】（用户 2026-11-11）：说书人工具里的手动开关。
-//   点一下按钮，再点圆桌座位；按该座位的**真实身份**找对应的「失去能力」token：
-//   没有就打上，已经有就取消。借来的能力（哲学家 / 食人族 / 赋予）不改标记，仍按真身判断。
-int BOTC_LoseTokOfRole (int role) {
-    if (role == 10) { return 12; }     // 猎手
-    if (role == 9) { return 17; }      // 贞洁者
-    if (role == 29) { return 47; }     // 侍臣
-    if (role == 30) { return 44; }     // 教授
-    if (role == 34) { return 46; }     // 弄臣
-    if (role == 41) { return 45; }     // 刺客
-    if (role == 55) { return 68; }     // 女裁缝
-    if (role == 57) { return 69; }     // 艺术家
-    if (role == 77) { return 98; }     // 巡山人
-    if (role == 78) { return 99; }     // 工程师
-    if (role == 79) { return 100; }    // 渔夫
-    if (role == 85) { return 104; }    // 灵言师
-    if (role == 103) { return 125; }   // 传教士
-    if (role == 128) { return 147; }   // 守夜人
-    return -1;
-}
-
-void BOTC_MarkUseToggleSeat (int q) {
-    int role;
-    int t;
-    int base;
-    if (q < 2 || q > 13) {
-        return;
-    }
-    // 一次只处理一个座位（和【手动唤醒】一致），处理完自动退出选座位模式。
-    g_markUseMode = false;
-    role = BOTC_SeatTrueRole(q);
-    if (role < 0) {
-        BOTC_NoticeKeep(g_teller, "【标记能力使用】" + BOTC_NameStr(q) + " 还没有身份标记。");
-        return;
-    }
-    t = BOTC_LoseTokOfRole(role);
-    if (t < 0) {
-        BOTC_NoticeKeep(g_teller, "【标记能力使用】" + BOTC_NameStr(q) + " 是" + BOTC_RoleNameSafe(role) + "，没有对应的「失去能力」标记。");
-        return;
-    }
-    base = (g_teller * 14) + q;
-    if (g_tokOn[(base * 256) + t]) {
-        g_tokOn[(base * 256) + t] = false;
-        BOTC_NoticeKeep(g_teller, "【标记能力使用】已取消 " + BOTC_NameStr(q) + " 的「" + g_tokName[t] + "」。");
-    }
-    else {
-        g_tokOn[(base * 256) + t] = true;
-        BOTC_NoticeKeep(g_teller, "【标记能力使用】已给 " + BOTC_NameStr(q) + " 打上「" + g_tokName[t] + "」。");
-    }
-    BOTC_GrimRender(g_teller);
-}
-
 // 【手动唤醒 · 一次点击】（用户 2026-11-08）：点完【手动唤醒】只需再点一个座位：
 //   点已醒着的座位 = 收回；有人正醒着 = 把这次唤醒排到下一个唤醒顺序；
 //   没人醒着 = 立刻唤醒，并把【唤醒下一个】改成【结束手动唤醒】。
@@ -74405,23 +74471,25 @@ void BOTC_LeviathanTokenSync () {
     BOTC_LeviathanSpecialSync();
 }
 
-// 天亮后公开：只有真实、存活、未中毒 / 未醉酒且能力生效的利维坦才播报。
-// 同一个生效阶段只播一次；如果某天黎明时被压制，下一个健康黎明会重新公开。
+// 天亮后公开天数播报（用户 2026-12-12 简单版）：
+//   · 首次播报前：必须真实、存活、未中毒 / 未醉酒且能力生效的利维坦在场才播；
+//   · 首次播报完成后（g_levDayAnnounced）：此后每个白天都播「利维坦在场，现在是第 N 个白天」，
+//     即使利维坦之后中毒 / 醉酒 / 离场 / 换身份 / 被新利维坦接管，也一直播到游戏结束。
 void BOTC_LeviathanDayCheck () {
     int c;
     if (g_gameOver || !g_started || g_dayNum < 1) {
         return;
     }
     BOTC_LeviathanTokenSync();
-    c = BOTC_LeviathanRoleHolder();
-    if (c < 2 || !BOTC_LeviathanSeatActive(c)) {
-        g_levAnnouncedSeat = 0;
-        return;
+    // 首次播报尚未完成：必须利维坦在场且清醒，才触发首次播报；否则本白天不播，等清醒后再首次播报。
+    if (!g_levDayAnnounced) {
+        c = BOTC_LeviathanRoleHolder();
+        if (c < 2 || !BOTC_LeviathanSeatActive(c)) {
+            return;
+        }
+        g_levDayAnnounced = true;
     }
-    if (g_levAnnouncedSeat != c) {
-        g_levAnnouncedSeat = c;
-        BOTC_PubAnnounce("利维坦在场");
-    }
+    BOTC_PubAnnounce("利维坦在场，现在是第 " + IntToString(g_dayNum) + " 个白天。");
     // 第五天白天只更新 token，不结算；第五天之后进入任何白天时都立刻检查胜利。
     if (g_dayNum > 5) {
         BOTC_LeviathanTokenWin();
@@ -80917,11 +80985,20 @@ void BOTC_PoisonClearSource (int src, string why) {
 }
 
 
+// 【其他夜晚标记放置阶段】（用户 2026-12-12）：与首夜「只锁数据」的 BOTC_FirstNightMarkerSetup 对称，
+//   每晚黄昏进入时、所有中毒 / 醉酒到期清理之前，先统一清掉「上一夜放置、只活到本黄昏」的旧标记：
+//     · 蛊雕（162）的蛊毒（198）与盘璇（200）→ 由本晚蛊雕自己的唤醒重新放置；
+//     · 限（158）的「大限将至 / 中毒」（168 / 169）→ 本晚所有镇民恢复健康。
+//   只清「跨夜存活、到本黄昏到期」的标记；昨晚未到期、本晚继续生效的中毒 / 醉酒由后续流程按天数判断，不在这里动。
+void BOTC_OtherNightMarkerSetup () {
+    BOTC_GudiaoDuskClear();       // 蛊雕蛊毒 / 盘璇：清旧，本晚唤醒时重放
+    BOTC_XaanPoisonClear("黄昏到期"); // 限：本黄昏所有镇民恢复健康
+}
+
 void BOTC_DuskResolve () {
     int q;
     int i;
-    BOTC_GudiaoDuskClear();
-    BOTC_XaanPoisonClear("黄昏到期");
+    BOTC_OtherNightMarkerSetup();   // 【其他夜晚标记放置阶段】：先清上一夜只活到本黄昏的旧标记
     // 首夜设置的毒必须完整保留一个白天；只有跨过一天后的黄昏才到期。每个来源分别判断。
     for (i = 1; i <= 13; i += 1) {
         if (g_poisonAt[i] >= 2) {
@@ -101464,6 +101541,9 @@ void BOTC_CMgrEditRefresh () {
     // 【预览框不打勾】（用户 2026-12-05 反馈「选择完角色后，图标右上角那个 √ 不应该出现」）：
     //   红框圈的就是这个预览框角标 g_cMgrSelMark，不是候选网格。永久隐藏。
     DialogControlSetVisible(g_cMgrSelMark, PlayerGroupAll(), false);
+    // 【角色能力定义 · 回填】（用户 2026-12-12）：把当前槽位的夜间行动顺序 / 能力类型 / 限一次
+    //   回填到下拉按钮文字，并按 team 决定整块显隐。
+    BOTC_CMgrDefEditRefresh();
 }
 
 void BOTC_CMgrRender () {
@@ -101647,6 +101727,29 @@ void BOTC_CMgrBuild () {
     g_cMgrSelMark = BOTC_NewLabelC(g_cMgrDlg, 36, 36, 1070, 612, StringToText("√"));
     libNtve_gf_SetDialogItemText(g_cMgrSelMark, TextWithColor(StringToText("√"), Color(120, 255, 120)), PlayerGroupAll());
     DialogControlSetVisible(g_cMgrSelMark, PlayerGroupAll(), false);
+    // 【角色能力定义】（用户 2026-12-12）：夜间行动顺序下拉 + 能力类型下拉 + 限一次勾选。
+    //   仅镇民（team=0）/ 爪牙（team=2）显示整个块；外来者/恶魔/传奇/奇遇隐藏（恶魔默认每个夜晚*、
+    //   外来者默认无行动、传奇/奇遇不发给玩家）。展开选项浮在编辑区上方（x=1000..1450）。
+    g_cMgrDefBlock = BOTC_NewLabelC(g_cMgrDlg, 900, 200, 1000, 740, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_cMgrDefBlock, "ModLeftSize20", PlayerGroupAll());
+    g_cMgrNightLbl = BOTC_NewLabel(g_cMgrDlg, 200, 26, 1000, 745, StringToText("夜间行动顺序："));
+    g_cMgrNightBtn = BOTC_NewButton(g_cMgrDlg, 240, 40, 1240, 742, "没有行动");
+    g_cMgrNightOpen = false;
+    g_cMgrNightOpt[0] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1240, 786, "没有行动");
+    g_cMgrNightOpt[1] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1240, 826, "首个夜晚");
+    g_cMgrNightOpt[2] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1240, 866, "每个夜晚");
+    g_cMgrNightOpt[3] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1240, 906, "每个夜晚*（第二夜起）");
+    g_cMgrAbilityLbl = BOTC_NewLabel(g_cMgrDlg, 200, 26, 1000, 950, StringToText("能力类型："));
+    g_cMgrAbilityBtn = BOTC_NewButton(g_cMgrDlg, 240, 40, 1240, 947, "没有能力");
+    g_cMgrAbilityOpen = false;
+    g_cMgrAbilityOpt[0] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1240, 991, "没有能力");
+    g_cMgrAbilityOpt[1] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1240, 1031, "获得信息");
+    g_cMgrAbilityOpt[2] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1240, 1071, "发起保护");
+    g_cMgrAbilityOpt[3] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1240, 1111, "主动功能");
+    g_cMgrAbilityOpt[4] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1240, 1151, "获得能力");
+    g_cMgrOnceBtn = BOTC_NewButton(g_cMgrDlg, 240, 36, 1000, 950, "□ 能力限一次");
+    // 选项列表初始全部隐藏（下拉收起时只显示当前值按钮）
+    BOTC_CMgrDefOptionsRefresh();
     // 【2026-12-11 用户重构底部按钮】：
     //   ① 「新建」→「新建角色」
     //   ② 「删除当前」→「删除角色」
@@ -101657,6 +101760,177 @@ void BOTC_CMgrBuild () {
     g_cMgrCloseBtn = BOTC_NewButton(g_cMgrDlg, 240, 48, 1360, 1056, "保存并关闭");
     // 兼容旧引用：g_cMgrSaveBtn 不再创建（点击路由已删除该分支），赋值为 -1 避免误触。
     g_cMgrSaveBtn = -1;
+}
+
+// 【角色能力定义 · 选项显隐】（用户 2026-12-12）：按 g_cMgrNightOpen / g_cMgrAbilityOpen 显示或隐藏
+//   对应的下拉选项列表；另一栏展开时自动收起当前栏，避免两个列表叠在一起。
+void BOTC_CMgrDefOptionsRefresh () {
+    int i;
+    for (i = 0; i < 4; i += 1) {
+        DialogControlSetVisible(g_cMgrNightOpt[i], PlayerGroupAll(), g_cMgrNightOpen);
+    }
+    for (i = 0; i < 5; i += 1) {
+        DialogControlSetVisible(g_cMgrAbilityOpt[i], PlayerGroupAll(), g_cMgrAbilityOpen);
+    }
+}
+
+// 【角色能力定义 · 块显隐】（用户 2026-12-12）：仅镇民（team=0）/ 爪牙（team=2）显示整个块；
+//   外来者（1）/ 恶魔（3）/ 传奇（4）/ 奇遇（5）隐藏（恶魔默认每个夜晚*、外来者默认无行动、
+//   传奇/奇遇不发给玩家）。无选中槽位时也隐藏。
+void BOTC_CMgrDefBlockRefresh () {
+    int t;
+    bool show;
+    show = false;
+    if (g_cMgrSel >= 1000 && g_cMgrSel <= 1199) {
+        t = g_roleTeam[g_cMgrSel];
+        if (t == 0 || t == 2) {
+            show = true;
+        }
+    }
+    DialogControlSetVisible(g_cMgrDefBlock, PlayerGroupAll(), show);
+    DialogControlSetVisible(g_cMgrNightLbl, PlayerGroupAll(), show);
+    DialogControlSetVisible(g_cMgrNightBtn, PlayerGroupAll(), show);
+    DialogControlSetVisible(g_cMgrAbilityLbl, PlayerGroupAll(), show);
+    DialogControlSetVisible(g_cMgrAbilityBtn, PlayerGroupAll(), show);
+    DialogControlSetVisible(g_cMgrOnceBtn, PlayerGroupAll(), show);
+    if (!show) {
+        g_cMgrNightOpen = false;
+        g_cMgrAbilityOpen = false;
+        BOTC_CMgrDefOptionsRefresh();
+    }
+}
+
+// 【角色能力定义 · 回填】（用户 2026-12-12）：把当前槽位的 nightMode / ability / once
+//   回填到两个下拉按钮文字和勾选框；并按 team 收敛无效选项（爪牙没有「发起保护」「获得能力」）。
+void BOTC_CMgrDefEditRefresh () {
+    int m;
+    int a;
+    bool once;
+    if (g_cMgrSel < 1000 || g_cMgrSel > 1199) {
+        libNtve_gf_SetDialogItemText(g_cMgrNightBtn, StringToText("没有行动"), PlayerGroupAll());
+        libNtve_gf_SetDialogItemText(g_cMgrAbilityBtn, StringToText("没有能力"), PlayerGroupAll());
+        libNtve_gf_SetDialogItemText(g_cMgrOnceBtn, StringToText("□ 能力限一次"), PlayerGroupAll());
+        return;
+    }
+    m = g_cRoleNightMode[g_cMgrSel];
+    a = g_cRoleAbility[g_cMgrSel];
+    once = g_cRoleOnce[g_cMgrSel];
+    if (m == 1) {
+        libNtve_gf_SetDialogItemText(g_cMgrNightBtn, StringToText("首个夜晚"), PlayerGroupAll());
+    }
+    else if (m == 2) {
+        libNtve_gf_SetDialogItemText(g_cMgrNightBtn, StringToText("每个夜晚"), PlayerGroupAll());
+    }
+    else if (m == 3) {
+        libNtve_gf_SetDialogItemText(g_cMgrNightBtn, StringToText("每个夜晚*（第二夜起）"), PlayerGroupAll());
+    }
+    else {
+        libNtve_gf_SetDialogItemText(g_cMgrNightBtn, StringToText("没有行动"), PlayerGroupAll());
+    }
+    // 爪牙（team=2）没有「发起保护（2）」「获得能力（4）」：读到非法值时回退到「没有能力（0）」。
+    if (g_roleTeam[g_cMgrSel] == 2 && (a == 2 || a == 4)) {
+        a = 0;
+    }
+    if (a == 1) {
+        libNtve_gf_SetDialogItemText(g_cMgrAbilityBtn, StringToText("获得信息"), PlayerGroupAll());
+    }
+    else if (a == 2) {
+        libNtve_gf_SetDialogItemText(g_cMgrAbilityBtn, StringToText("发起保护"), PlayerGroupAll());
+    }
+    else if (a == 3) {
+        libNtve_gf_SetDialogItemText(g_cMgrAbilityBtn, StringToText("主动功能"), PlayerGroupAll());
+    }
+    else if (a == 4) {
+        libNtve_gf_SetDialogItemText(g_cMgrAbilityBtn, StringToText("获得能力"), PlayerGroupAll());
+    }
+    else {
+        libNtve_gf_SetDialogItemText(g_cMgrAbilityBtn, StringToText("没有能力"), PlayerGroupAll());
+    }
+    if (once) {
+        libNtve_gf_SetDialogItemText(g_cMgrOnceBtn, StringToText("☑ 能力限一次"), PlayerGroupAll());
+    }
+    else {
+        libNtve_gf_SetDialogItemText(g_cMgrOnceBtn, StringToText("□ 能力限一次"), PlayerGroupAll());
+    }
+    BOTC_CMgrDefBlockRefresh();
+}
+
+// 【方案 B · 自定义角色自动夜序插入】（用户 2026-12-12）：
+//   按「夜间行动顺序（g_cRoleNightMode）× 阵营 × 能力类型（g_cRoleAbility）」把位次写入 g_noAllFirst/Other。
+//   · nightMode=0（没有行动）→ 两侧都写 0（不唤醒）。
+//   · nightMode=1（首个夜晚）→ only First 写锚点，Other 写 0。
+//   · nightMode=2（每个夜晚）→ First + Other 都写锚点。
+//   · nightMode=3（每个夜晚*）→ First 写 0，Other 写锚点。
+//   锚点按「镇民 / 爪牙 × 能力类型」取对应分段锚点；恶魔 / 外来者 / 传奇 / 奇遇不在此处理（用默认值）。
+void BOTC_CCustomRoleNightApply (int r) {
+    int t;
+    int m;
+    int a;
+    int firstAnchor;
+    int otherAnchor;
+    if (r < 1000 || r > 1199) {
+        return;
+    }
+    t = g_roleTeam[r];
+    m = g_cRoleNightMode[r];
+    a = g_cRoleAbility[r];
+    // 默认位次先清零（避免旧值残留）
+    g_noAllFirst[r] = 0;
+    g_noAllOther[r] = 0;
+    if (t == 3) {
+        // 【自定义恶魔】（用户 2026-12-12）：默认夜间行动顺序 = 每个夜晚*（第二夜起）。
+        //   不读取 nightMode，直接按恶魔刀人类锚点（46）写 Other；首夜不刀人（First=0）。
+        g_noAllOther[r] = g_demonPhaseAnchorOther;
+        return;
+    }
+    if (t == 1 || t == 4 || t == 5) {
+        // 【外来者】（默认晚上没有行动）/【传奇】/【奇遇】：不占夜序，保持 0。
+        return;
+    }
+    // 镇民（0）/ 爪牙（2）：按能力类型选锚点。
+    firstAnchor = 0;
+    otherAnchor = 0;
+    if (t == 0) {
+        // 镇民：1=获得信息（信息类 53/94） 2=发起保护（保护类 25） 3=主动功能（巡山人 52/92） 4=获得能力（哲学家 6/3）
+        if (a == 1) {
+            firstAnchor = g_infoPhaseAnchorFirst;
+            otherAnchor = g_infoPhaseAnchorOther;
+        }
+        else if (a == 2) {
+            otherAnchor = g_protectPhaseAnchorOther;
+        }
+        else if (a == 3) {
+            firstAnchor = g_townsmanActAnchorFirst;
+            otherAnchor = g_townsmanActAnchorOther;
+        }
+        else if (a == 4) {
+            firstAnchor = g_townsmanGainAnchorFirst;
+            otherAnchor = g_townsmanGainAnchorOther;
+        }
+    }
+    else if (t == 2) {
+        // 爪牙：1=获得信息（间谍 79/115） 3=主动功能（女巫/洗脑师之间 40/30）
+        if (a == 1) {
+            firstAnchor = g_minionInfoAnchorFirst;
+            otherAnchor = g_minionInfoAnchorOther;
+        }
+        else if (a == 3) {
+            firstAnchor = g_minionActAnchorFirst;
+            otherAnchor = g_minionActAnchorOther;
+        }
+    }
+    // 按夜间行动顺序决定写哪一侧。
+    if (m == 1) {
+        g_noAllFirst[r] = firstAnchor;
+    }
+    else if (m == 2) {
+        g_noAllFirst[r] = firstAnchor;
+        g_noAllOther[r] = otherAnchor;
+    }
+    else if (m == 3) {
+        g_noAllOther[r] = otherAnchor;
+    }
+    // m == 0：保持两侧 0。
 }
 
 void BOTC_CMgrOpen () {
@@ -101775,6 +102049,10 @@ void BOTC_CRolesSaveBank () {
             //   第 2/3 条能力被第 21/31 个角色的第 1 条能力覆盖。改用不撞车前缀 tipb/tipc。
             BankKeyRemove(bk, sec, "tipb" + IntToString(r - 1000));
             BankKeyRemove(bk, sec, "tipc" + IntToString(r - 1000));
+            // 【角色能力定义 key 一并清除】（用户 2026-12-12）：nm=nightMode / ab=ability / oc=once(0/1)
+            BankKeyRemove(bk, sec, "nm" + IntToString(r - 1000));
+            BankKeyRemove(bk, sec, "ab" + IntToString(r - 1000));
+            BankKeyRemove(bk, sec, "oc" + IntToString(r - 1000));
             continue;
         }
         k = "n" + IntToString(r - 1000);
@@ -101790,6 +102068,19 @@ void BOTC_CRolesSaveBank () {
         BankValueSetFromString(bk, sec, k, g_cRoleTip2[r]);
         k = "tipc" + IntToString(r - 1000);
         BankValueSetFromString(bk, sec, k, g_cRoleTip3[r]);
+        // 【角色能力定义持久化】（用户 2026-12-12）：nm=nightMode / ab=ability / oc=once(0/1)。
+        //   once 是 bool，bank 只存 int → 存 0/1 即可，加载时按 != 0 还原。
+        k = "nm" + IntToString(r - 1000);
+        BankValueSetFromInt(bk, sec, k, g_cRoleNightMode[r]);
+        k = "ab" + IntToString(r - 1000);
+        BankValueSetFromInt(bk, sec, k, g_cRoleAbility[r]);
+        k = "oc" + IntToString(r - 1000);
+        if (g_cRoleOnce[r]) {
+            BankValueSetFromInt(bk, sec, k, 1);
+        }
+        else {
+            BankValueSetFromInt(bk, sec, k, 0);
+        }
         n = n + 1;
     }
     BankValueSetFromInt(bk, sec, "n", n);
@@ -101817,6 +102108,10 @@ void BOTC_CRolesLoadBank () {
         g_cRoleTip2[r] = "";
         g_cRoleTip3[r] = "";
         g_cRoleIcon[r] = 130;
+        // 【角色能力定义默认值】（用户 2026-12-12）：nightMode=0（没有行动）/ ability=0（没有能力）/ once=false。
+        g_cRoleNightMode[r] = 0;
+        g_cRoleAbility[r] = 0;
+        g_cRoleOnce[r] = false;
     }
     if (!BankKeyExists(bk, sec, "n")) {
         return;
@@ -101886,6 +102181,34 @@ void BOTC_CRolesLoadBank () {
             tip = BankValueGetAsString(bk, sec, k);
         }
         g_cRoleTip3[r] = tip;
+        // 【角色能力定义回读】（用户 2026-12-12）：老存档无 nm/ab/oc key，判空回退默认值。
+        //   nightMode：合法值 0..3；非法回退 0。
+        k = "nm" + IntToString(idx);
+        if (BankKeyExists(bk, sec, k)) {
+            g_cRoleNightMode[r] = BankValueGetAsInt(bk, sec, k);
+        }
+        if (g_cRoleNightMode[r] < 0 || g_cRoleNightMode[r] > 3) {
+            g_cRoleNightMode[r] = 0;
+        }
+        //   ability：合法值 0..4；非法回退 0。
+        k = "ab" + IntToString(idx);
+        if (BankKeyExists(bk, sec, k)) {
+            g_cRoleAbility[r] = BankValueGetAsInt(bk, sec, k);
+        }
+        if (g_cRoleAbility[r] < 0 || g_cRoleAbility[r] > 4) {
+            g_cRoleAbility[r] = 0;
+        }
+        //   once：0/1 → bool。
+        k = "oc" + IntToString(idx);
+        g_cRoleOnce[r] = false;
+        if (BankKeyExists(bk, sec, k)) {
+            if (BankValueGetAsInt(bk, sec, k) != 0) {
+                g_cRoleOnce[r] = true;
+            }
+        }
+        // 【方案 B · 加载后自动重算夜序位次】（用户 2026-12-12）：把每条自定义角色的夜序位次按
+        //   nightMode × team × ability 重算一遍，保证 bank 读回来的位次与定义一致。
+        BOTC_CCustomRoleNightApply(r);
     }
 }
 
@@ -102309,6 +102632,58 @@ bool BOTC_CMgrClick (int p, int c) {
                 g_cRoleIcon[g_cMgrSel] = BOTC_CRoleDefaultIcon(i);
             }
             BOTC_CMgrRender();
+            // 【切阵营后刷新能力定义块显隐】（用户 2026-12-12）：镇民/爪牙才显示整个块。
+            BOTC_CMgrDefEditRefresh();
+            return true;
+        }
+    }
+    // 【角色能力定义 · 点击路由】（用户 2026-12-12）：下拉展开 / 选项选择 / 限一次勾选。
+    if (g_cMgrSel >= 1000 && g_cMgrSel <= 1199) {
+        // 夜间行动顺序下拉：点当前值按钮 → 展开/收起选项列表；另一栏展开时自动收起。
+        if (c == g_cMgrNightBtn) {
+            g_cMgrNightOpen = !g_cMgrNightOpen;
+            g_cMgrAbilityOpen = false;
+            BOTC_CMgrDefOptionsRefresh();
+            return true;
+        }
+        // 夜间行动顺序 4 个选项：选中后写回 g_cRoleNightMode、收起列表、按方案 B 自动插入夜序。
+        for (i = 0; i < 4; i += 1) {
+            if (c == g_cMgrNightOpt[i]) {
+                g_cRoleNightMode[g_cMgrSel] = i;
+                g_cMgrNightOpen = false;
+                BOTC_CCustomRoleNightApply(g_cMgrSel);
+                BOTC_CMgrDefOptionsRefresh();
+                BOTC_CMgrDefEditRefresh();
+                return true;
+            }
+        }
+        // 能力类型下拉：点当前值按钮 → 展开/收起选项列表。
+        if (c == g_cMgrAbilityBtn) {
+            g_cMgrAbilityOpen = !g_cMgrAbilityOpen;
+            g_cMgrNightOpen = false;
+            BOTC_CMgrDefOptionsRefresh();
+            return true;
+        }
+        // 能力类型选项：爪牙（team=2）只允许 0/1/3（没有能力/获得信息/主动功能），
+        //   选到 2（发起保护）/4（获得能力）时拦截并提示。
+        for (i = 0; i < 5; i += 1) {
+            if (c == g_cMgrAbilityOpt[i]) {
+                if (g_roleTeam[g_cMgrSel] == 2 && (i == 2 || i == 4)) {
+                    BOTC_Notice(g_teller, "爪牙没有「发起保护」或「获得能力」能力类型。");
+                    return true;
+                }
+                g_cRoleAbility[g_cMgrSel] = i;
+                g_cMgrAbilityOpen = false;
+                BOTC_CCustomRoleNightApply(g_cMgrSel);
+                BOTC_CMgrDefOptionsRefresh();
+                BOTC_CMgrDefEditRefresh();
+                return true;
+            }
+        }
+        // 「能力限一次」勾选：仅镇民 / 爪牙显示此按钮，点击切换布尔值。
+        if (c == g_cMgrOnceBtn) {
+            g_cRoleOnce[g_cMgrSel] = !g_cRoleOnce[g_cMgrSel];
+            BOTC_CMgrDefEditRefresh();
             return true;
         }
     }
