@@ -7,10 +7,12 @@
 
 //--------------------------------------------------------------------------------------------------
 // 【按句柄踢人 · 黑名单】（用户 2026-10-02）
-//   名单与检查函数位于私有依赖 BOTC_Private.SC2Mod；主脚本只保留调用。
-//   开局时按每个真人座位的 Battle.net 句柄检查，命中就 KickFromGame 踢出去。
+//   名单直接写在本脚本里；开局时按每个真人座位的 Battle.net 句柄检查，
+//   命中就公屏播报并 KickFromGame 踢出去。匹配方式为子串包含、区分大小写，
+//   条目只写句柄的名字片段即可命中完整句柄。
 //--------------------------------------------------------------------------------------------------
-// 黑名单数据与检查逻辑由私有依赖 BOTC_Private.SC2Mod 提供。
+string[32] g_banHandle;   // 黑名单句柄片段（一行一个，最多 32 条）
+int     g_banHandleN;      // 实际条数
 
 //--------------------------------------------------------------------------------------------------
 // 【玩家离开游戏】（用户 2026-10-02）：**在公聊里播**一句「玩家N 离开了小镇」（「离开了小镇」四个字走 BOTC_KeyColor 的红字）。
@@ -814,6 +816,35 @@ int          g_cMgrAbilityBtn;   // 能力类型自绘下拉
 bool         g_cMgrAbilityOpen;  // 是否展开能力类型选项列表
 int[5]       g_cMgrAbilityOpt;   // 最多 5 个选项按钮（没有能力/获得信息/发起保护/主动功能/获得能力）
 int          g_cMgrOnceBtn;       // 「能力限一次」勾选框
+// 【配板修正弹窗】（用户 2026-12-13）：数量修正（-2..+2 × 镇民/外来者/爪牙）+ 强制入场角色。
+int          g_cMgrAdjBtn;        // 编辑器上的「配板修正」入口按钮
+bool         g_cAdjOpen;          // 配板修正弹窗是否开着
+int          g_cAdjDlg;
+int          g_cAdjTitle;
+int          g_cAdjListLbl;       // 当前修正列表文本（多行）
+int[2]       g_cAdjTeamBtn;       // 新增修正：阵营选择（外来者/爪牙）【删除镇民】
+int[6]       g_cAdjDeltaBtn;      // 新增修正：数量选择（-2/-1/+0/+1/+2/±任意）【新增 ±】
+int          g_cAdjAddBtn;         // 把上面选好的 阵营+数量 加成一条修正
+int          g_cAdjClearBtn;       // 清空全部数量修正
+int          g_cAdjForceLbl;      // 强制入场角色列表文本
+int          g_cAdjForcePickBtn; // 打开角色选择弹窗（强制入场）
+int          g_cAdjForceClearBtn;  // 清空全部强制入场
+int          g_cAdjCloseBtn;     // 关闭（自动保存）
+// 【强制入场角色选择弹窗】（复用图标弹窗的网格结构，但只用于选角色 ID）
+bool         g_cForcePickOpen;
+int          g_cForcePickDlg;
+int          g_cForcePickTitle;
+int[4]       g_cForceCatBtn;       // 顶部 4 分类按钮（镇民/外来者/爪牙/恶魔）
+int          g_cForceCatLbl;        // 当前分类标题
+int[32]      g_cForcePickBtn;      // 32 个角色候选格
+int[32]      g_cForcePickImg;
+int[32]      g_cForcePickMark;
+int          g_cForcePickPrevBtn;
+int          g_cForcePickNextBtn;
+int          g_cForcePickPageLbl;
+int          g_cForcePickCancelBtn;
+int          g_cForceCat;           // 当前分类（0..3）
+int          g_cForcePickPage;      // 当前页
 int         g_cMgrOpenBtn;       // 【自定义剧本】页顶部第 7 个按钮：打开自定义角色编辑器
 int         g_jinxCount;
 int[156]    g_jinxA;
@@ -17627,6 +17658,9 @@ void BOTC_TipStLines (int p) {
     }
 }
 
+// 【配板修正后缀描述】前置声明（用户 2026-12-13）：BOTC_TipRender / BOTC_AbNewEntry 在前面调用它。
+string BOTC_CAdjSuffixText (int r);
+
 void BOTC_TipRender (int p) {
     int r;
     int team;
@@ -17691,7 +17725,9 @@ void BOTC_TipRender (int p) {
         // 【3 条能力全显示】（用户 2026-12-05）：一个角色可有多个能力，帮助里把 3 个输入框的文字都铺出来（空的跳过）。
         if (r >= 1000) {
             DialogControlAddItem(g_tipList, PlayerGroupSingle(p), StringToText("【角色能力】"));
-            DialogControlAddItem(g_tipList, PlayerGroupSingle(p), StringToText(g_cRoleTip[r]));
+            // 【自动追加配板修正后缀】（用户 2026-12-13）：在角色能力文本后拼接「[+1 爪牙 / 巡山人]」
+            //   类似官方男爵「[+2 外来者]」的显示效果，无修正时不加任何后缀。
+            DialogControlAddItem(g_tipList, PlayerGroupSingle(p), StringToText(g_cRoleTip[r] + BOTC_CAdjSuffixText(r)));
             if (StringLength(g_cRoleTip2[r]) > 0) {
                 DialogControlAddItem(g_tipList, PlayerGroupSingle(p), StringToText(g_cRoleTip2[r]));
             }
@@ -18732,7 +18768,8 @@ void BOTC_AbNewEntry (int p, int slot, int r, int x, int y, int w) {
     //   用 r=1000+ 当下标会数组越界（Galaxy 按 16 位截断索引）→ 整个条目渲染错乱，自定义角色画不出来。
     //   自定义角色的能力文本存在 g_cRoleTip[r]（string），直接 StringToText 上色，跳过越界的缓存数组。
     if (r >= 1000 && r <= 1199) {
-        libNtve_gf_SetDialogItemText(g_abNewAb[idx], BOTC_KeyColor(StringToText(g_cRoleTip[r])), PlayerGroupSingle(p));
+        // 【自动追加配板修正后缀】（用户 2026-12-13）：剧本角色表条目末尾也拼上「[+1 爪牙 / 巡山人]」。
+        libNtve_gf_SetDialogItemText(g_abNewAb[idx], BOTC_KeyColor(StringToText(g_cRoleTip[r] + BOTC_CAdjSuffixText(r))), PlayerGroupSingle(p));
     }
     else {
         // 【上色缓存】（用户 2026-12-02）：角色能力文本是静态的，只上色一次；
@@ -39137,7 +39174,32 @@ void BOTC_PickOpen (int ob, int who) {
 void BOTC_RsQuotaUpdate () {
     int n;
     int maxOc;
+    int cr;
+    int cj;
+    int cteam;
+    int cdelta;
+    int picked1;
+    int picked2;
+    int cnt1;
+    int cnt2;
+    int ki;
+    int kj;
+    int kt;
+    int kd;
     n = g_seatN;
+    maxOc = 0;
+    cr = 0;
+    cj = 0;
+    cteam = 0;
+    cdelta = 0;
+    picked1 = 0;
+    picked2 = 0;
+    cnt1 = 0;
+    cnt2 = 0;
+    ki = 0;
+    kj = 0;
+    kt = 0;
+    kd = 0;
     if (n < 2) {
         n = 2;
     }
@@ -39179,6 +39241,72 @@ void BOTC_RsQuotaUpdate () {
     }
     if (g_rsPick[94] && g_rsQuota[1] > 1) {
         g_rsQuota[1] = 1;
+    }
+    // 【自定义角色配板修正】（用户 2026-12-13）：每个被选中的自定义角色（1000..1199）
+    //   携带「数量修正」（外来者/爪牙 ±0..±2 或 ±任意）。
+    //   【OR 随机选一条】（用户 2026-12-13）：同一阵营有多条数量时，系统随机选一条应用。
+    //   【±任意不自动算名额】（用户 2026-12-13）：说书人手动把控，不修改配额。
+    //   【镇民自动转换】（用户 2026-12-13）：-外来者/-爪牙 自动转为 +镇民；
+    //     +外来者/+爪牙 自动从镇民名额扣（保持总数不变）。
+    for (cr = 1000; cr <= 1199; cr += 1) {
+        picked1 = -999;    // 外来者（team=1）随机选中的那条数量（-999 = 该阵营没修正）
+        picked2 = -999;    // 爪牙（team=2）
+        cnt1 = 0;
+        cnt2 = 0;
+        if (!g_rsPick[cr]) {
+            continue;
+        }
+        // 收集该自定义角色在外来者 / 爪牙两个阵营各自的修正条数（排除 ±任意）
+        for (ki = 0; ki < g_cAdjCount[cr]; ki += 1) {
+            kt = g_cAdjTeam[(cr * 6) + ki];
+            kd = g_cAdjDelta[(cr * 6) + ki];
+            if (kt == 1 && kd != -99) {
+                cnt1 = cnt1 + 1;
+            }
+            if (kt == 2 && kd != -99) {
+                cnt2 = cnt2 + 1;
+            }
+        }
+        // 外来者阵营：随机选一条
+        if (cnt1 > 0) {
+            kj = 0;
+            picked1 = RandomInt(1, cnt1) - 1;    // 0..cnt1-1
+            for (ki = 0; ki < g_cAdjCount[cr]; ki += 1) {
+                kt = g_cAdjTeam[(cr * 6) + ki];
+                kd = g_cAdjDelta[(cr * 6) + ki];
+                if (kt != 1 || kd == -99) {
+                    continue;
+                }
+                if (kj == picked1) {
+                    picked1 = kd;
+                    break;
+                }
+                kj = kj + 1;
+            }
+            // 应用选中的数量：外来者 ±N，对应镇民 ∓N（保持总数）
+            g_rsQuota[1] = g_rsQuota[1] + picked1;
+            g_rsQuota[0] = g_rsQuota[0] - picked1;
+        }
+        // 爪牙阵营：随机选一条
+        if (cnt2 > 0) {
+            kj = 0;
+            picked2 = RandomInt(1, cnt2) - 1;
+            for (ki = 0; ki < g_cAdjCount[cr]; ki += 1) {
+                kt = g_cAdjTeam[(cr * 6) + ki];
+                kd = g_cAdjDelta[(cr * 6) + ki];
+                if (kt != 2 || kd == -99) {
+                    continue;
+                }
+                if (kj == picked2) {
+                    picked2 = kd;
+                    break;
+                }
+                kj = kj + 1;
+            }
+            // 应用选中的数量：爪牙 ±N，对应镇民 ∓N（保持总数）
+            g_rsQuota[2] = g_rsQuota[2] + picked2;
+            g_rsQuota[0] = g_rsQuota[0] - picked2;
+        }
     }
     maxOc = n - g_rsQuota[2] - g_rsQuota[3];
     if (maxOc < 0) {
@@ -39475,6 +39603,8 @@ void BOTC_RsPageTurn (int t, int delta) {
 void BOTC_RsToggle (int p, int slot) {
     int team;
     int r;
+    int fi;
+    int fr;
     BOTC_RsLayout();
     if (p != g_teller || slot < 0 || slot >= g_gridN) {
         return;
@@ -39485,6 +39615,13 @@ void BOTC_RsToggle (int p, int slot) {
     }
     if (g_rsPick[r]) {
         g_rsPick[r] = false;
+        // 【取消自定义角色时一并取消其强制入场角色】（用户 2026-12-13）
+        if (r >= 1000 && r <= 1199) {
+            for (fi = 0; fi < g_cForceCount[r]; fi += 1) {
+                fr = g_cForce[(r * 8) + fi];
+                g_rsPick[fr] = false;
+            }
+        }
         BOTC_RsRender(p);
         return;
     }
@@ -39493,6 +39630,16 @@ void BOTC_RsToggle (int p, int slot) {
         return;
     }
     g_rsPick[r] = true;
+    // 【选中自定义角色时自动勾选其强制入场角色】（用户 2026-12-13）
+    //   例如自定义角色配置了「巡山人 + 落难少女」，勾选该自定义角色时自动把落难少女也勾上。
+    if (r >= 1000 && r <= 1199) {
+        for (fi = 0; fi < g_cForceCount[r]; fi += 1) {
+            fr = g_cForce[(r * 8) + fi];
+            if (BOTC_RsSelectableRole(fr)) {
+                g_rsPick[fr] = true;
+            }
+        }
+    }
     BOTC_RsRender(p);
 }
 
@@ -39506,7 +39653,9 @@ void BOTC_RsRandom (int p) {
     int goodMax;
     int pick;
     int r;
+    int fr2;
     int[64] pool;
+    fr2 = 0;
     if (p != g_teller) {
         return;
     }
@@ -39590,6 +39739,20 @@ void BOTC_RsRandom (int p) {
         }
     }
     BOTC_RsRandomSyncOutsiders();
+    // 【随机配板后强制入场联动】（用户 2026-12-13）：扫描所有被抽中的自定义角色，
+    //   把它们的强制入场角色一并勾上。例如随机抽到了配置「+落难少女」的自定义角色，
+    //   落难少女也会自动加入 g_rsPick。
+    for (i = 1000; i <= 1199; i += 1) {
+        if (!g_rsPick[i]) {
+            continue;
+        }
+        for (j = 0; j < g_cForceCount[i]; j += 1) {
+            fr2 = g_cForce[(i * 8) + j];
+            if (BOTC_RsSelectableRole(fr2)) {
+                g_rsPick[fr2] = true;
+            }
+        }
+    }
     BOTC_RsRender(p);
     BOTC_Notice(g_teller, "【随机配板】已随机配好一套（按当前板子的角色）；不满意的可以点掉重选。");
 }
@@ -101047,6 +101210,134 @@ string BOTC_CRoleEditCatName (int cat) {
     return BOTC_CustomCatName(cat);
 }
 
+// 【自定义角色 · 配板修正后缀描述】（用户 2026-12-13）：把该自定义角色配置的「数量修正」+ 「强制入场角色」
+//   拼成类似官方男爵「[+2外来者]」的后缀文本。例如「[+1爪牙，-1镇民]」。
+//   【OR 显示】（用户 2026-12-13）：同一阵营有多条数量时合并为「-1或+1外来者」或「+0~1爪牙」形式。
+//   【±任意】（用户 2026-12-13）：特殊值 -99 显示为「任意数量XX」。
+//   【删除镇民】（用户 2026-12-13）：阵营只剩外来者（team=1）和爪牙（team=2）。
+string BOTC_CAdjSuffixText (int r) {
+    int i;
+    int gi;
+    int gj;
+    int gt;
+    int gd;
+    int minD;
+    int maxD;
+    int fr;
+    bool hasNeg;
+    bool hasPos;
+    bool hasAny;
+    string s;
+    i = 0;
+    gi = 0;
+    gj = 0;
+    gt = 0;
+    gd = 0;
+    minD = 0;
+    maxD = 0;
+    fr = 0;
+    hasNeg = false;
+    hasPos = false;
+    hasAny = false;
+    if (r < 1000 || r > 1199) {
+        return "";
+    }
+    s = "";
+    // 数量修正：按 team=1（外来者）和 team=2（爪牙）分组输出 OR
+    for (gj = 1; gj <= 2; gj += 1) {
+        minD = 0;
+        maxD = 0;
+        hasNeg = false;
+        hasPos = false;
+        hasAny = false;
+        for (gi = 0; gi < g_cAdjCount[r]; gi += 1) {
+            gt = g_cAdjTeam[(r * 6) + gi];
+            gd = g_cAdjDelta[(r * 6) + gi];
+            if (gt != gj) {
+                continue;
+            }
+            if (gd == -99) {
+                hasAny = true;
+                continue;
+            }
+            if (!hasNeg && !hasPos) {
+                minD = gd;
+                maxD = gd;
+            }
+            if (gd < minD) {
+                minD = gd;
+            }
+            if (gd > maxD) {
+                maxD = gd;
+            }
+            if (gd < 0) {
+                hasNeg = true;
+            }
+            if (gd > 0) {
+                hasPos = true;
+            }
+        }
+        if (!hasNeg && !hasPos && !hasAny) {
+            continue;
+        }
+        if (StringLength(s) > 0) {
+            s = s + "，";
+        }
+        if (hasAny) {
+            s = s + "任意数量" + BOTC_CRoleEditCatName(gj);
+        }
+        else if (hasNeg && hasPos) {
+            // 同阵营既有负又有正：「-1或+1」
+            s = s + IntToString(minD) + "或+" + IntToString(maxD) + BOTC_CRoleEditCatName(gj);
+        }
+        else if (minD == maxD) {
+            // 单条数量
+            if (minD > 0) {
+                s = s + "+" + IntToString(minD) + BOTC_CRoleEditCatName(gj);
+            }
+            else if (minD < 0) {
+                s = s + IntToString(minD) + BOTC_CRoleEditCatName(gj);
+            }
+            // minD == 0 不显示（+0 无意义）
+        }
+        else {
+            // 同号区间：按用户例子「[+0~1爪牙，-2~-1外来者]」格式
+            //   minD=0、maxD>0：「+0~+1」→ 实际按用户例子为「+0~1」（0 前带 +、max 前不带 +）
+            //   minD>0、maxD>0：「+1~+2」（都带 +）
+            //   maxD<0：「-2~-1」（都带 -）
+            if (minD == 0 && maxD > 0) {
+                s = s + "+0~" + IntToString(maxD) + BOTC_CRoleEditCatName(gj);
+            }
+            else if (minD > 0) {
+                s = s + "+" + IntToString(minD) + "~+" + IntToString(maxD) + BOTC_CRoleEditCatName(gj);
+            }
+            else if (maxD < 0) {
+                s = s + IntToString(minD) + "~" + IntToString(maxD) + BOTC_CRoleEditCatName(gj);
+            }
+            else {
+                // minD<0、maxD=0：理论上 hasNeg 已经处理过 OR 显示，这里兜底
+                s = s + IntToString(minD) + "~0" + BOTC_CRoleEditCatName(gj);
+            }
+        }
+    }
+    // 强制入场角色：每个角色名都拼进去。【显示为「+落难少女」形式】（用户 2026-12-13）
+    //   顺序：排在爪牙数量修正之后（当前循环已经是外来者→爪牙→强制入场，无需调整）。
+    for (i = 0; i < g_cForceCount[r]; i += 1) {
+        fr = g_cForce[(r * 8) + i];
+        if (StringLength(g_roleName[fr]) == 0) {
+            continue;
+        }
+        if (StringLength(s) > 0) {
+            s = s + "，";
+        }
+        s = s + "+" + g_roleName[fr];
+    }
+    if (StringLength(s) == 0) {
+        return "";
+    }
+    return " [" + s + "]";
+}
+
 bool BOTC_CRoleIsLegendTeam (int team) {
     return team == 4 || team == 5;
 }
@@ -101891,6 +102182,11 @@ void BOTC_CMgrRender () {
     libNtve_gf_SetDialogItemText(g_cMgrPageLbl, StringToText("第 " + IntToString(g_cMgrPage + 1) + " / " + IntToString(pages) + " 页（共 " + IntToString(n) + " / 200 个）"), PlayerGroupAll());
 }
 
+// 【配板修正弹窗 / 强制入场角色选择弹窗】前置声明（用户 2026-12-13）：
+//   BOTC_CMgrBuild 在 102090 行调用它们，但函数本体在后面定义，需要先声明。
+void BOTC_CAdjBuild ();
+void BOTC_CForcePickBuild ();
+
 void BOTC_CMgrBuild () {
     int i;
     // 面板本体（铺满整屏）
@@ -101937,7 +102233,9 @@ void BOTC_CMgrBuild () {
     // 【传奇/奇遇分类只显示 1 个输入框，标签改为「规则内容」】（用户 2026-12-07）：
     //   选中 team=4 时，标签文字动态改为「规则内容」，并隐藏第 2、3 条能力输入框。
     g_cMgrTipLblMain = BOTC_NewLabel(g_cMgrDlg, 200, 26, 1000, 290, StringToText("能力文本1（长文本可直接输入，显示时自动换行）："));
-    g_cMgrTipEdit = BOTC_NewEdit(g_cMgrDlg, 900, 40, 1000, 320);
+    // 【缩短输入框 + 右侧配板修正按钮】（用户 2026-12-13）：第 1 条能力输入框从宽 900 缩到 620，
+    //   右边 x=1640 起放「配板修正」设置调整按钮。
+    g_cMgrTipEdit = BOTC_NewEdit(g_cMgrDlg, 620, 40, 1000, 320);
     // 【第 2、3 条能力输入框】（用户 2026-12-05）：一个角色可能拥有多个能力；编辑器多给 2 个输入框。
     //   剧本角色表条目只显示第 1 条（g_cRoleTip）。
     g_cMgrTipLbl2 = BOTC_NewLabel(g_cMgrDlg, 200, 26, 1000, 370, StringToText("能力文本2（可选）："));
@@ -101983,9 +102281,10 @@ void BOTC_CMgrBuild () {
     g_cMgrAbilityOpt[3] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1400, 806, "主动功能");
     g_cMgrAbilityOpt[4] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1400, 846, "获得能力");
     g_cMgrOnceBtn = BOTC_NewButton(g_cMgrDlg, 240, 36, 1000, 950, "□ 能力限一次");
-    // 【配板修正入口按钮】（用户 2026-12-13）：打开独立弹窗配置「数量修正 + 强制入场角色」。
+    // 【配板修正入口按钮 · 移到第 1 条能力输入框右侧】（用户 2026-12-13）：
+    //   原位置 y=1000 改为放到能力文本1 输入框（x=1000..1620）右边 x=1640, y=320。
     //   仅镇民（team=0）/ 外来者（1）/ 爪牙（2）/ 恶魔（3）显示；传奇/奇遇不显示。
-    g_cMgrAdjBtn = BOTC_NewButton(g_cMgrDlg, 360, 36, 1000, 1000, "配板修正（数量 + 强制入场）");
+    g_cMgrAdjBtn = BOTC_NewButton(g_cMgrDlg, 280, 40, 1640, 320, "配板修正设置");
     // 选项列表初始全部隐藏（下拉收起时只显示当前值按钮）
     BOTC_CMgrDefOptionsRefresh();
     // 【2026-12-11 用户重构底部按钮】：
@@ -101998,6 +102297,9 @@ void BOTC_CMgrBuild () {
     g_cMgrCloseBtn = BOTC_NewButton(g_cMgrDlg, 240, 48, 1360, 1056, "保存并关闭");
     // 兼容旧引用：g_cMgrSaveBtn 不再创建（点击路由已删除该分支），赋值为 -1 避免误触。
     g_cMgrSaveBtn = -1;
+    // 【配板修正弹窗 + 强制入场角色选择弹窗】（用户 2026-12-13）：随编辑器一起建好，默认隐藏。
+    BOTC_CAdjBuild();
+    BOTC_CForcePickBuild();
 }
 
 // 【角色能力定义 · 选项显隐】（用户 2026-12-12）：按 g_cMgrNightOpen / g_cMgrAbilityOpen 显示或隐藏
@@ -102018,7 +102320,9 @@ void BOTC_CMgrDefOptionsRefresh () {
 void BOTC_CMgrDefBlockRefresh () {
     int t;
     bool show;
+    bool showAdj;
     show = false;
+    showAdj = false;
     if (g_cMgrSel >= 1000 && g_cMgrSel <= 1199) {
         t = g_roleTeam[g_cMgrSel];
         if (t == 0 || t == 2) {
@@ -102036,6 +102340,15 @@ void BOTC_CMgrDefBlockRefresh () {
         g_cMgrAbilityOpen = false;
         BOTC_CMgrDefOptionsRefresh();
     }
+    // 【配板修正按钮显隐】（用户 2026-12-13）：镇民/外来者/爪牙/恶魔（team 0..3）都显示；
+    //   传奇（4）/ 奇遇（5）/ 无选中槽位时隐藏。
+    if (g_cMgrSel >= 1000 && g_cMgrSel <= 1199) {
+        t = g_roleTeam[g_cMgrSel];
+        if (t >= 0 && t <= 3) {
+            showAdj = true;
+        }
+    }
+    DialogControlSetVisible(g_cMgrAdjBtn, PlayerGroupAll(), showAdj);
 }
 
 // 【角色能力定义 · 回填】（用户 2026-12-12）：把当前槽位的 nightMode / ability / once
@@ -102267,9 +102580,15 @@ void BOTC_CRolesSaveBank () {
     int n;
     string sec;
     string k;
+    int ai;
+    string idxStr;
+    string iStr;
     bk = BOTC_MyBank();
     sec = BOTC_CRoleSection();
     n = 0;
+    idxStr = "";
+    iStr = "";
+    ai = 0;
     for (r = 1000; r <= 1199; r += 1) {
         // 【清除空槽残留 key】（用户 2026-12-05 反馈「删到剩一个角色时，点它反而新建了一个」）：
         //   旧逻辑只「跳过」空槽，从不清除已删角色在 bank 里的旧 key（n idx/t idx/i idx/tip idx），
@@ -102291,6 +102610,10 @@ void BOTC_CRolesSaveBank () {
             BankKeyRemove(bk, sec, "nm" + IntToString(r - 1000));
             BankKeyRemove(bk, sec, "ab" + IntToString(r - 1000));
             BankKeyRemove(bk, sec, "oc" + IntToString(r - 1000));
+            // 【配板修正 key 一并清除】（用户 2026-12-13）：ac=修正条数 / ajN[i]=第i条阵营 / adN[i]=第i条数量
+            //   / fc=强制入场条数 / ffN[i]=第i个强制入场角色
+            BankKeyRemove(bk, sec, "ac" + IntToString(r - 1000));
+            BankKeyRemove(bk, sec, "fc" + IntToString(r - 1000));
             continue;
         }
         k = "n" + IntToString(r - 1000);
@@ -102319,6 +102642,29 @@ void BOTC_CRolesSaveBank () {
         else {
             BankValueSetFromInt(bk, sec, k, 0);
         }
+        // 【配板修正持久化】（用户 2026-12-13）：ac=修正条数；aj{idx}{i}=第i条阵营；ad{idx}{i}=第i条数量；
+        //   fc=强制入场条数；ff{idx}{i}=第i个强制入场角色。
+        //   为避免 key 撞车，把 idx 和 i 拼成固定 2 位数字串（idx 0..199，i 0..5 / 0..7）。
+        idxStr = IntToString(r - 1000);
+        if (r - 1000 < 10) {
+            idxStr = "0" + idxStr;
+        }
+        k = "ac" + idxStr;
+        BankValueSetFromInt(bk, sec, k, g_cAdjCount[r]);
+        for (ai = 0; ai < g_cAdjCount[r]; ai += 1) {
+            iStr = IntToString(ai);
+            k = "aj" + idxStr + iStr;
+            BankValueSetFromInt(bk, sec, k, g_cAdjTeam[(r * 6) + ai]);
+            k = "ad" + idxStr + iStr;
+            BankValueSetFromInt(bk, sec, k, g_cAdjDelta[(r * 6) + ai]);
+        }
+        k = "fc" + idxStr;
+        BankValueSetFromInt(bk, sec, k, g_cForceCount[r]);
+        for (ai = 0; ai < g_cForceCount[r]; ai += 1) {
+            iStr = IntToString(ai);
+            k = "ff" + idxStr + iStr;
+            BankValueSetFromInt(bk, sec, k, g_cForce[(r * 8) + ai]);
+        }
         n = n + 1;
     }
     BankValueSetFromInt(bk, sec, "n", n);
@@ -102335,8 +102681,12 @@ void BOTC_CRolesLoadBank () {
     string nm;
     string tip;
     string k;
+    string aidx;
+    int ai2;
     bk = BOTC_MyBank();
     sec = BOTC_CRoleSection();
+    aidx = "";
+    ai2 = 0;
     // 先全部清空（避免旧残留）
     for (r = 1000; r <= 1199; r += 1) {
         g_roleName[r] = "";
@@ -102350,6 +102700,9 @@ void BOTC_CRolesLoadBank () {
         g_cRoleNightMode[r] = 0;
         g_cRoleAbility[r] = 0;
         g_cRoleOnce[r] = false;
+        // 【配板修正默认值】（用户 2026-12-13）：条数=0，数组内容不读先清也无所谓（靠条数判边界）。
+        g_cAdjCount[r] = 0;
+        g_cForceCount[r] = 0;
     }
     if (!BankKeyExists(bk, sec, "n")) {
         return;
@@ -102445,6 +102798,55 @@ void BOTC_CRolesLoadBank () {
         if (BankKeyExists(bk, sec, k)) {
             if (BankValueGetAsInt(bk, sec, k) != 0) {
                 g_cRoleOnce[r] = true;
+            }
+        }
+        // 【配板修正回读】（用户 2026-12-13）：老存档无 ac/fc key，判空回退 0 条。
+        //   idx 拼成固定 2 位（与 Save 对齐），避免撞车。
+        aidx = IntToString(idx);
+        if (idx < 10) {
+            aidx = "0" + aidx;
+        }
+        k = "ac" + aidx;
+        if (BankKeyExists(bk, sec, k)) {
+            g_cAdjCount[r] = BankValueGetAsInt(bk, sec, k);
+        }
+        if (g_cAdjCount[r] < 0) {
+            g_cAdjCount[r] = 0;
+        }
+        if (g_cAdjCount[r] > 6) {
+            g_cAdjCount[r] = 6;
+        }
+        for (ai2 = 0; ai2 < g_cAdjCount[r]; ai2 += 1) {
+            k = "aj" + aidx + IntToString(ai2);
+            if (BankKeyExists(bk, sec, k)) {
+                g_cAdjTeam[(r * 6) + ai2] = BankValueGetAsInt(bk, sec, k);
+            }
+            k = "ad" + aidx + IntToString(ai2);
+            if (BankKeyExists(bk, sec, k)) {
+                g_cAdjDelta[(r * 6) + ai2] = BankValueGetAsInt(bk, sec, k);
+            }
+            // 非法值收敛：阵营 0..2，数量 -2..+2
+            if (g_cAdjTeam[(r * 6) + ai2] < 0 || g_cAdjTeam[(r * 6) + ai2] > 2) {
+                g_cAdjTeam[(r * 6) + ai2] = 1;
+            }
+            if (g_cAdjDelta[(r * 6) + ai2] < -2 || g_cAdjDelta[(r * 6) + ai2] > 2) {
+                g_cAdjDelta[(r * 6) + ai2] = 0;
+            }
+        }
+        k = "fc" + aidx;
+        if (BankKeyExists(bk, sec, k)) {
+            g_cForceCount[r] = BankValueGetAsInt(bk, sec, k);
+        }
+        if (g_cForceCount[r] < 0) {
+            g_cForceCount[r] = 0;
+        }
+        if (g_cForceCount[r] > 8) {
+            g_cForceCount[r] = 8;
+        }
+        for (ai2 = 0; ai2 < g_cForceCount[r]; ai2 += 1) {
+            k = "ff" + aidx + IntToString(ai2);
+            if (BankKeyExists(bk, sec, k)) {
+                g_cForce[(r * 8) + ai2] = BankValueGetAsInt(bk, sec, k);
             }
         }
         // 【方案 B · 加载后自动重算夜序位次】（用户 2026-12-12）：把每条自定义角色的夜序位次按
@@ -102562,6 +102964,391 @@ void BOTC_CIconPickBuild () {
     g_cIconPickPageLbl = BOTC_NewLabelC(g_cIconPickDlg, 620, 26, 610, 646, StringToText(""));
     libNtve_gf_SetDialogItemStyle(g_cIconPickPageLbl, "ModLeftSize16", PlayerGroupAll());
     g_cIconPickCancelBtn = BOTC_NewButton(g_cIconPickDlg, 170, 48, 1200, 640, "取消");
+}
+
+// 【配板修正弹窗】（用户 2026-12-13）：绑定在自定义角色上的「数量修正 + 强制入场角色」。
+//   布局（1600×880，水平居中 x=160，与图标弹窗对齐）：
+//     y=30  标题
+//     y=90  「当前修正：」列表标签（显示已配置的修正，如「-1 外来者 / +1 爪牙」）
+//     y=220 新增修正区：3 个阵营按钮（镇民/外来者/爪牙）+ 5 个数量按钮（-2/-1/+0/+1/+2）
+//     y=320 [添加修正] [清空修正]
+//     y=400 「强制入场：」列表标签
+//     y=520 [选择角色...] [清空强制入场]
+//     y=820 [关闭]
+void BOTC_CAdjBuild () {
+    int i;
+    DialogCreate(1600, 880, c_anchorTopLeft, 160, 100, false);
+    g_cAdjDlg = DialogLastCreated();
+    DialogSetImage(g_cAdjDlg, "botc_black.dds");
+    DialogSetImageVisible(g_cAdjDlg, true);
+    DialogSetVisible(g_cAdjDlg, PlayerGroupAll(), false);
+    g_cAdjTitle = BOTC_NewLabelC(g_cAdjDlg, 1200, 30, 120, 30, StringToText("配板修正"));
+    libNtve_gf_SetDialogItemStyle(g_cAdjTitle, "ModLeftSize20", PlayerGroupAll());
+    // 数量修正列表（多行文本，直接用一个大标签）
+    g_cAdjListLbl = BOTC_NewLabelC(g_cAdjDlg, 1300, 180, 120, 80, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_cAdjListLbl, "ModLeftSize16", PlayerGroupAll());
+    // 新增修正：2 个阵营按钮（外来者/爪牙）。【删除镇民阵营】（用户 2026-12-13）：
+    //   原来 3 个（镇民/外来者/爪牙）改为 2 个，因为随机配板时 -外来者/-爪牙 自动转镇民，
+    //   说书人不再需要直接配置镇民修正。按钮索引 0=外来者(team=1)、1=爪牙(team=2)。
+    g_cAdjTeamBtn[0] = BOTC_NewButton(g_cAdjDlg, 190, 44, 120, 290, BOTC_CRoleEditCatName(1));
+    g_cAdjTeamBtn[1] = BOTC_NewButton(g_cAdjDlg, 190, 44, 330, 290, BOTC_CRoleEditCatName(2));
+    // 新增修正：6 个数量按钮（-2 / -1 / +0 / +1 / +2 / ±）。【新增 ± 按钮】（用户 2026-12-13）：
+    //   ± = -99 特殊值，代表说书人自由决定数量（OR 显示为「任意数量」）。
+    g_cAdjDeltaBtn[0] = BOTC_NewButton(g_cAdjDlg, 130, 44, 120, 360, "-2");
+    g_cAdjDeltaBtn[1] = BOTC_NewButton(g_cAdjDlg, 130, 44, 270, 360, "-1");
+    g_cAdjDeltaBtn[2] = BOTC_NewButton(g_cAdjDlg, 130, 44, 420, 360, "+0");
+    g_cAdjDeltaBtn[3] = BOTC_NewButton(g_cAdjDlg, 130, 44, 570, 360, "+1");
+    g_cAdjDeltaBtn[4] = BOTC_NewButton(g_cAdjDlg, 130, 44, 720, 360, "+2");
+    g_cAdjDeltaBtn[5] = BOTC_NewButton(g_cAdjDlg, 130, 44, 870, 360, "±任意");
+    g_cAdjAddBtn = BOTC_NewButton(g_cAdjDlg, 200, 44, 900, 360, "添加修正");
+    g_cAdjClearBtn = BOTC_NewButton(g_cAdjDlg, 200, 44, 1120, 360, "清空修正");
+    // 强制入场角色列表
+    g_cAdjForceLbl = BOTC_NewLabelC(g_cAdjDlg, 1300, 180, 120, 460, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_cAdjForceLbl, "ModLeftSize16", PlayerGroupAll());
+    g_cAdjForcePickBtn = BOTC_NewButton(g_cAdjDlg, 260, 44, 120, 680, "选择角色加入强制入场...");
+    g_cAdjForceClearBtn = BOTC_NewButton(g_cAdjDlg, 200, 44, 400, 680, "清空强制入场");
+    g_cAdjCloseBtn = BOTC_NewButton(g_cAdjDlg, 200, 48, 1300, 810, "关闭");
+}
+
+// 新增修正时的临时选中状态（不存 bank，只是弹窗打开期间的 UI 状态）
+int g_cAdjPickTeam;       // 当前选中的阵营（-1 = 未选）
+int g_cAdjPickDelta;      // 当前选中的数量（-99 = 未选）
+
+// 把当前 g_cMgrSel 的修正列表 + 强制入场列表渲染到弹窗标签
+void BOTC_CAdjRender () {
+    int r;
+    int i;
+    int t;
+    int d;
+    int gi;
+    int gj;
+    int gt;
+    int gd;
+    int minD;
+    int maxD;
+    bool hasNeg;
+    bool hasPos;
+    bool hasAny;
+    bool used2;
+    string s;
+    string f;
+    r = 0;
+    gi = 0;
+    gj = 0;
+    gt = 0;
+    gd = 0;
+    minD = 0;
+    maxD = 0;
+    hasNeg = false;
+    hasPos = false;
+    hasAny = false;
+    used2 = false;
+    if (g_cMgrSel < 1000 || g_cMgrSel > 1199) {
+        return;
+    }
+    r = g_cMgrSel;
+    // 数量修正列表（按阵营分组 OR 显示）
+    //   【OR 显示】（用户 2026-12-13）：同阵营多条数量合并为「-1或+1外来者」或「+0~1外来者」形式。
+    //   ±任意（-99）显示为「任意数量」。
+    s = "当前数量修正（" + IntToString(g_cAdjCount[r]) + " 条）：";
+    used2 = false;
+        // 按 team=1（外来者）和 team=2（爪牙）两个阵营分组输出
+        for (gj = 1; gj <= 2; gj += 1) {
+            minD = 0;
+            maxD = 0;
+            hasNeg = false;
+            hasPos = false;
+            hasAny = false;
+            for (gi = 0; gi < g_cAdjCount[r]; gi += 1) {
+                gt = g_cAdjTeam[(r * 6) + gi];
+                gd = g_cAdjDelta[(r * 6) + gi];
+                if (gt != gj) {
+                    continue;
+                }
+                if (gd == -99) {
+                    hasAny = true;
+                    continue;
+                }
+                if (!hasNeg && !hasPos) {
+                    minD = gd;
+                    maxD = gd;
+                }
+                if (gd < minD) {
+                    minD = gd;
+                }
+                if (gd > maxD) {
+                    maxD = gd;
+                }
+                if (gd < 0) {
+                    hasNeg = true;
+                }
+                if (gd > 0) {
+                    hasPos = true;
+                }
+            }
+            // 没有该阵营的任何修正就跳过
+            if (!hasNeg && !hasPos && !hasAny) {
+                continue;
+            }
+            s = s + "\n  · ";
+            if (hasAny) {
+                s = s + "任意数量" + BOTC_CRoleEditCatName(gj);
+                if (hasNeg || hasPos) {
+                    s = s + "（同时有固定数值）";
+                }
+            }
+            else {
+                // 同一阵营既有负数又有正数：「-1或+1」
+                // 同一阵营都是正数或都是负数：「+0~1」「-2~-1」（按用户例子格式）
+                // 单条：直接显示
+                if (hasNeg && hasPos) {
+                    s = s + IntToString(minD) + "或+" + IntToString(maxD) + BOTC_CRoleEditCatName(gj);
+                }
+                else if (minD == maxD) {
+                    if (minD > 0) {
+                        s = s + "+" + IntToString(minD) + BOTC_CRoleEditCatName(gj);
+                    }
+                    else if (minD < 0) {
+                        s = s + IntToString(minD) + BOTC_CRoleEditCatName(gj);
+                    }
+                    // minD == 0 不显示
+                }
+                else if (minD == 0 && maxD > 0) {
+                    // 0 到正区间：「+0~1」
+                    s = s + "+0~" + IntToString(maxD) + BOTC_CRoleEditCatName(gj);
+                }
+                else if (minD > 0) {
+                    // 全正区间：「+1~+2」
+                    s = s + "+" + IntToString(minD) + "~+" + IntToString(maxD) + BOTC_CRoleEditCatName(gj);
+                }
+                else {
+                    // 全负区间：「-2~-1」
+                    s = s + IntToString(minD) + "~" + IntToString(maxD) + BOTC_CRoleEditCatName(gj);
+                }
+            }
+            used2 = true;
+        }
+        if (!used2) {
+            s = s + "\n  （暂无）";
+        }
+    libNtve_gf_SetDialogItemText(g_cAdjListLbl, StringToText(s), PlayerGroupAll());
+    // 强制入场列表
+    f = "强制入场角色（" + IntToString(g_cForceCount[r]) + " 个）：";
+    for (i = 0; i < g_cForceCount[r]; i += 1) {
+        t = g_cForce[(r * 8) + i];
+        f = f + "\n  · " + g_roleName[t];
+    }
+    if (g_cForceCount[r] == 0) {
+        f = f + "\n  （暂无）";
+    }
+    libNtve_gf_SetDialogItemText(g_cAdjForceLbl, StringToText(f), PlayerGroupAll());
+    // 阵营按钮高亮（g_cAdjPickTeam 存真实 team 值：1=外来者、2=爪牙）
+    //   【删除镇民】（用户 2026-12-13）：按钮只剩 2 个，索引 0 对应 team=1、索引 1 对应 team=2。
+    for (i = 0; i < 2; i += 1) {
+        t = i + 1;    // 按钮索引 → 真实 team 值
+        if (g_cAdjPickTeam == t) {
+            libNtve_gf_SetDialogItemText(g_cAdjTeamBtn[i], TextWithColor(StringToText("√ " + BOTC_CRoleEditCatName(t)), Color(120, 255, 120)), PlayerGroupAll());
+        }
+        else {
+            libNtve_gf_SetDialogItemText(g_cAdjTeamBtn[i], StringToText(BOTC_CRoleEditCatName(t)), PlayerGroupAll());
+        }
+    }
+    // 数量按钮高亮（6 个按钮：-2 / -1 / +0 / +1 / +2 / ±任意）
+    //   【新增 ± 按钮】（用户 2026-12-13）：第 6 个按钮索引 5 对应特殊值 -99。
+    for (i = 0; i < 5; i += 1) {
+        d = i - 2;    // -2 / -1 / 0 / 1 / 2
+        if (g_cAdjPickDelta == d) {
+            if (d > 0) {
+                libNtve_gf_SetDialogItemText(g_cAdjDeltaBtn[i], TextWithColor(StringToText("√ +" + IntToString(d)), Color(120, 255, 120)), PlayerGroupAll());
+            }
+            else {
+                libNtve_gf_SetDialogItemText(g_cAdjDeltaBtn[i], TextWithColor(StringToText("√ " + IntToString(d)), Color(120, 255, 120)), PlayerGroupAll());
+            }
+        }
+        else {
+            if (d > 0) {
+                libNtve_gf_SetDialogItemText(g_cAdjDeltaBtn[i], StringToText("+" + IntToString(d)), PlayerGroupAll());
+            }
+            else {
+                libNtve_gf_SetDialogItemText(g_cAdjDeltaBtn[i], StringToText(IntToString(d)), PlayerGroupAll());
+            }
+        }
+    }
+    // ±任意 按钮（索引 5，特殊值 -99）
+    if (g_cAdjPickDelta == -99) {
+        libNtve_gf_SetDialogItemText(g_cAdjDeltaBtn[5], TextWithColor(StringToText("√ ±任意"), Color(120, 255, 120)), PlayerGroupAll());
+    }
+    else {
+        libNtve_gf_SetDialogItemText(g_cAdjDeltaBtn[5], StringToText("±任意"), PlayerGroupAll());
+    }
+}
+
+void BOTC_CAdjOpen () {
+    if (g_cMgrSel < 1000 || g_cMgrSel > 1199) {
+        BOTC_Notice(g_teller, "先选一个要编辑的自定义角色。");
+        return;
+    }
+    g_cAdjPickTeam = -1;
+    g_cAdjPickDelta = -99;
+    DialogSetVisible(g_cMgrDlg, PlayerGroupAll(), false);
+    g_cAdjOpen = true;
+    DialogSetVisible(g_cAdjDlg, PlayerGroupAll(), true);
+    BOTC_CAdjRender();
+}
+
+void BOTC_CAdjClose () {
+    g_cAdjOpen = false;
+    DialogSetVisible(g_cAdjDlg, PlayerGroupAll(), false);
+    DialogSetVisible(g_cMgrDlg, PlayerGroupAll(), true);
+    BOTC_CMgrRender();
+}
+
+// 【强制入场角色选择弹窗】（用户 2026-12-13）：列出全部可配板角色（0..178 + 1000..1199 已保存），
+//   分 镇民/外来者/爪牙/恶魔 4 类。点一个角色就加入当前自定义角色的强制入场列表。
+void BOTC_CForcePickBuild () {
+    int i;
+    int cx;
+    int cy;
+    DialogCreate(1600, 880, c_anchorTopLeft, 160, 100, false);
+    g_cForcePickDlg = DialogLastCreated();
+    DialogSetImage(g_cForcePickDlg, "botc_black.dds");
+    DialogSetImageVisible(g_cForcePickDlg, true);
+    DialogSetVisible(g_cForcePickDlg, PlayerGroupAll(), false);
+    g_cForcePickTitle = BOTC_NewLabelC(g_cForcePickDlg, 1200, 30, 120, 30, StringToText("选择一个角色加入强制入场"));
+    libNtve_gf_SetDialogItemStyle(g_cForcePickTitle, "ModLeftSize20", PlayerGroupAll());
+    // 顶部 4 个分类按钮
+    for (i = 0; i < 4; i += 1) {
+        g_cForceCatBtn[i] = BOTC_NewButton(g_cForcePickDlg, 190, 48, 180 + (i * 210), 90, BOTC_CRoleEditCatName(i));
+    }
+    g_cForceCatLbl = BOTC_NewLabel(g_cForcePickDlg, 1200, 32, 120, 150, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_cForceCatLbl, "ModLeftSize20", PlayerGroupAll());
+    // 32 个候选格（每页 4 行 × 8 列）
+    for (i = 0; i < 32; i += 1) {
+        cx = 200 + ((i % 8) * 150);
+        cy = 200 + ((i / 8) * 100);
+        g_cForcePickBtn[i] = BOTC_NewButton(g_cForcePickDlg, 84, 84, cx, cy, "");
+        libNtve_gf_CreateDialogItemImage(g_cForcePickDlg, 84, 84, c_anchorCenter, 0, 0, StringToText(""), null, c_triggerImageTypeNormal, true, Color(100, 100, 100), c_triggerBlendModeNormal);
+        g_cForcePickImg[i] = DialogControlLastCreated();
+        DialogControlSetSize(g_cForcePickImg[i], PlayerGroupAll(), 84, 84);
+        DialogControlSetPosition(g_cForcePickImg[i], PlayerGroupAll(), c_anchorTopLeft, cx, cy);
+        libNtve_gf_SetDialogItemAcceptMouse(g_cForcePickImg[i], false, PlayerGroupAll());
+        libNtve_gf_SetDialogItemImage(g_cForcePickImg[i], "botc_blank.dds", PlayerGroupAll());
+        g_cForcePickMark[i] = BOTC_NewLabelC(g_cForcePickDlg, 30, 30, cx + 54, cy - 6, StringToText(""));
+        DialogControlSetVisible(g_cForcePickBtn[i], PlayerGroupAll(), false);
+        DialogControlSetVisible(g_cForcePickImg[i], PlayerGroupAll(), false);
+        DialogControlSetVisible(g_cForcePickMark[i], PlayerGroupAll(), false);
+    }
+    g_cForcePickPrevBtn = BOTC_NewButton(g_cForcePickDlg, 130, 44, 300, 640, "上一页");
+    g_cForcePickNextBtn = BOTC_NewButton(g_cForcePickDlg, 130, 44, 450, 640, "下一页");
+    g_cForcePickPageLbl = BOTC_NewLabelC(g_cForcePickDlg, 620, 26, 610, 646, StringToText(""));
+    libNtve_gf_SetDialogItemStyle(g_cForcePickPageLbl, "ModLeftSize16", PlayerGroupAll());
+    g_cForcePickCancelBtn = BOTC_NewButton(g_cForcePickDlg, 170, 48, 1200, 640, "取消");
+}
+
+// 复用 BOTC_GridCatalogBuild 建好的 g_gridCatRole / g_gridCatN；仅取 0..3 四类。
+void BOTC_CForcePickRender () {
+    int i;
+    int r;
+    int t;
+    int cap;
+    int pages;
+    int start;
+    int shown;
+    int cx;
+    int cy;
+    BOTC_CIconCatalogBuild();
+    t = g_cForceCat;
+    if (t < 0 || t > 3) {
+        t = 0;
+        g_cForceCat = 0;
+    }
+    cap = 32;
+    pages = 0;
+    if (g_gridCatN[t] > 0) {
+        pages = (g_gridCatN[t] + cap - 1) / cap;
+    }
+    if (g_cForcePickPage < 0) {
+        g_cForcePickPage = 0;
+    }
+    if (g_cForcePickPage > pages - 1) {
+        g_cForcePickPage = pages - 1;
+    }
+    start = g_cForcePickPage * cap;
+    shown = g_gridCatN[t] - start;
+    if (shown > cap) {
+        shown = cap;
+    }
+    // 顶部分类按钮高亮
+    for (i = 0; i < 4; i += 1) {
+        if (i == t) {
+            libNtve_gf_SetDialogItemText(g_cForceCatBtn[i], TextWithColor(StringToText("√ " + BOTC_CRoleEditCatName(i)), Color(120, 255, 120)), PlayerGroupAll());
+        }
+        else {
+            libNtve_gf_SetDialogItemText(g_cForceCatBtn[i], StringToText(BOTC_CRoleEditCatName(i)), PlayerGroupAll());
+        }
+    }
+    libNtve_gf_SetDialogItemText(g_cForceCatLbl, TextWithColor(StringToText(BOTC_CRoleEditCatName(t) + "（" + IntToString(g_gridCatN[t]) + " 个）"), BOTC_RoleTeamColor(t)), PlayerGroupAll());
+    // 候选格
+    for (i = 0; i < 32; i += 1) {
+        cx = 200 + ((i % 8) * 150);
+        cy = 200 + ((i / 8) * 100);
+        if (i >= shown) {
+            DialogControlSetVisible(g_cForcePickBtn[i], PlayerGroupAll(), false);
+            DialogControlSetVisible(g_cForcePickImg[i], PlayerGroupAll(), false);
+            DialogControlSetVisible(g_cForcePickMark[i], PlayerGroupAll(), false);
+            continue;
+        }
+        r = g_gridCatRole[(t * 128) + start + i];
+        if (!BOTC_RsSelectableRole(r)) {
+            DialogControlSetVisible(g_cForcePickBtn[i], PlayerGroupAll(), false);
+            DialogControlSetVisible(g_cForcePickImg[i], PlayerGroupAll(), false);
+            DialogControlSetVisible(g_cForcePickMark[i], PlayerGroupAll(), false);
+            continue;
+        }
+        DialogControlSetVisible(g_cForcePickBtn[i], PlayerGroupAll(), true);
+        DialogControlSetVisible(g_cForcePickImg[i], PlayerGroupAll(), true);
+        DialogControlSetPosition(g_cForcePickBtn[i], PlayerGroupAll(), c_anchorTopLeft, cx, cy);
+        DialogControlSetPosition(g_cForcePickImg[i], PlayerGroupAll(), c_anchorTopLeft, cx, cy);
+        libNtve_gf_SetDialogItemImage(g_cForcePickImg[i], BOTC_NightIconName(r), PlayerGroupAll());
+        // 已在强制入场列表里的打 √
+        {
+            bool inList;
+            int j;
+            inList = false;
+            for (j = 0; j < g_cForceCount[g_cMgrSel]; j += 1) {
+                if (g_cForce[(g_cMgrSel * 8) + j] == r) {
+                    inList = true;
+                    break;
+                }
+            }
+            if (inList) {
+                DialogControlSetVisible(g_cForcePickMark[i], PlayerGroupAll(), true);
+            }
+            else {
+                DialogControlSetVisible(g_cForcePickMark[i], PlayerGroupAll(), false);
+            }
+        }
+    }
+    libNtve_gf_SetDialogItemText(g_cForcePickPageLbl, StringToText("第 " + IntToString(g_cForcePickPage + 1) + " / " + IntToString(pages) + " 页（" + BOTC_CRoleEditCatName(t) + " 共 " + IntToString(g_gridCatN[t]) + " 个）"), PlayerGroupAll());
+}
+
+void BOTC_CForcePickOpen () {
+    if (g_cMgrSel < 1000 || g_cMgrSel > 1199) {
+        return;
+    }
+    g_cForceCat = 0;
+    g_cForcePickPage = 0;
+    g_cForcePickOpen = true;
+    DialogSetVisible(g_cAdjDlg, PlayerGroupAll(), false);
+    DialogSetVisible(g_cForcePickDlg, PlayerGroupAll(), true);
+    BOTC_CForcePickRender();
+}
+
+void BOTC_CForcePickClose () {
+    g_cForcePickOpen = false;
+    DialogSetVisible(g_cForcePickDlg, PlayerGroupAll(), false);
+    DialogSetVisible(g_cAdjDlg, PlayerGroupAll(), true);
+    BOTC_CAdjRender();
 }
 
 void BOTC_CIconPickRender () {
@@ -102745,8 +103532,186 @@ bool BOTC_CMgrClick (int p, int c) {
     int selRole;
     int cap;
     int start;
+    int cap2;
+    int start2;
+    int fr;
+    int j;
+    bool found;
+    int r2;
+    int j2;
+    bool dup;
     r = 0;
+    cap2 = 0;
+    start2 = 0;
+    fr = 0;
+    found = false;
+    r2 = 0;
+    j2 = 0;
+    dup = false;
     if (p != g_teller) {
+        return true;
+    }
+    // 图标选择弹窗优先级最高
+    if (g_cForcePickOpen) {
+        // 【强制入场角色选择弹窗】点击路由（用户 2026-12-13）
+        // 顶部分类按钮
+        for (i = 0; i < 4; i += 1) {
+            if (c == g_cForceCatBtn[i]) {
+                g_cForceCat = i;
+                g_cForcePickPage = 0;
+                BOTC_CForcePickRender();
+                return true;
+            }
+        }
+        // 32 个候选格：点一个角色就 toggle 它的强制入场状态
+        for (i = 0; i < 32; i += 1) {
+            if (c == g_cForcePickBtn[i]) {
+                cap2 = 32;
+                start2 = g_cForcePickPage * cap2;
+                if (start2 + i >= g_gridCatN[g_cForceCat]) {
+                    return true;
+                }
+                fr = g_gridCatRole[(g_cForceCat * 128) + start2 + i];
+                if (!BOTC_RsSelectableRole(fr)) {
+                    return true;
+                }
+                // 不能把自定义角色自身加为自己的强制入场
+                if (fr == g_cMgrSel) {
+                    BOTC_Notice(g_teller, "不能把自己加为强制入场。");
+                    return true;
+                }
+                // 已在列表里 → 移除；不在 → 加入（最多 8 个）
+                found = false;
+                for (j = 0; j < g_cForceCount[g_cMgrSel]; j += 1) {
+                    if (g_cForce[(g_cMgrSel * 8) + j] == fr) {
+                        // 移除：后面的前移
+                        while (j < g_cForceCount[g_cMgrSel] - 1) {
+                            g_cForce[(g_cMgrSel * 8) + j] = g_cForce[(g_cMgrSel * 8) + j + 1];
+                            j = j + 1;
+                        }
+                        g_cForceCount[g_cMgrSel] = g_cForceCount[g_cMgrSel] - 1;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    if (g_cForceCount[g_cMgrSel] >= 8) {
+                        BOTC_Notice(g_teller, "强制入场最多 8 个角色。");
+                        return true;
+                    }
+                    g_cForce[(g_cMgrSel * 8) + g_cForceCount[g_cMgrSel]] = fr;
+                    g_cForceCount[g_cMgrSel] = g_cForceCount[g_cMgrSel] + 1;
+                    BOTC_Notice(g_teller, "已把 " + g_roleName[fr] + " 加入强制入场。");
+                }
+                BOTC_CForcePickRender();
+                return true;
+            }
+        }
+        if (c == g_cForcePickPrevBtn) {
+            g_cForcePickPage = g_cForcePickPage - 1;
+            BOTC_CForcePickRender();
+            return true;
+        }
+        if (c == g_cForcePickNextBtn) {
+            g_cForcePickPage = g_cForcePickPage + 1;
+            BOTC_CForcePickRender();
+            return true;
+        }
+        if (c == g_cForcePickCancelBtn) {
+            BOTC_CForcePickClose();
+            return true;
+        }
+        return true;
+    }
+    if (g_cAdjOpen) {
+        // 【配板修正弹窗】点击路由（用户 2026-12-13）
+        r2 = g_cMgrSel;
+        // 2 个阵营按钮（外来者/爪牙，按钮索引 0/1 → team 1/2）。【删除镇民】
+        for (i = 0; i < 2; i += 1) {
+            if (c == g_cAdjTeamBtn[i]) {
+                g_cAdjPickTeam = i + 1;
+                BOTC_CAdjRender();
+                return true;
+            }
+        }
+        // 5 个固定数量按钮（-2/-1/+0/+1/+2）
+        for (i = 0; i < 5; i += 1) {
+            if (c == g_cAdjDeltaBtn[i]) {
+                g_cAdjPickDelta = i - 2;
+                BOTC_CAdjRender();
+                return true;
+            }
+        }
+        // 【新增 ±任意 按钮】（用户 2026-12-13）：特殊值 -99
+        if (c == g_cAdjDeltaBtn[5]) {
+            g_cAdjPickDelta = -99;
+            BOTC_CAdjRender();
+            return true;
+        }
+        // 添加修正：要求阵营和数量都已选
+        if (c == g_cAdjAddBtn) {
+            if (g_cAdjPickTeam != 1 && g_cAdjPickTeam != 2) {
+                BOTC_Notice(g_teller, "先选一个阵营（外来者/爪牙）。");
+                return true;
+            }
+            // 数量允许 -2..+2 或 ±任意（-99）
+            if ((g_cAdjPickDelta < -2 || g_cAdjPickDelta > 2) && g_cAdjPickDelta != -99) {
+                BOTC_Notice(g_teller, "先选一个数量（-2..+2 或 ±任意）。");
+                return true;
+            }
+            if (g_cAdjCount[r2] >= 6) {
+                BOTC_Notice(g_teller, "最多 6 条修正。");
+                return true;
+            }
+            // 同阵营 + 同数量视为重复，不重复加入（±任意 也算一种数量）
+            dup = false;
+            for (j2 = 0; j2 < g_cAdjCount[r2]; j2 += 1) {
+                if (g_cAdjTeam[(r2 * 6) + j2] == g_cAdjPickTeam && g_cAdjDelta[(r2 * 6) + j2] == g_cAdjPickDelta) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (dup) {
+                BOTC_Notice(g_teller, "这条修正已存在。");
+                return true;
+            }
+            g_cAdjTeam[(r2 * 6) + g_cAdjCount[r2]] = g_cAdjPickTeam;
+            g_cAdjDelta[(r2 * 6) + g_cAdjCount[r2]] = g_cAdjPickDelta;
+            g_cAdjCount[r2] = g_cAdjCount[r2] + 1;
+            BOTC_CAdjRender();
+            return true;
+        }
+        // 清空修正
+        if (c == g_cAdjClearBtn) {
+            g_cAdjCount[r2] = 0;
+            BOTC_CAdjRender();
+            return true;
+        }
+        // 打开强制入场选择弹窗
+        if (c == g_cAdjForcePickBtn) {
+            BOTC_CForcePickOpen();
+            return true;
+        }
+        // 清空强制入场
+        if (c == g_cAdjForceClearBtn) {
+            g_cForceCount[r2] = 0;
+            BOTC_CAdjRender();
+            return true;
+        }
+        // 关闭
+        if (c == g_cAdjCloseBtn) {
+            BOTC_CAdjClose();
+            return true;
+        }
+        return true;
+    }
+    // 编辑器主面板：配板修正入口按钮
+    if (c == g_cMgrAdjBtn) {
+        if (g_cMgrSel < 1000 || g_cMgrSel > 1199) {
+            BOTC_Notice(g_teller, "先选一个要编辑的自定义角色。");
+            return true;
+        }
+        BOTC_CAdjOpen();
         return true;
     }
     // 图标选择弹窗优先级最高
@@ -103885,6 +104850,71 @@ void BOTC_CustomLoadBank (bool talk) {
     }
 }
 
+// 【自定义剧本完整性检查】（用户 2026-12-13）：
+//   ① 自定义角色（1000..1199）配置了「强制入场角色」但剧本里没选这些角色 → 提示缺少哪个；
+//   ② 暴风捕手（113）在场时，他保护的角色（g_cStormRole）不在剧本里 → 提示。
+//   允许保存剧本，但不允许选用剧本（BOTC_CustomStart 在已有检查之后调用这个）。
+bool BOTC_CustomValidateReady () {
+    int r;
+    int i;
+    int fr;
+    string missing;
+    missing = "";
+    // ① 扫描所有选中的自定义角色，检查它们的强制入场角色是否在剧本里
+    for (r = 1000; r <= 1199; r += 1) {
+        if (!g_csel[r]) {
+            continue;
+        }
+        if (g_cForceCount[r] <= 0) {
+            continue;
+        }
+        for (i = 0; i < g_cForceCount[r]; i += 1) {
+            fr = g_cForce[(r * 8) + i];
+            if (fr < 0 || fr > 1199) {
+                continue;
+            }
+            // 跳过自己
+            if (fr == r) {
+                continue;
+            }
+            // 检查 fr 是否在 g_csel 里
+            if (g_csel[fr]) {
+                continue;
+            }
+            // 缺失
+            if (StringLength(missing) > 0) {
+                missing = missing + "、";
+            }
+            missing = missing + g_roleName[fr] + "（由 " + g_roleName[r] + " 强制入场）";
+        }
+    }
+    // ② 暴风捕手保护的角色不在剧本里
+    if (g_csel[113]) {
+        if (g_cStormRole >= 0 && g_cStormRole <= 172) {
+            if (!g_csel[g_cStormRole]) {
+                if (StringLength(missing) > 0) {
+                    missing = missing + "、";
+                }
+                missing = missing + g_roleName[g_cStormRole] + "（由暴风捕手保护）";
+            }
+        }
+    }
+    // ③ 【官方角色强制入场关系】（用户 2026-12-13）：巡山人（77）在场时必须有落难少女（82）
+    //   （与运行时 20607 行的 BOTC_CheckWin 规则保持一致；提线木偶假身份不在此校验范围内，
+    //   因为自定义剧本阶段还没发牌）。
+    if (g_csel[77] && !g_csel[82]) {
+        if (StringLength(missing) > 0) {
+            missing = missing + "、";
+        }
+        missing = missing + g_roleName[82] + "（由巡山人强制入场）";
+    }
+    if (StringLength(missing) > 0) {
+        BOTC_Notice(g_teller, "剧本缺少以下角色：" + missing + "。请把它们加入剧本后再选用。");
+        return false;
+    }
+    return true;
+}
+
 // 【选用此剧本】把选好的角色写成第 7 张板子，然后回到选板页打钩
 void BOTC_CustomStart () {
     int r;
@@ -103900,6 +104930,10 @@ void BOTC_CustomStart () {
     }
     if (g_csel[101] && g_csel[153]) {
         BOTC_Notice(g_teller, "【相克】异端分子与狐媚娘不能同时出场，删除其中一个后再开始。");
+        return;
+    }
+    // 【剧本完整性检查】（用户 2026-12-13）：强制入场角色缺失、暴风捕手保护角色缺失时禁止选用。
+    if (!BOTC_CustomValidateReady()) {
         return;
     }
     // 【点【开始游戏】= 顺手把这份配置也存进 bank】（用户 2026-10-04：他点的是【开始游戏】没点【保存】，
@@ -113045,6 +114079,9 @@ void BOTC_HandleListAnnounce () {
     }
 }
 
+// 【按句柄踢人 · 黑名单】前置声明：BOTC_Init 在下面 114369 行调用它。
+void BOTC_BanCheck ();
+
 void BOTC_Init () {
     int p;
     int i;
@@ -113413,9 +114450,49 @@ void BOTC_Init () {
     // 开局先黑屏选板子（前 1 分钟）
     BOTC_BoardOpen();
 
+    // 【按句柄踢人 · 黑名单】（用户 2026-10-02）：开局检查一遍黑名单
+    // 名单直接写在本函数里，改完重新构建即可生效。
+    g_banHandleN = 1;
+    g_banHandle[0] = "5-S2-1-12392932";
+    BOTC_BanCheck();
+}
 
-    // 【按句柄踢人】（用户 2026-10-02）：开局检查一遍黑名单（名单在脚本里，删本地存档没用）
-    // 黑名单由私有依赖中的 MapInit 触发器独立执行。
+// 黑名单检查：遍历真人座位 2..13，命中句柄子串就公屏播报并踢出。
+void BOTC_BanCheck () {
+    int p;
+    int i;
+    string h;
+    bool banned;
+    if (g_banHandleN <= 0) {
+        return;
+    }
+    for (p = 2; p <= 13; p += 1) {
+        if (PlayerType(p) != 1) {
+            continue;
+        }
+        h = PlayerHandle(p);
+        if (StringLength(h) <= 0) {
+            continue;
+        }
+        banned = false;
+        for (i = 0; i < g_banHandleN; i += 1) {
+            if (i > 31) {
+                break;
+            }
+            if (StringLength(g_banHandle[i]) <= 0) {
+                continue;
+            }
+            if (StringFind(h, g_banHandle[i], false) >= 0) {
+                banned = true;
+                break;
+            }
+        }
+        if (!banned) {
+            continue;
+        }
+        UIDisplayMessage(PlayerGroupAll(), c_messageAreaSubtitle, StringToText("【黑名单】") + PlayerName(p) + StringToText(" 已被移出游戏。"));
+        KickFromGame(PlayerGroupSingle(p));
+    }
 }
 // 规则百科文本数据（由 work/gen_wiki.py 从钟楼 wiki 整理生成）
 void BOTC_WikiInit () {
