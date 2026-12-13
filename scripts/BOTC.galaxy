@@ -35625,6 +35625,8 @@ void BOTC_BuildSpec () {
     //   （用户 2026-12-12）：原位于第二行右侧的「标记能力使用」按钮已删除，伪造魔典移到右侧第二位。
     g_fakeOpenBtn = BOTC_NewButton(g_specDlg, 255, 56, 600, 196, "伪造魔典");
     DialogControlSetVisible(g_fakeOpenBtn, PlayerGroupAll(), false);
+    // 【锁定胜负】（用户 2026-12-13）：从胜负面板移到说书人工具第二行右侧；功能与原「锁定」按钮一致。
+    g_winAdminLockBtn = BOTC_NewButton(g_specDlg, 255, 56, 885, 196, "锁定胜负");
     g_specLegacyBtn = BOTC_NewButton(g_specDlg, 255, 56, 30, 266, "添加传奇角色");
     for (i = 0; i < 6; i += 1) {
         x = 30 + (i * 180);
@@ -35679,13 +35681,13 @@ void BOTC_BuildWinAdmin () {
     g_winAdminTitle = BOTC_NewLabel(g_winAdminDlg, 1100, 36, 30, 14, StringToText("胜负控制"));
     libNtve_gf_SetDialogItemStyle(g_winAdminTitle, "ModLeftSize20", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_winAdminTitle, false, PlayerGroupAll());
-    g_winAdminHint = BOTC_NewLabel(g_winAdminDlg, 1100, 54, 30, 54, StringToText("锁定后所有玩家都无法获胜；善良 / 邪恶 / 平局按钮会直接结算"));
+    g_winAdminHint = BOTC_NewLabel(g_winAdminDlg, 1100, 54, 30, 54, StringToText("善良 / 邪恶 / 平局按钮会直接结算；「锁定胜负」在说书人工具面板里。"));
     libNtve_gf_SetDialogItemStyle(g_winAdminHint, "ModLeftSize16", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_winAdminHint, false, PlayerGroupAll());
-    g_winAdminLockBtn = BOTC_NewButton(g_winAdminDlg, 260, 56, 30, 126, "锁定");
-    g_winAdminGoodBtn = BOTC_NewButton(g_winAdminDlg, 260, 56, 310, 126, "善良胜利");
-    g_winAdminEvilBtn = BOTC_NewButton(g_winAdminDlg, 260, 56, 590, 126, "邪恶胜利");
-    g_winAdminDrawBtn = BOTC_NewButton(g_winAdminDlg, 260, 56, 870, 126, "平局");
+    // 【锁定胜负】（用户 2026-12-13）：从胜负面板移到说书人工具面板并改名。胜负面板不再放置锁定按钮。
+    g_winAdminGoodBtn = BOTC_NewButton(g_winAdminDlg, 260, 56, 30, 126, "善良胜利");
+    g_winAdminEvilBtn = BOTC_NewButton(g_winAdminDlg, 260, 56, 310, 126, "邪恶胜利");
+    g_winAdminDrawBtn = BOTC_NewButton(g_winAdminDlg, 260, 56, 590, 126, "平局");
     g_winAdminClose = BOTC_NewButton(g_winAdminDlg, 200, 44, 940, 250, "关闭");
 }
 
@@ -35999,6 +36001,13 @@ void BOTC_SpecOpen () {
     DialogControlSetVisible(g_specQuickBtn, PlayerGroupAll(), true);
     DialogControlSetVisible(g_specGrantBtn, PlayerGroupAll(), true);
     DialogControlSetVisible(g_specLegacyBtn, PlayerGroupAll(), true);
+    // 【锁定胜负】（用户 2026-12-13）：按当前 g_winLocked 刷新按钮文本。
+    if (g_winLocked) {
+        libNtve_gf_SetDialogItemText(g_winAdminLockBtn, StringToText("√ 锁定胜负"), PlayerGroupAll());
+    }
+    else {
+        libNtve_gf_SetDialogItemText(g_winAdminLockBtn, StringToText("锁定胜负"), PlayerGroupAll());
+    }
     BOTC_FakeBtnRender();          // 伪造魔典按钮：同样按板子是否含间谍 / 寡妇决定显隐
     for (i = 0; i < 6; i += 1) {
         DialogControlSetVisible(g_specSeatEdit[i], PlayerGroupAll(), false);
@@ -37651,7 +37660,8 @@ g_grimClose = BOTC_NewButton(g_grimDlg, 164, 42, 83, 880, "关闭魔典");
     libNtve_gf_SetDialogItemImage(g_cdLbl, "botc_cd10.dds", PlayerGroupAll());
 
     // 【说书人胜负控制】入口放在【声称】左边；点开后使用独立面板。
-    g_winAdminBtn = BOTC_NewButton(g_grimDlg, 180, 36, 18, 54, "胜负");
+    // 【宣布胜负】（用户 2026-12-13）：按钮名称从「胜负」改为「宣布胜负」。
+    g_winAdminBtn = BOTC_NewButton(g_grimDlg, 180, 36, 18, 54, "宣布胜负");
     DialogControlSetVisible(g_winAdminBtn, PlayerGroupAll(), false);
 }
 
@@ -81990,12 +82000,7 @@ void BOTC_WinAdminRender () {
         DialogSetVisible(g_winAdminDlg, PlayerGroupAll(), false);
         return;
     }
-    if (g_winLocked) {
-        libNtve_gf_SetDialogItemText(g_winAdminLockBtn, StringToText("√ 锁定"), PlayerGroupSingle(g_teller));
-    }
-    else {
-        libNtve_gf_SetDialogItemText(g_winAdminLockBtn, StringToText("锁定"), PlayerGroupSingle(g_teller));
-    }
+    // 【锁定胜负】（用户 2026-12-13）：按钮已移到说书人工具面板，本面板不再处理其文本。
     DialogSetVisible(g_winAdminDlg, PlayerGroupSingle(g_teller), true);
 }
 
@@ -82008,23 +82013,30 @@ bool BOTC_WinAdminClick (int p, int c) {
         BOTC_WinAdminRender();
         return true;
     }
+    // 【锁定胜负】（用户 2026-12-13）：按钮已移到说书人工具面板，独立于胜负面板开不开都能点。
+    if (c == g_winAdminLockBtn) {
+        g_winLocked = !g_winLocked;
+        // 按钮现在挂在 g_specDlg 里，按当前状态直接刷新文本（不分胜负面板是否展开）。
+        if (g_winLocked) {
+            libNtve_gf_SetDialogItemText(g_winAdminLockBtn, StringToText("√ 锁定胜负"), PlayerGroupSingle(g_teller));
+        }
+        else {
+            libNtve_gf_SetDialogItemText(g_winAdminLockBtn, StringToText("锁定胜负"), PlayerGroupSingle(g_teller));
+        }
+        if (g_winLocked) {
+            BOTC_NoticeKeep(g_teller, "【锁定胜负】已启用：所有玩家暂时无法获胜。");
+        }
+        else {
+            BOTC_NoticeKeep(g_teller, "【锁定胜负】已解除。");
+        }
+        return true;
+    }
     if (!g_winPanelOn) {
         return false;
     }
     if (c == g_winAdminClose) {
         g_winPanelOn = false;
         BOTC_WinAdminRender();
-        return true;
-    }
-    if (c == g_winAdminLockBtn) {
-        g_winLocked = !g_winLocked;
-        BOTC_WinAdminRender();
-        if (g_winLocked) {
-            BOTC_NoticeKeep(g_teller, "【胜负】已锁定：所有玩家暂时无法获胜。");
-        }
-        else {
-            BOTC_NoticeKeep(g_teller, "【胜负】已解除锁定。");
-        }
         return true;
     }
     if (c == g_winAdminGoodBtn || c == g_winAdminEvilBtn || c == g_winAdminDrawBtn) {
@@ -102312,7 +102324,10 @@ void BOTC_CRolesLoadBank () {
         // 【修复旧版类型被重置】（用户 2026-12-08）：旧读取守卫会把传奇/奇遇 team=4/5 改成 0，
         //   且之后保存已把错误的 t=0 写进 bank。仅靠 t 无法还原这类老角色；若图标明确属于
         //   传奇/奇遇（如 130/176），则以图标为准恢复为编辑器的合并类型 4，同时保留原图标。
-        if (team >= 0 && team <= 3 && icon >= 0 && icon <= 176 &&
+        // 【修复自定义恶魔被误改】（用户 2026-12-13）：旧条件 team>=0 && team<=3 会把 team=3（恶魔）
+        //   也误改成 team=4（传奇），导致 CheckWin 中 BOTC_RoleTeam(r)==3 失效、自定义恶魔被当成非恶魔、
+        //   场上无恶魔时直接判善良胜。现在只在 team==0（旧存档被误清成镇民）时才还原为传奇。
+        if (team == 0 && icon >= 0 && icon <= 176 &&
             BOTC_CRoleIsLegendTeam(BOTC_RoleTeam(icon))) {
             team = 4;
         }
