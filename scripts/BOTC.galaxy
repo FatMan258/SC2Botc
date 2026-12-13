@@ -4962,71 +4962,107 @@ bool   BOTC_HotKey_Func (bool testConds, bool runActions);
 int[14]     g_who;
 // 【座位颜色】（用户 2026-11-22）：取 blackhand 仓库 1..15 号玩家的原生色号。
 //   · 剧本以外页面（选剧本 g_boardOpen / 自定义剧本 g_cOpen / 取名 g_introOn）：
-//     所有玩家（含说书人）使用各自在游戏大厅竞选的原生色号，座位 N 固定取色号 N（1..15），不随机；
-//   · 进入剧本后（BOTC_EnterScript 洗座完成）：说书人固定红，其余玩家每局从 2..15 随机分配；
-//     结算阶段（g_gameOver）也保留本局随机色，直到点重新开始回到选剧本页才切回大厅原生色。
-//   · 名字属于人：取色时先按位置反查物理座位，再按上面的规则取色。
-//   · 测试模式人机/空座位（g_who[p]==0 或 PlayerType==1 的电脑）：没有真实客户端色号，兜底取灰色。
-// [PLAYER] 按物理玩家/客户端记，不随换座位对调
-int[14]     g_seatColor;     // 物理座位 → SC2 原生色号（1..15）
-// 座位取色：剧本以外页面按物理座位固定取大厅原生色；进入剧本后按本局随机分配（含结算阶段）。
+//     所有玩家（含说书人）按**格子位置**取大厅原生色（格子 N = 色号 N），不随机、
+//     也不反查 g_who —— 选剧本页换说书人/换座位时格子颜色固定不动，不跟人跑；
+//   · 进入剧本后（BOTC_EnterScript 洗座完成）：说书人固定 #F94144，其余玩家每局从
+//     g_seatPalette（12 个高饱和亮色）随机分配；结算阶段（g_gameOver）也保留本局随机色，
+//     直到点重新开始回到选剧本页才切回大厅原生色。
+//   · 颜色按**格子位置**分配，不按物理座位 —— 本地测试假人机座位 g_who[i]=0 或 filler
+//     物理号时不会撞色；换说书人后格子颜色仍跟格子走，不跟人跑。
+//   · 测试模式人机/空座位（格子 N 无人 或 PlayerType==1 的电脑）：没有真实客户端色号，兜底取灰色。
+// [PLAYER] 按物理格子记，不随换座位对调（调色板跟格子走）
+int[14]     g_seatColor;     // 格子位置 → 剧本内调色板索引（0..11）
+// 【剧本内玩家调色板】（用户 2026-12-14）：说书人固定 #F94144，其余 12 色进随机池。
+//   顺序 = 用户指定的 HEX 列表（去掉第 1 个说书人专用色）。
+color BOTC_SeatPalette (int idx) {
+    if (idx == 0)  { return Color(255, 122, 26); }  // #FF7A1A
+    if (idx == 1)  { return Color(255, 183, 3);  } // #FFB703
+    if (idx == 2)  { return Color(247, 234, 72); }  // #F7EA48
+    if (idx == 3)  { return Color(154, 230, 0);  }  // #9AE600
+    if (idx == 4)  { return Color(34, 197, 94);  } // #22C55E
+    if (idx == 5)  { return Color(20, 184, 166); }  // #14B8A6
+    if (idx == 6)  { return Color(0, 207, 255);  }  // #00CFFF
+    if (idx == 7)  { return Color(77, 166, 255); }  // #4DA6FF
+    if (idx == 8)  { return Color(91, 124, 255); }  // #5B7CFF
+    if (idx == 9)  { return Color(185, 107, 255); } // #B96BFF
+    if (idx == 10) { return Color(255, 61, 154); }  // #FF3D9A
+    return Color(128, 255, 208);                     // #80FFD0（idx == 11）
+}
+// 【说书人固定色】（用户 2026-12-14）：#F94144 = RGB(249, 65, 68)。
+color BOTC_TellerColor () {
+    return Color(249, 65, 68);
+}
+// 【色号 → 覆写后颜色】统一出口：深色号 9/11/13/14 替换为亮色系，其余色号走 SC2 原生。
+color BOTC_SeatColorOverride (int idx) {
+    if (idx == 9) {
+        return Color(124, 252, 0);    // 暗绿 → 亮草绿
+    }
+    if (idx == 11) {
+        return Color(255, 140, 0);    // 棕   → 深橙
+    }
+    if (idx == 13) {
+        return Color(64, 224, 208);    // 灰   → 薄荷青
+    }
+    if (idx == 14) {
+        return Color(255, 20, 147);    // 深青 → 深粉
+    }
+    return libNtve_gf_ConvertPlayerColorToColor(idx);
+}
+// 座位取色：剧本以外页面按格子位置固定取大厅原生色；进入剧本后按格子位置随机分配（含结算阶段）。
 color BOTC_SeatColor (int p) {
     int pid;
     if (p < 1 || p > 13) {
         return Color(255, 255, 255);
     }
     pid = g_who[p];
-    if (pid < 1 || pid > 13) {
-        // 【测试模式人机/空座位】没有真实客户端，没有原生色号，兜底灰色。
-        return Color(160, 160, 160);
-    }
-    // 【剧本以外页面】所有玩家（含说书人）使用游戏大厅竞选的原生色，不随机、不因换座改变。
+    // 【剧本以外页面】按格子位置取大厅原生色，不反查 g_who、不跟人走 ——
+    //   换说书人 / 换座位只动 g_who，不动这里的取色；格子 N 永远显示色号 N。
+    //   电脑座位（PlayerType==1）没有真实客户端色号，兜底灰色。
     if (g_boardOpen || g_cOpen || g_introOn) {
-        // 电脑座位（PlayerType==1）没有真实客户端色号，兜底灰色；真人直接按物理座位取原生色。
-        if (PlayerType(pid) == 1) {
+        if (pid < 1 || pid > 13 || PlayerType(pid) == 1) {
             return Color(160, 160, 160);
         }
-        return libNtve_gf_ConvertPlayerColorToColor(pid);
+        return BOTC_SeatColorOverride(p);
     }
-    // 【进入剧本后】说书人固定红。
+    // 【进入剧本后】说书人固定 #F94144。
     if (p == 1 || g_who[p] == g_teller) {
-        return Color(255, 0, 0);
+        return BOTC_TellerColor();
     }
-    // 【进入剧本后 · 人机/空座位】同样兜底灰色，避免读到随机池里撞色或色号 0。
-    if (PlayerType(pid) == 1) {
+    // 【进入剧本后 · 人机/空座位】同样兜底灰色，避免读到随机池里撞色或索引越界。
+    if (pid < 1 || pid > 13 || PlayerType(pid) == 1) {
         return Color(160, 160, 160);
     }
-    if (g_seatColor[pid] < 1 || g_seatColor[pid] > 15) {
-        return libNtve_gf_ConvertPlayerColorToColor(pid);
+    // 【剧本内随机池】按格子位置 p 读 g_seatColor[p]；越界兜底第 0 色。
+    if (g_seatColor[p] < 0 || g_seatColor[p] > 11) {
+        return BOTC_SeatPalette(0);
     }
-    return libNtve_gf_ConvertPlayerColorToColor(g_seatColor[pid]);
+    return BOTC_SeatPalette(g_seatColor[p]);
 }
-// 【每局随机分配玩家颜色】（用户 2026-11-22）：进入剧本时调用；说书人格显示红色，不读这个色号。
+// 【每局随机分配玩家颜色】（用户 2026-11-22）：进入剧本时调用；说书人格显示 BOTC_TellerColor，不读这个池。
+//   ⚠ 按格子位置分配：格子 2..13 正好 12 个玩家格，与调色板 12 色一一对应。
+//     不按物理座位写 —— 本地测试假人机座位 g_who[i]=0 或 filler 物理号时不会撞色。
 void BOTC_SeatColorShuffle () {
     int i;
     int j;
     int t;
     int tmp;
-    int[14] idx;
     int[14] pool;
-    // 【玩家颜色池】blackhand 仓库 1..15 号玩家的原生色号；红(1) 留给说书人，玩家池为 2..15。
-    for (i = 0; i < 14; i += 1) {
-        pool[i] = i + 2;
+    // 【玩家颜色池】g_seatPalette 正好 12 个索引 0..11；格子 2..13 正好 12 个玩家格。
+    //   说书人格（格子 1）不进池，也不分配颜色（取色时被 p == 1 拦截）。
+    for (i = 0; i < 12; i += 1) {
+        pool[i] = i;
     }
-    // 先打乱颜色池，再按座位顺序分配，保证每个座位分到唯一色号（换说书人后也不会撞色）。
-    for (i = 13; i >= 1; i -= 1) {
+    // 先打乱颜色池，再按格子顺序分配，保证每个格子分到唯一色（换说书人后也不会撞色）。
+    for (i = 11; i >= 1; i -= 1) {
         j = RandomInt(0, i);
         tmp = pool[i];
         pool[i] = pool[j];
         pool[j] = tmp;
     }
     t = 0;
-    for (i = 1; i <= 13; i += 1) {
-        idx[t] = i;
+    for (i = 2; i <= 13; i += 1) {
+        g_seatColor[i] = pool[t];
         t = t + 1;
-    }
-    for (i = 0; i < t; i += 1) {
-        g_seatColor[idx[i]] = pool[i];
     }
 }
 
@@ -38925,8 +38961,16 @@ bool BOTC_PickCogAllowed (int k, int r) {
     }
     // 【自定义剧本（板子 7）· 取消阵营限制】（用户 2026-12-13）：
     //   自定义剧本中「是酒鬼/是疯子/是悟道者/是提线木偶」不再限制只能打在特定阵营上，
-    //   说书人可自由放置在任意角色上。
+    //   说书人可自由放置在任意角色上。但下面的重复检查仍生效。
     if (g_board == 7) {
+        // 【已在场真实角色不可再当认知皮】（用户 2026-12-14）：
+        //   强制入场角色已发到座位（真实在场），说书人不能再把它选为
+        //   酒鬼 / 悟道者 / 提线木偶的认知皮，否则同一角色既是真实角色又是认知皮，冲突。
+        for (i = 2; i <= 13; i += 1) {
+            if (g_seatOn[i] && BOTC_SeatRealRole(i) == r) {
+                return false;
+            }
+        }
         return true;
     }
     tm = BOTC_RoleTeam(r);
@@ -38937,14 +38981,18 @@ bool BOTC_PickCogAllowed (int k, int r) {
         if (k == 0) { return true; }       // 隐士可以打「是酒鬼」
         if (k == 1) { return true; }       // 隐士可以打「是疯子」
     }
-    if (k == 0) {
-        // 【酒鬼以为与在场镇民相同的角色 = 不建议】（用户 2026-12-11）：
-        //   该角色不能已经是某个在场玩家的真实镇民身份。
+    // 【已在场真实角色不可再当认知皮】（用户 2026-12-14）：
+    //   酒鬼 k=0 原本就有这个检查；k=2（悟道者）和 k=3（提线木偶）补上，
+    //   防止强制入场角色（已真实在场）被重复选为认知皮。
+    //   k=1（疯子认知恶魔）不做此检查——恶魔在场与否由疯子自己的假刀流程处理。
+    if (k == 0 || k == 2 || k == 3) {
         for (i = 2; i <= 13; i += 1) {
             if (g_seatOn[i] && BOTC_SeatRealRole(i) == r) {
                 return false;
             }
         }
+    }
+    if (k == 0) {
         return (tm == 0);                  // 酒鬼：镇民
     }
     if (k == 1) {
@@ -115166,14 +115214,14 @@ void BOTC_Init () {
     g_cdImgLast = -1;
     for (i = 1; i <= 13; i += 1) {
         g_lab[i] = i - 1;         // 【编号表】格子 i 的显示编号 = i - 1（玩家1 = 格子 2）；换说书人时**不动**
-        // 【座位颜色】默认值；进入剧本时由 BOTC_SeatColorShuffle() 重新随机分配 2..15。
-        g_seatColor[i] = i;
+        // 【座位颜色】默认值；进入剧本时由 BOTC_SeatColorShuffle() 重新随机分配调色板索引 0..11。
+        g_seatColor[i] = i - 1;
         g_who[i] = i;             // 【座位→人】开局：位置 i 就是物理座位 i
-        if (g_seatColor[i] < 1) {
-            g_seatColor[i] = 1;
+        if (g_seatColor[i] < 0) {
+            g_seatColor[i] = 0;
         }
-        if (g_seatColor[i] > 15) {
-            g_seatColor[i] = 15;
+        if (g_seatColor[i] > 11) {
+            g_seatColor[i] = 11;
         }
         // 【空串初始化】（用户 2026-11-13）：Galaxy 的全局字符串数组默认是 0，
         //   取名阶段（随机名还没分配）走到 BOTC_SeatNameText 的 StringLength 会直接报错。
