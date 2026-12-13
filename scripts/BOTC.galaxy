@@ -4961,12 +4961,14 @@ bool   BOTC_HotKey_Func (bool testConds, bool runActions);
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_who;
 // 【座位颜色】（用户 2026-11-22）：取 blackhand 仓库 1..15 号玩家的原生色号。
-//   · 选剧本页（g_boardOpen）：只看物理座位号，座位 N 固定取色号 N（1..15），不随机；
+//   · 选剧本页（g_boardOpen）：按**逻辑格 p** 固定取色号 p（1..13），不随机；
+//     【颜色属于格子】（用户 2026-12-14）：换说书人后 g_who 虽然对调，但格子 1 永远红色、
+//     格子 N 永远色号 N，颜色不跟着人走（不再按 g_who[p] 反查物理人取色）。
 //   · 进入剧本后：说书人固定红（色号 1），其余玩家每局从 2..15 随机分配。
 //   · 名字属于人：取色时先按位置反查物理座位，再按上面的规则取色。
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_seatColor;     // 物理座位 → SC2 原生色号（1..15）
-// 座位取色：选剧本页按物理座位固定；进入剧本后按本局随机分配。
+// 座位取色：选剧本页按逻辑格固定；进入剧本后按本局随机分配。
 color BOTC_SeatColor (int p) {
     int pid;
     if (p < 1 || p > 13) {
@@ -4979,12 +4981,18 @@ color BOTC_SeatColor (int p) {
     if (pid > 13) {
         pid = 13;
     }
-    // 【选剧本页 · 物理座位固定色】不随机，也不因说书人换位而改变。
+    // 【选剧本页 · 颜色按格子固定】（用户 2026-12-14）：直接按逻辑格 p 取原生色号，
+    //   换说书人后格子 1 永远显示色号 1（红）、格子 N 永远显示色号 N，颜色留在格子上。
+    //   【跳过紫色】（用户 2026-12-14）：色号 7（紫）已从剧本内随机池删除，选剧本页固定映射也同步跳过，
+    //     格子 7 映射到色号 6、格子 8 映射到色号 9，避免出现紫色。
     if (g_boardOpen) {
-        if (pid > 15) {
-            pid = 15;
+        if (p == 7) {
+            return libNtve_gf_ConvertPlayerColorToColor(6);
         }
-        return libNtve_gf_ConvertPlayerColorToColor(pid);
+        if (p >= 8) {
+            return libNtve_gf_ConvertPlayerColorToColor(p + 1);
+        }
+        return libNtve_gf_ConvertPlayerColorToColor(p);
     }
     // 【进入剧本后】说书人固定红。
     if (p == 1 || g_who[p] == g_teller) {
@@ -5004,9 +5012,11 @@ void BOTC_SeatColorShuffle () {
     int[14] idx;
     int[14] pool;
     // 【玩家颜色池】blackhand 仓库 1..15 号玩家的原生色号；红(1) 留给说书人，玩家池为 2..15。
+    //   【删除紫色】（用户 2026-12-14）：色号 7（紫）从池中剔除，剩 13 个色号正好匹配 13 个座位。
     for (i = 0; i < 14; i += 1) {
         pool[i] = i + 2;
     }
+    pool[5] = 16;                 // 色号 7（紫）替换为越界值，后面打乱时会被跳过
     // 先打乱颜色池，再按座位顺序分配，保证每个座位分到唯一色号（换说书人后也不会撞色）。
     for (i = 13; i >= 1; i -= 1) {
         j = RandomInt(0, i);
@@ -5019,8 +5029,17 @@ void BOTC_SeatColorShuffle () {
         idx[t] = i;
         t = t + 1;
     }
-    for (i = 0; i < t; i += 1) {
-        g_seatColor[idx[i]] = pool[i];
+    // 从池里取 13 个有效色号（跳过越界占位），逐座分配。
+    j = 0;
+    for (i = 0; i < 14; i += 1) {
+        if (pool[i] < 1 || pool[i] > 15) {
+            continue;
+        }
+        g_seatColor[idx[j]] = pool[i];
+        j = j + 1;
+        if (j >= 13) {
+            break;
+        }
     }
 }
 
@@ -21657,6 +21676,43 @@ string BOTC_FixedSeatName (int pos) {
     return BOTC_NameTag(pos) + nm;
 }
 
+// 【带颜色的冻结座位名】（用户 2026-12-14）：开局场次提醒等播报沿用 BOTC_FixedSeatName 的死字符串口径，
+//   但战网名渲染时会被 BOTC_NameSubstText 替换成「按逻辑格随机色」的版本，与选剧本页颜色不一致。
+//   这里在写侧就预着色：取色口径与选剧本页 BOTC_SeatColor 在 g_boardOpen 分支一致——按逻辑格 pos 取色，
+//   跳过色号 7（紫），换说书人后颜色留在格子上、不跟着人走。
+//   渲染端见到名字已带 <c 标签会原样跳过套色（见 BOTC_PlayerNameText），不会嵌套。
+string BOTC_FixedSeatNameColor (int pos) {
+    color c;
+    int r;
+    int g;
+    int b;
+    string val;
+    string nm;
+    int pid;
+    int colIdx;
+    colIdx = pos;
+    if (colIdx == 7) {
+        colIdx = 6;
+    }
+    if (colIdx >= 8) {
+        colIdx = colIdx + 1;
+    }
+    c = libNtve_gf_ConvertPlayerColorToColor(colIdx);
+    r = Color255FromFixed(ColorGetComponent(c, c_colorComponentRed));
+    g = Color255FromFixed(ColorGetComponent(c, c_colorComponentGreen));
+    b = Color255FromFixed(ColorGetComponent(c, c_colorComponentBlue));
+    val = BOTC_IntroRgbHex(r, g, b);
+    pid = g_who[pos];
+    if (pid < 1 || pid > 13) {
+        pid = pos;
+    }
+    nm = TextToString(PlayerName(pid));
+    if (StringLength(nm) <= 0) {
+        nm = "空位";
+    }
+    return BOTC_NameTag(pos) + "<c val=\"" + val + "\">" + nm + "</c>";
+}
+
 // 【冻结显示名】（用户 2026-11-15）：换座位播报要显示"换位前"的「座位 + 名字」。
 //   `BOTC_NameStr()` 返回的「玩家N」占位符是按格子渲染的，换位后会变成新坐进来的人，
 //   整个播报就变成"换完之后谁坐在哪"了。这里在换位前按当时的显示名（随机名 / 自选名 + 座位色）拼成死字符串。
@@ -21672,6 +21728,8 @@ string BOTC_FixedPlayerName (int pos) {
 //   现在先把说书人自己的总场数报一行，再按座位报全部玩家。
 // 【发送时冻结座位】（用户 2026-11-10）：座位名改用 BOTC_FixedSeatName() 拼死，
 //   换座位后已经发出去的场次统计保持不变。
+// 【名字按物理座位预着色】（用户 2026-12-14）：改用 BOTC_FixedSeatNameColor()，
+//   颜色与选剧本页一致（物理座位 SC2 原生色），不再被渲染端替换成按逻辑格随机色。
 // 【只报真人】（用户 2026-11-17）：电脑 / 人机座位不参与播报，只报真实玩家的场数。
 void BOTC_AnnounceGameCounts () {
     int i;
@@ -21687,10 +21745,10 @@ void BOTC_AnnounceGameCounts () {
         BOTC_BankEnsure(pid);            // 【兜底补加载】句柄缺失时先补，避免播报成 0 场
         t = BOTC_StatsOwnGet(g_bank[pid], "t");
         if (t < 10) {
-            BOTC_PubAnnouncePlain("<c val=\"FFD700\">【场次】</c>" + BOTC_FixedSeatName(1) + " 已进行 <c val=\"00BFFF\">" + IntToString(t) + "</c> 场（<c val=\"FFA500\">萌新</c>）");
+            BOTC_PubAnnouncePlain("<c val=\"FFD700\">【场次】</c>" + BOTC_FixedSeatNameColor(1) + " 已进行 <c val=\"00BFFF\">" + IntToString(t) + "</c> 场（<c val=\"FFA500\">萌新</c>）");
         }
         else {
-            BOTC_PubAnnouncePlain("<c val=\"FFD700\">【场次】</c>" + BOTC_FixedSeatName(1) + " 已进行 <c val=\"00BFFF\">" + IntToString(t) + "</c> 场");
+            BOTC_PubAnnouncePlain("<c val=\"FFD700\">【场次】</c>" + BOTC_FixedSeatNameColor(1) + " 已进行 <c val=\"00BFFF\">" + IntToString(t) + "</c> 场");
         }
     }
     for (i = 2; i <= 13; i += 1) {
@@ -21704,10 +21762,10 @@ void BOTC_AnnounceGameCounts () {
         BOTC_BankEnsure(pid);            // 【兜底补加载】同上，避免把老玩家播报成萌新
         t = BOTC_StatsOwnGet(g_bank[pid], "t");
         if (t < 10) {
-            BOTC_PubAnnouncePlain("<c val=\"FFD700\">【场次】</c>" + BOTC_FixedSeatName(i) + " 已进行 <c val=\"00BFFF\">" + IntToString(t) + "</c> 场（<c val=\"FFA500\">萌新</c>）");
+            BOTC_PubAnnouncePlain("<c val=\"FFD700\">【场次】</c>" + BOTC_FixedSeatNameColor(i) + " 已进行 <c val=\"00BFFF\">" + IntToString(t) + "</c> 场（<c val=\"FFA500\">萌新</c>）");
         }
         else {
-            BOTC_PubAnnouncePlain("<c val=\"FFD700\">【场次】</c>" + BOTC_FixedSeatName(i) + " 已进行 <c val=\"00BFFF\">" + IntToString(t) + "</c> 场");
+            BOTC_PubAnnouncePlain("<c val=\"FFD700\">【场次】</c>" + BOTC_FixedSeatNameColor(i) + " 已进行 <c val=\"00BFFF\">" + IntToString(t) + "</c> 场");
         }
     }
     // 【整局统计快照】（用户 2026-11-11）：刚按最新存档播报完，顺手把这份数字记下来。
@@ -86050,6 +86108,12 @@ void BOTC_SwapAnswer (int p, bool yes) {
 // 玩家点【换说书人】：进队列。
 void BOTC_SwapApply (int p) {
     int i;
+    // 【硬拦截】（用户 2026-12-14）：自定义剧本页 / 自定义角色编辑器打开期间禁止换说书人。
+    //   按钮显隐已在 BOTC_SwapBoardRender 隐藏，这里兜底防止残留点击或快捷键漏网。
+    if (g_cOpen || g_cMgrOpen) {
+        BOTC_Notice(p, "当前在自定义剧本 / 自定义角色页面，不能换说书人；请先关闭该页面。");
+        return;
+    }
     if (p == g_teller) {
         // 说书人点 → 弹出在场玩家列表直接指定互换。
         BOTC_SwapPickRender(p);
@@ -86136,10 +86200,12 @@ void BOTC_SwapQueueClear () {
 
 // 选剧本页按钮 / 弹窗显隐。
 void BOTC_SwapBoardRender () {
-    // 【换说书人】按钮只在「选剧本主页面 + 未进倒计时 + 未开自定义剧本页 + 未进取名阶段 + 未正式开局」时显示。
-    //   进入自定义剧本页 / 取名阶段 / 进入剧本（开局后）都必须隐藏（用户 2026-12-12）。
+    // 【换说书人】按钮只在「选剧本主页面 + 未进倒计时 + 未开自定义剧本页 + 未开自定义角色编辑器
+    //   + 未进取名阶段 + 未正式开局」时显示。
+    //   进入自定义剧本页 / 自定义角色页 / 取名阶段 / 进入剧本（开局后）都必须隐藏（用户 2026-12-12；
+    //   2026-12-14 补充自定义角色编辑器场景）。
     DialogControlSetVisible(g_chgBtn, PlayerGroupAll(), false);
-    if (g_boardOpen && !g_boardStarting && !g_cOpen && !g_introOn && g_phase == 0) {
+    if (g_boardOpen && !g_boardStarting && !g_cOpen && !g_cMgrOpen && !g_introOn && g_phase == 0) {
         DialogControlSetVisible(g_chgBtn, PlayerGroupAll(), true);
     }
 }
@@ -87120,6 +87186,15 @@ void BOTC_TellerHandover (int p, int seat) {
     g_selfRoleAuto[old] = 0;       // 老说书人现在按普通玩家视角同步本人座位，不能沿用说书人时期的基准
     g_selfRoleAuto[g_teller] = 0;
     BOTC_AfterSeatChange(p);       // 【统一重刷】（用户 2026-10-07）：魔典 / 整圈 / 按钮 / 私聊名单 / 聊天窗 一次刷全
+    // 【自定义数据跟随新说书人】（用户 2026-12-14）：换说书人后 bank 句柄已切到新说书人账号，
+    //   但内存里的自定义角色列表 / 自定义剧本槽位内容仍是旧说书人那套。这里强制重读一次，
+    //   让面板显示与新说书人账号下的存档一致。注意：当前处于选剧本主页（g_cOpen=false），
+    //   重读不会冲掉玩家正在编辑的内容。
+    BOTC_CRolesLoadBank();         // 自定义角色列表 → 新说书人账号下的「croles」section
+    if (g_customSlot >= 1 && g_customSlot <= 12) {
+        BOTC_CustomLoadBank(true);  // 已选槽位 → 新说书人账号下的对应 custom section
+                                    //   talk=true：新说书人无存档时清空内存并给提示，避免残留旧说书人的选择
+    }
 }
 
 void BOTC_BoardSwitch () {
@@ -102331,6 +102406,8 @@ void BOTC_CustomOpen () {
     if (!g_boardOpen) {
         return;
     }
+    // 【进入自定义剧本页 = 禁止换说书人】（用户 2026-12-14）：关闭换说书人弹窗、清空申请队列。
+    BOTC_SwapQueueClear();
     g_customSlot = 0;
     for (i = 0; i <= 1199; i += 1) {
         g_csel[i] = false;
@@ -102897,6 +102974,8 @@ void BOTC_CCustomRoleNightApply (int r) {
 void BOTC_CMgrOpen () {
     // 先把自定义剧本主面板藏起来，盖在它上面
     DialogSetVisible(g_cDlg, PlayerGroupAll(), false);
+    // 【进入自定义角色编辑器 = 禁止换说书人】（用户 2026-12-14）：关闭换说书人弹窗、清空申请队列。
+    BOTC_SwapQueueClear();
     g_cMgrOpen = true;
     g_cIconPickOpen = false;
     DialogSetVisible(g_cMgrDlg, PlayerGroupAll(), true);
