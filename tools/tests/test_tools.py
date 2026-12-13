@@ -17,7 +17,6 @@ from build_map import (
     collect_local_assets,
     merge_asset_payloads,
     replace_custom_script,
-    set_private_dependency,
     split_custom_script,
     split_trigger_custom_scripts,
     verify_packed_script,
@@ -35,7 +34,6 @@ from galaxy_check import (
     matching_brace,
     scan_galaxy,
 )
-from private_dependency import render_impl
 from role_design import validate_spec
 from role_workflow import default_spec
 
@@ -138,32 +136,6 @@ class BuildMapTests(unittest.TestCase):
         self.assertIn('include &quot;BOTC_CustomLogic&quot;', split)
         self.assertNotIn("// old source", split)
         self.assertEqual(verify_split_triggers(split), [])
-
-    def test_private_dependency_replaces_old_private_values(self) -> None:
-        original = (
-            '<?xml version="1.0" encoding="utf-8"?>\r\n'
-            "<DocInfo><Dependencies>"
-            "<Value>bnet:Void</Value>"
-            "<Value>file:Mods\\BOTC_Private_Core.SC2Mod</Value>"
-            "</Dependencies></DocInfo>\r\n"
-        )
-        updated = set_private_dependency(
-            original, "bnet:BOTC_Private_Core/1.0/123456789"
-        )
-        self.assertIn("bnet:Void", updated)
-        self.assertNotIn("file:Mods\\BOTC_Private_Core.SC2Mod", updated)
-        self.assertIn(
-            "bnet:BOTC_Private_Core/1.0/123456789", updated
-        )
-
-    def test_private_dependency_renders_library_blacklist(self) -> None:
-        source = render_impl(["Player#1234"])
-        self.assertIn('include "LibBOTC_Private_h"', source)
-        self.assertIn(
-            'libBOTC_Private_gv_banHandle[0] = "Player#1234";',
-            source,
-        )
-        self.assertIn("libBOTC_Private_gv_banHandleN = 1;", source)
 
 
 class GalaxyCheckTests(unittest.TestCase):
@@ -407,8 +379,8 @@ class RoleSpecTests(unittest.TestCase):
             "g_tokName[199]",
             "g_tokName[200]",
             "int[14]     g_gdFlightBy;",
-            "g_noAllFirst[162] = 26;",
-            "g_noAllOther[162] = 1;",
+            "g_noAllFirst[162] = 32;",
+            "g_noAllOther[162] = 13;",
             "BOTC_GudiaoNextTownsfolk(p, from, dir)",
             "from = BOTC_GudiaoFlightSeat(p);",
             "g_gdFlightBy[target] = p;",
@@ -649,15 +621,25 @@ class RoleSpecTests(unittest.TestCase):
             self.assertIn(marker, source)
 
 
-class BoardPaginationTests(unittest.TestCase):
-    def test_cheng_shuang_cheng_dui_board_and_page_two(self) -> None:
+class BoardCategoryTests(unittest.TestCase):
+    def test_cheng_shuang_cheng_dui_board_and_huadeng_category(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
-        self.assertIn("if (g_boardPage == 2)", source)
+        self.assertIn("if (g_boardPage == 3)", source)
         self.assertIn("g_boardPage = 1;", source)
         self.assertIn("g_boardTabOfficial = BOTC_NewButton", source)
-        self.assertIn("g_boardTabMore = BOTC_NewButton", source)
+        self.assertIn(
+            'g_boardTabFolk = BOTC_NewButton(g_boardDlg, 220, 48, 280, 24, "民间剧本");',
+            source,
+        )
+        self.assertIn(
+            'g_boardTabHuadeng = BOTC_NewButton(g_boardDlg, 220, 48, 520, 24, "华灯初上");',
+            source,
+        )
+        # 风雅集位于华灯初上第一格，成双成对紧随其后。
+        self.assertIn("if (slot == 0) {\n            return 10;", source)
+        self.assertIn("if (slot == 1) {\n            return 14;", source)
         self.assertIn('return "成双成对";', source)
         self.assertIn('return "botc_board_cscd.dds";', source)
         self.assertIn("g_boardRoleN[14] = 25;", source)
@@ -693,10 +675,10 @@ class BoardPaginationTests(unittest.TestCase):
         self.assertIn("return 17;  // 【最大板子编号】", source)
         self.assertIn('return "移花接木";', source)
         self.assertIn('return "botc_board_yhjm.dds";', source)
-        self.assertIn("if (k == 11) {\n            return 15;", source)
-        # 【更多剧本翻页】（2026-11-22）：第 2 页第 1 格 = 各怀鬼胎
-        self.assertIn("k = ((g_boardMorePage - 1) * 12) + slot;", source)
-        self.assertIn("if (k == 12) {\n            return 16;", source)
+        self.assertIn("if (slot == 2) {\n            return 15;", source)
+        # 华灯初上分类：移花接木、各怀鬼胎、牵丝戏依次位于第 3、4、5 格
+        self.assertIn("if (slot == 3) {\n            return 16;", source)
+        self.assertIn("if (slot == 4) {\n            return 17;", source)
         self.assertIn("g_boardSel > 17", source)
         # 【2026-11-22】入殓师 × 痢蛭：改成天亮统一公布
         self.assertIn("BOTC_MarkDeathRowTok(q, BOTC_DeathRowOf(1, 0), -1, false);", source)
@@ -1887,7 +1869,7 @@ class SetupCompositionTests(unittest.TestCase):
             "i == 1 && g_rsKazOut < 0 && g_rsPick[147]", source
         )
         self.assertIn("BOTC_RoleInPlay(147)", source)
-        self.assertIn("BOTC_KazOutsiderRoll(k)", source)
+        self.assertIn("BOTC_KazOutsiderRoll(k, demonPick)", source)
         self.assertIn("if (g_rsPick[94] && g_rsQuota[1] > 1)", source)
 
 

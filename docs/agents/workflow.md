@@ -11,11 +11,11 @@
 - UI 依赖源：由 `BOTC_UI_MOD` 指定。
 - 可提交素材：`assets/source/` 保存原图，`assets/game/` 保存自动注入地图的运行素材。
 - 仅本地素材：`data/local_assets/`。
+- 本地化字符串 `zhCN.SC2Data/LocalizedData/GameStrings.txt`（含加载屏文字 `LoadingScreen/Title`、`LoadingScreen/TextBody`）已从二进制包导出为独立可入库文件 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt`。日后改加载屏文字或地图名、PatchNote 等本地化内容，只改这份 txt，不要在 SC2 编辑器里直接改 `base/BOTC.map` 内部的同名成员——否则下次 build 会被这份 `assets/game/` 文件覆盖回去。
 - 构建输出：由 `BOTC_BUILD_DIR` 指定，默认 `work/`。
 - 工具目录：仓库内的 `tools/`；完整说明见 [tools/README.md](../../tools/README.md)。
 - 脚本检查器：`tools/vendor/galaxy_checker`（galaxy-checker 0.1.0，GPL-3.0）；官方库精简集在 `tools/vendor/galaxy_libs/98370`，可用 `BOTC_GALAXY_LIBS` 覆盖。
-- 私有依赖源与生成目录：`private/`；本地黑名单：`data/private/ban_handles.txt`。
-- 已上传私有依赖的完整 `bnet:` ID 写入未跟踪文件 `private/dependency_id.txt`，默认构建会优先使用它。
+- 黑名单句柄列表直接写在主脚本 `scripts/BOTC.galaxy` 的 `BOTC_Init()` 末尾（`g_banHandle` / `g_banHandleN`），由 `BOTC_BanCheck()` 开局遍历真人座位命中即踢出；最多 32 条、子串匹配、区分大小写。
 
 ### 1.2 固定环境
 
@@ -67,7 +67,7 @@ tools/botc.cmd build --private-mode test
 11. 用户要求验证时运行 `tools/botc.cmd test`，并人工确认实际画面。
 12. 检查最新 `ScriptError.txt`、`Alerts.txt`、`UI.txt` 和 `Text.txt`。
 13. 确认没有自动创建备份，也没有更新项目记忆。
-14. 如已构建，确认输出 `DocumentInfo` 挂载的是预期私有依赖：`BOTC.galaxy` 挂载 `bnet:BOTC1/1.0/188805`。
+14. 如已构建，确认输出 `DocumentInfo` 只保留虚空之遗战役依赖，没有遗留的私有 `bnet:` 或 `file:Mods\...` 依赖。
 15. 日常代码修改到此完成，不自动更新 Changelog 或腾讯文档；该环节延后到用户明确要求 Git 提交 / 推送时，按本节末尾的“提交 / 推送时的更新日志”执行。
 
 `test` 报告 `ALIVE` 只表示进程存活且没有新 `ScriptError`，不等于地图已成功显示。网易账号登录页、Battle.net 未登录或线上依赖未解析时，必须由用户手动确认。
@@ -100,7 +100,7 @@ tools/botc.cmd build --private-mode test
 - 公开构建不再读取或修改外部 UI 模块。
 - 基础地图只保留虚空之遗战役依赖。
 - 修改 UI 时直接更新基线地图，并重新运行构建和实际画面验收。
-- 构建产物额外依赖同一个已上传模块 `bnet:BOTC1/1.0/188805`。基础地图本身不直接修改依赖表。
+- 构建产物不附加任何私有 mod；黑名单已内嵌在主脚本中。
 
 ### 3.3 编辑器边界
 
@@ -159,8 +159,7 @@ rg -n -F -m 20 'BOTC_函数名' scripts\BOTC.galaxy
 
 - 角色原图放入 `assets/source/`，DDS 等运行素材放入 `assets/game/`，并记录来源。
 - 不提交 StormLib 之外来源不明的程序二进制；第三方依赖必须附版本、许可证和 SHA256。
-- 不提交账号、Cookie、Battle.net 缓存、私有依赖或本机绝对凭据。
-- 发布前先单独上传正式私有依赖，再把构建地图中的本地 `file:Mods\...` 依赖替换为对应的 `bnet:` 依赖 ID。
+- 不提交账号、Cookie、Battle.net 缓存或本机绝对凭据；黑名单已内嵌在主脚本，不再使用私有依赖。
 - 新角色必须附带角色规格、能力文本、测试场景、图标和相克说明。
 - 一句话生成结果只能作为草稿，不能绕过人工规则审查。
 - 发布前至少运行：

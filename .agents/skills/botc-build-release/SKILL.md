@@ -56,13 +56,12 @@ py -3 -m unittest discover -s tools\tests -v
 
 ## 依赖与素材核验
 
-- 基础地图只保留虚空之遗战役依赖；`BOTC.galaxy` 预期挂载 `bnet:BOTC1/1.0/188805`。
-- 已上传私有依赖的完整 ID 只写入未跟踪的 `private/dependency_id.txt`，不得提交或写入文档。
-- `private/`、`data/local_assets/`、账号、Cookie、Battle.net 缓存和本机绝对凭据不得进入提交。
+- 基础地图与构建产物都只保留虚空之遗战役依赖，不再挂载任何私有 mod。
+- 黑名单已内嵌在主脚本 `scripts/BOTC.galaxy` 的 `BOTC_Init()` 末尾。
+- `data/local_assets/`、账号、Cookie、Battle.net 缓存和本机绝对凭据不得进入提交。
 - `assets/source/` 保存可提交原图，`assets/game/` 保存自动注入的运行素材，并记录来源。
 - 新 UI 必须进入基础地图或可注入的 `assets/game/`；公开构建不依赖外部 UI 模块。
 - inspect 要确认预期 UI 文件、图标和资源存在，且没有意外新增依赖。
-- 发布前先单独上传正式私有依赖，再把本地 `file:Mods\...` 替换为对应 `bnet:` ID。
 - 第三方二进制必须有明确版本、许可证和来源；不要提交来源不明的程序或缓存。
 
 ## 日志与实测边界
@@ -104,7 +103,7 @@ py -3 -m unittest discover -s tools\tests -v
 - 分离构建后所有脚本都不运行时，优先检查后定义函数是否缺少前置原型。
 - `build` 无法写入 MPQ 时，先确认输出文件未被占用、StormLib 可用和路径正确。
 - inspect 缺 UI 或图标时，检查基础地图与 `assets/game/`，不要恢复外部 UI 模块。
-- inspect 出现意外 `file:` 依赖时，检查本地私有依赖配置，不提交本机路径。
+- inspect 出现意外 `file:` 或 `bnet:` 依赖时，说明构建链仍残留私有依赖配置，需回查 `build_map.py`，不提交本机路径。
 - 游戏日志出现历史错误时先按启动时间过滤，不把旧日志当成新回归。
 - 平台登录或依赖未解析由用户处理，不通过自动重启或绕过登录解决。
 
@@ -114,7 +113,7 @@ py -3 -m unittest discover -s tools\tests -v
 - 角色原图、运行素材、来源记录、规格、测试场景和相克说明齐全。
 - `python -m unittest discover -s tools\tests -v` 全通过。
 - 全量 `role audit` 无未处理 error；warning 有明确结论。
-- 私有依赖已上传，发布地图使用预期 `bnet:` ID。
+- 构建产物 `DocumentInfo` 只保留虚空之遗战役依赖，无遗留私有 mod。
 - 已知问题、主要角色变化和实测结果写入本次发布说明。
 - 未获明确授权时不推送、不发布到平台、不修改远端共享文档。
 - 最终差异中没有凭据、私有依赖 ID、本机绝对路径或临时调试输出。

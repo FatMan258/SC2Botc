@@ -52,8 +52,6 @@ SUPPORTED_COMMANDS = (
 NON_FUNCTION_SYMBOLS = {
     "BOTC_CustomLogic",
     "BOTC_UI_MOD",
-    "BOTC_Private",
-    "BOTC_Private_Core",
 }
 
 _FUNCTION_START = re.compile(

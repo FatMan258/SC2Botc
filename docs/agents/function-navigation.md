@@ -26,5 +26,5 @@
 - 书生：`BOTC_PedantWakeSeat()`、`BOTC_PedantOpen()`、`BOTC_PedantResolve()`、`BOTC_PedantDawnClear()`。
 - 狐媚娘：`BOTC_VixenChoose()`、`BOTC_VixenSync()`、`BOTC_VixenExecPending()`、`BOTC_VixenNightStep()`、`BOTC_VixenClear()`。
 - 饕餮：`BOTC_BuildTaotie()`、`BOTC_TaotieOpen()`、`BOTC_TaotieToggle()`、`BOTC_TaotieSubmit()`、`BOTC_TaotieNone()`、`BOTC_TaotieClear()`。
-- 提名：`BOTC_NomOpen()`、`BOTC_NomClose()`、`BOTC_NomPick()`、`BOTC_NomTally()`、`BOTC_PhaseSet()`。
+- 提名：`BOTC_NomOpen()`、`BOTC_NomClose()`、`BOTC_NomPick()`、`BOTC_NomTally()`、`BOTC_NomFreeFunc()`、`BOTC_NomSelfFunc()`、`BOTC_PhaseSet()`。
 - 存档：`BOTC_BankInit()`、`BOTC_MyBank()`、`BOTC_BankEnsure()`、`BOTC_StatsSnapTake()`、`BOTC_StatsRecord()`、`BOTC_StatsRender()`、`BOTC_StatsSaveTick()`、`BOTC_StatsSaveFlush()`。
