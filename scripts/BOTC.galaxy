@@ -748,6 +748,18 @@ int[1200]    g_cRoleIcon;        // 自定义角色的图标基底角色 ID（0.
 int[1200]    g_cRoleNightMode;
 int[1200]    g_cRoleAbility;
 bool[1200]   g_cRoleOnce;
+// 【自定义角色 · 配板修正】（用户 2026-12-13）：绑定在自定义角色（1000..1199）上的
+//   数量修正（镇民/外来者/爪牙 ±0..±2）+ 强制入场角色列表；只有该自定义角色被选入
+//   g_rsPick 时才在配板阶段应用修正。
+//   数据结构（一维展开，Galaxy 不支持多维数组声明）：
+//     g_cAdjTeam[(r*6)+i] = 第 r 号自定义角色的第 i 条修正的阵营（0镇民/1外来者/2爪牙）；
+//     g_cAdjDelta[(r*6)+i] = 第 i 条修正的数量（-2..+2）；g_cAdjCount[r] = 修正条数。
+//     g_cForce[r*8+i] = 强制入场角色索引；g_cForceCount[r] = 强制入场条数。
+int[7200]    g_cAdjTeam;          // 1200 × 6
+int[7200]    g_cAdjDelta;
+int[1200]    g_cAdjCount;
+int[9600]    g_cForce;            // 1200 × 8
+int[1200]    g_cForceCount;
 bool         g_cMgrOpen;         // 自定义角色管理面板是否开着
 int          g_cMgrDlg;          // 管理面板对话框
 int          g_cMgrTitle;        // 标题
@@ -20958,7 +20970,8 @@ void BOTC_KingAnswer (int p, int role) {
     if (p < 2 || p > 13) {
         return;
     }
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：国王选存活角色时，自定义角色也能被选。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return;
     }
     BOTC_PmInfo(g_who[p], "【信息】你得知" + g_roleName[role] + "。");
@@ -20972,7 +20985,8 @@ void BOTC_SpecStormPick (int p, int role) {
     if (p < 2 || p > 13) {
         return;
     }
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：暴风捕手选角色时，自定义角色也能被选。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return;
     }
     seat = BOTC_SeatOfRole(role);
@@ -36338,7 +36352,9 @@ void BOTC_AttachGrant (int q, int role, bool useNow) {
     int i;
     bool real;
     bool cann;
-    if (q < 2 || q > 13 || (role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：失忆者/食人族/变脸师/小精灵/哲学家/炼金术士
+    //   获得自定义角色能力时，旧守卫 role>174 直接 return，能力挂不上。现在放行到 1199。
+    if (q < 2 || q > 13 || role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return;
     }
     i = 0;
@@ -36488,7 +36504,8 @@ void BOTC_AttachGrant (int q, int role, bool useNow) {
 // 获得能力时若选到哲学家 / 炼金术士：继续选一层真正生效的能力（第 5 条）。
 void BOTC_AttachGrantOrNest (int q, int role) {
     int cp;
-    if (q < 2 || q > 13 || (role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：通用获得能力入口，放行 1000..1199。
+    if (q < 2 || q > 13 || role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return;
     }
     if (role == 56) {
@@ -36699,7 +36716,8 @@ void BOTC_CogPickOpen (int q, int cogKind) {
 
 // 【变脸师（117）】把说书人真值行的角色标记临时改成借到的角色（玩家本人那一份不改）。
 void BOTC_FaceMarkSet (int q, int role) {
-    if (q < 2 || q > 13 || (role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：变脸师临时改写魔典标记，选自定义角色时放行。
+    if (q < 2 || q > 13 || role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return;
     }
     g_mark[(g_teller * 14) + q] = role + 1;
@@ -36789,7 +36807,8 @@ void BOTC_FaceNightRevert () {
 // 小精灵：得知的镇民死亡后，说书人确认是否获得其能力
 void BOTC_PixieAskOpen (int q, int role) {
     int cp;
-    if (q < 2 || q > 13 || (role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：小精灵获得自定义镇民能力时放行。
+    if (q < 2 || q > 13 || role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return;
     }
     cp = g_teller;
@@ -37818,7 +37837,8 @@ void BOTC_GridBuildAmneTable () {
 void BOTC_GridBuildOnlyRole (int role) {
     int t;
     BOTC_GridCatalogClear();
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：单角色确认面板，自定义角色也能摆。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return;
     }
     t = BOTC_RoleTeam(role);
@@ -38820,7 +38840,8 @@ string BOTC_PickCogName (int k) {
 bool BOTC_PickCogAllowed (int k, int r) {
     int tm;
     int i;
-    if ((r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：说书人给自定义角色打认知偏差时放行。
+    if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
         return false;
     }
     tm = BOTC_RoleTeam(r);
@@ -42509,7 +42530,9 @@ void BOTC_TaowuExecPick (int q) {
 //   在下一夜的很早位置由说书人选择「是否让姑获鸟获得一名爪牙的能力」。
 //==================================================================================================
 bool BOTC_GuhuoRoleAllowed (int r) {
-    if ((r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：姑获鸟选爪牙能力面板里，旧守卫 r>174
+    //   把 1000..1199 自定义爪牙全拒掉。现在放行到 1199。
+    if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
         return false;
     }
     if (BOTC_RoleTeam(r) != 2) {
@@ -42541,7 +42564,8 @@ void BOTC_GuhuoExecCheck (int q) {
         return;
     }
     r = BOTC_SeatTrueRole(q);
-    if ((r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：自定义爪牙被处决时也能触发姑获鸟。
+    if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
         return;
     }
     // 触发条件：爪牙，或互动干扰类角色（登记可能被当作别的身份），或身上有蛊雕的蛊毒。
@@ -42733,7 +42757,8 @@ void BOTC_LimaoSpyPick (int role) {
     g_pickWho[g_teller] = 0;
     g_pickTeam = -1;
     g_pickAlign = -1;
-    if (a < 2 || a > 13 || b < 2 || b > 13 || (role < 0 || role > 174) || !BOTC_LimaoGoodRole(role)) {
+    // 【自定义角色放行】（用户 2026-12-13）：狸猫交换身份时选自定义善良角色放行。
+    if (a < 2 || a > 13 || b < 2 || b > 13 || role < 0 || (role > 174 && role < 1000) || role > 1199 || !BOTC_LimaoGoodRole(role)) {
         BOTC_PmStore(g_teller, "【狸猫】说书人没有选择新的善良角色，这次不交换身份。" );
         return;
     }
@@ -42940,7 +42965,9 @@ void BOTC_ActorRecognize () {
 //==================================================================================================
 bool BOTC_YanshiPickRoleAllowed (int r) {
     int i;
-    if ((r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：偃师交换爪牙面板里，旧守卫 r>174
+    //   把 1000..1199 自定义爪牙全拒掉。现在放行到 1199。
+    if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
         return false;
     }
     if (BOTC_RoleTeam(r) != 2 && r != 15) {
@@ -42991,7 +43018,8 @@ void BOTC_YanshiPick (int role) {
     int target;
     int yan;
     yan = g_yanshiSeat;
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：偃师交换自定义爪牙身份时放行。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         g_yanshiSeat = 0;
         BOTC_PmStore(g_teller, "【偃师】取消交换身份。");
         return;
@@ -43030,7 +43058,8 @@ void BOTC_YanshiPickResult (int role) {
     target = g_yanshiTargetSeat;
     g_yanshiSeat = 0;
     g_yanshiTargetSeat = 0;
-    if ((role < 0 || role > 174) || (BOTC_RoleTeam(role) != 2 && role != 15)) {
+    // 【自定义角色放行】（用户 2026-12-13）：偃师交换自定义爪牙身份时放行。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199 || (BOTC_RoleTeam(role) != 2 && role != 15)) {
         BOTC_PmStore(g_teller, "【偃师】取消交换身份。");
         return;
     }
@@ -43077,7 +43106,9 @@ void BOTC_YanshiSwap (int a, int b, int newRole) {
 // 【酿酒师（172）】（用户 2026-11-29）：每个夜晚选一个镇民角色 + 给说书人一条信息，由说书人转交。
 //==================================================================================================
 bool BOTC_BrewerRoleAllowed (int r) {
-    if ((r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：酿酒师选镇民面板里，旧守卫 r>174
+    //   把 1000..1199 自定义镇民全拒掉。现在放行到 1199。
+    if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
         return false;
     }
     if (BOTC_RoleTeam(r) != 0) {
@@ -43483,7 +43514,8 @@ void BOTC_BrewerShow (int p) {
 
 void BOTC_BrewerOpen (int seat, int role) {
     int p;
-    if (seat < 2 || seat > 13 || (role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：酿酒师开启自定义镇民面板时放行。
+    if (seat < 2 || seat > 13 || role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return;
     }
     p = g_who[seat];
@@ -43635,7 +43667,8 @@ void BOTC_BrewerSubmit (int p) {
     }
     seat = g_brewerOpenSeat;
     role = g_brewerRole;
-    if (role < 0 || role > 174) {
+    // 【自定义角色放行】（用户 2026-12-13）：酿酒师发送自定义镇民信息时放行。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return;
     }
     kind = BOTC_BrewerKind(role);
@@ -43722,7 +43755,8 @@ void BOTC_BrewerSubmit (int p) {
         }
     }
     else if (kind == 8) {
-        if (g_brewerFnRole < 0 || g_brewerFnRole > 174) {
+        // 【自定义角色放行】（用户 2026-12-13）：酿酒师首次信息面板放行自定义角色。
+        if (g_brewerFnRole < 0 || (g_brewerFnRole > 174 && g_brewerFnRole < 1000) || g_brewerFnRole > 1199) {
             BOTC_Notice(p, "先点【选择角色】，从角色列表里选一个身份。");
             return;
         }
@@ -47168,7 +47202,9 @@ int BOTC_RoleAlign (int idx) {
 
 // 【身份转变用身份名】：只有阵营真的改变才显示「善良/邪恶的X」。
 string BOTC_TransitionRoleName (int oldAlign, int newAlign, int role) {
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：旧守卫 role>174 返回「未知」，
+    //   导致自定义角色身份转变时名字显示错误。现在放行到 1199。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return "未知";
     }
     if (oldAlign == newAlign) {
@@ -47303,7 +47339,8 @@ int BOTC_SeatTeam (int q) {
 //   中毒/醉酒**不影响**这个判定本身（有没有能力是事实），要不要生效由调用方自己再判 BOTC_SeatImpaired。
 bool BOTC_HasAbility (int q, int role) {
     int tr;
-    if (q < 1 || q > 13 || (role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：能力判定总入口，放行 1000..1199 自定义角色。
+    if (q < 1 || q > 13 || role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return false;
     }
     // 【戏子（改）× 麻脸巫婆】她创造的邪恶玩家不能获得戏子能力（含真身以外的借用途径）。
@@ -48733,7 +48770,8 @@ bool BOTC_PlagueDoctorOutsiderOnBoard () {
 
 // 统一的身份转变：真值行 + 玩家自己的镜像行 + 双方魔典 + 转变提示。
 void BOTC_PlagueDoctorSetRole (int seat, int role) {
-    if (seat < 2 || seat > 13 || (role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：瘟疫医生给自定义爪牙/外来者换身份时放行。
+    if (seat < 2 || seat > 13 || role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return;
     }
     BOTC_SetSeatRole(g_teller, seat, role);
@@ -48810,7 +48848,8 @@ void BOTC_PlagueDoctorBaronOpen () {
 }
 
 void BOTC_PlagueDoctorBaronPick (int role) {
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：瘟疫医生男爵选自定义外来者时放行。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         BOTC_PlagueDoctorJinxEnd(g_teller);
         return;
     }
@@ -48950,7 +48989,8 @@ void BOTC_PlagueDoctorSeatApply () {
 
 void BOTC_PlagueDoctorPick (int role) {
     g_pdPick = false;
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：瘟疫医生选自定义爪牙能力时放行。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         BOTC_PmStore(g_teller, "【瘟疫医生】说书人放弃了这个爪牙能力。");
         BOTC_PlagueDoctorJinxClear();
         return;
@@ -50763,7 +50803,8 @@ string BOTC_YesNoStr (bool b) {
 // 把一个身份索引渲染成给玩家看的文案（送葬者 / 守鸦人的答案走这里）：
 // 身份索引 -> 名字（越界给「未定」，诊断文案用）
 string BOTC_RoleNameSafe (int r) {
-    if ((r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：通用名字渲染，放行 1000..1199。
+    if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
         return "未定";
     }
     return g_roleName[r];
@@ -50938,8 +50979,13 @@ bool BOTC_WudHasOutsideTownsfolk () {
 //   规则依赖全场（无神论者 83 / 巡山人 77）；开局设置类（男爵 20 / 教父 39 / 店小二 115 / 召唤师 150）；
 //   依赖专属信息结构（间谍 18 / 寡妇 75）；以及其他不适合借用的角色。
 bool BOTC_AmneCanPickRole (int r) {
-    if ((r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：失忆者首夜选能力面板里，旧守卫 r>174 把
+    //   1000..1199 自定义角色全拒掉。现在放行到 1199（自定义角色不在黑名单里）。
+    if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
         return false;
+    }
+    if (r >= 1000 && r <= 1199) {
+        return true;
     }
     if (r == 14 || r == 15 || r == 16 || r == 18) {
         return false;
@@ -51006,7 +51052,7 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
     if (mode == 61) {
         return BOTC_BrewerRoleAllowed(r);
     }
-    if (mode == 63 && (r > 174 || r == 143)) {
+    if (mode == 63 && ((r > 174 && r < 1000) || r > 1199 || r == 143)) {
         return false;
     }
     if (mode == 63 && g_brewerRole == 95 && (r == 18 || r == 75)) {
@@ -51915,7 +51961,8 @@ string BOTC_WakeBlockStr (int q) {
         return BOTC_NameStr(q) + " 今晚被驱魔人点名了，不能因其自身能力被唤醒（这是驱魔人的能力效果）。";
     }
     r = g_mark[(g_teller * 14) + q] - 1;
-    if ((r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：唤醒阻断理由，放行 1000..1199。
+    if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
         return BOTC_NameStr(q) + " 还没定身份，先在说书人那份魔典上给他定个身份。";
     }
     if (r == 150 && BOTC_HasAbility(q, 150)) {
@@ -57433,7 +57480,9 @@ void BOTC_ManInfoDreamer (int seat, int target) {
         return;
     }
     r = BOTC_SeatTrueRole(target);
-    if ((r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：被选择目标若是自定义角色（1000..1199），
+    //   旧守卫 r>174 直接 return，筑梦师完全不启动。现在放行到 1199。
+    if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
         return;
     }
     team = BOTC_RoleTeam(r);
@@ -59095,7 +59144,8 @@ void BOTC_PhiloPick (int p, int role) {
     if (p < 1 || p > 13) {
         return;
     }
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：哲学家选自定义善良角色时放行。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return;
     }
     if (BOTC_RoleAlign(role) != 0) {
@@ -61430,7 +61480,8 @@ void BOTC_CourtierPick (int p, int role) {
     if (g_courtUsed[p] || g_tokOn[(((g_teller * 14) + p) * 256) + 47]) {
         return;                                  // 已经用过了或已失去能力：重复调用直接忽略
     }
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：侍臣选自定义角色时放行。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return;
     }
     BOTC_TellRoleChoice(p, role);
@@ -62423,7 +62474,8 @@ void BOTC_BoffinNestedOpen (int src) {
 void BOTC_BoffinNestedPick (int src, int role) {
     int q;
     int outerRole;
-    if (src < 2 || src > 13 || (role < 0 || role > 174) || !BOTC_BoffinWorksAt(src)) {
+    // 【自定义角色放行】（用户 2026-12-13）：科学怪人嵌套选自定义角色时放行。
+    if (src < 2 || src > 13 || role < 0 || (role > 174 && role < 1000) || role > 1199 || !BOTC_BoffinWorksAt(src)) {
         return;
     }
     q = g_boffinTargetBy[src];
@@ -62466,7 +62518,8 @@ void BOTC_BoffinNestedPick (int src, int role) {
 // 调用方仍负责：来源有效、目标存活、当夜未完成、夜序计算。
 // firstNight = 这份能力的首个夜晚（各路径定义不同）。
 bool BOTC_BorrowedWakeAllowed (int q, int role, bool firstNight) {
-    if (q < 2 || q > 13 || (role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：借来自定义角色能力时自动唤醒放行。
+    if (q < 2 || q > 13 || role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return false;
     }
     // 驱魔人封恶魔：除痢蛭选宿主、姑获鸟获得的爪牙能力外，任何能力路径都不得唤醒。
@@ -62649,7 +62702,8 @@ bool BOTC_BoffinActiveFrom (int b, int q, int role) {
 
 bool BOTC_BoffinActiveFor (int q, int role) {
     int b;
-    if (q < 2 || q > 13 || (role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：科学怪人激活自定义能力时放行。
+    if (q < 2 || q > 13 || role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return false;
     }
     for (b = 2; b <= 13; b += 1) {
@@ -62678,7 +62732,9 @@ bool BOTC_BoffinMustStayEvil (int q) {
 bool BOTC_BoffinRoleAllowed (int role) {
     int i;
     int n;
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：科学怪人首夜选善良角色面板里，旧守卫 r>174
+    //   把 1000..1199 自定义角色全拒掉。现在放行到 1199。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return false;
     }
     if (BOTC_RoleTeam(role) != 0 && BOTC_RoleTeam(role) != 1) {
@@ -63073,7 +63129,8 @@ int BOTC_GrantNightOrder (int q) {
     }
     role = g_grantRoleBy[q] - 1;
     first = g_grantFirstNight[q];
-    if ((role < 0 || role > 174) || first < 1 || g_nightNum < first) {
+    // 【自定义角色放行】（用户 2026-12-13）：借来自定义角色能力时夜序计算放行。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199 || first < 1 || g_nightNum < first) {
         return 0;
     }
     act = g_roleAct[role];
@@ -63128,7 +63185,8 @@ int BOTC_GrantWakeOrder (int q) {
     }
     role = g_grantRoleBy[q] - 1;
     own = g_mark[(g_teller * 14) + q] - 1;
-    if ((role < 0 || role > 174) || role == own) {
+    // 【自定义角色放行】（用户 2026-12-13）：借来自定义角色能力时唤醒顺序放行。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199 || role == own) {
         return 0;
     }
     // 【杂耍艺人（58）】（用户 2026-11-10）：这份能力只在「当天公开猜过、且这一局还没拿过结果」
@@ -65567,7 +65625,9 @@ int BOTC_LunFakeRoleByName (string s) {
 // 【疯子 · 假科学怪人能力】（用户 2026-11-10）：剧本里有科学怪人时，科学怪人行动结束后
 //   可选给疯子一份「假的善良能力」。他只是以为自己拿到了，面板照常能开，结算什么都不产生。
 int BOTC_LunFakeRoleAllowed (int role) {
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：疯子假能力面板里，旧守卫 r>174
+    //   把 1000..1199 自定义镇民/外来者全拒掉。现在放行到 1199。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return 0;
     }
     if (BOTC_RoleTeam(role) != 0 && BOTC_RoleTeam(role) != 1) {
@@ -65615,7 +65675,8 @@ void BOTC_LunFakeAbilPick (int role) {
     if (lu < 2 || lu > 13) {
         return;
     }
-    if ((role < 0 || role > 174) || BOTC_LunFakeRoleAllowed(role) == 0) {
+    // 【自定义角色放行】（用户 2026-12-13）：疯子假能力选自定义善良角色时放行。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199 || BOTC_LunFakeRoleAllowed(role) == 0) {
         BOTC_Notice(g_teller, "只能选一个善良角色。");
         return;
     }
@@ -65645,7 +65706,8 @@ int BOTC_LunFakeNightOrder (int q) {
         return 0;
     }
     role = g_lunFakeAbil - 1;
-    if ((role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-13）：疯子假能力夜序放行自定义角色。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199) {
         return 0;
     }
     if (g_lunFakeNight < 1 || g_nightNum < g_lunFakeNight) {
@@ -66028,7 +66090,9 @@ void BOTC_PoAskAnswer (int p, bool use) {
 }
 
 bool BOTC_SummonerCanUseRole (int role) {
-    if ((role < 0 || role > 174) || BOTC_RoleTeam(role) != 3) {
+    // 【自定义角色放行】（用户 2026-12-13）：召唤师召唤恶魔面板里，旧守卫 r>174
+    //   把 1000..1199 自定义恶魔全拒掉。现在放行到 1199。
+    if (role < 0 || (role > 174 && role < 1000) || role > 1199 || BOTC_RoleTeam(role) != 3) {
         return false;
     }
     if (!BOTC_BoardHasRole(role)) {
@@ -101919,6 +101983,9 @@ void BOTC_CMgrBuild () {
     g_cMgrAbilityOpt[3] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1400, 806, "主动功能");
     g_cMgrAbilityOpt[4] = BOTC_NewButton(g_cMgrDlg, 240, 36, 1400, 846, "获得能力");
     g_cMgrOnceBtn = BOTC_NewButton(g_cMgrDlg, 240, 36, 1000, 950, "□ 能力限一次");
+    // 【配板修正入口按钮】（用户 2026-12-13）：打开独立弹窗配置「数量修正 + 强制入场角色」。
+    //   仅镇民（team=0）/ 外来者（1）/ 爪牙（2）/ 恶魔（3）显示；传奇/奇遇不显示。
+    g_cMgrAdjBtn = BOTC_NewButton(g_cMgrDlg, 360, 36, 1000, 1000, "配板修正（数量 + 强制入场）");
     // 选项列表初始全部隐藏（下拉收起时只显示当前值按钮）
     BOTC_CMgrDefOptionsRefresh();
     // 【2026-12-11 用户重构底部按钮】：
