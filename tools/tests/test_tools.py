@@ -17,7 +17,6 @@ from build_map import (
     collect_local_assets,
     merge_asset_payloads,
     replace_custom_script,
-    set_private_dependency,
     split_custom_script,
     split_trigger_custom_scripts,
     verify_packed_script,
@@ -35,7 +34,6 @@ from galaxy_check import (
     matching_brace,
     scan_galaxy,
 )
-from private_dependency import render_impl
 from role_design import validate_spec
 from role_workflow import default_spec
 
@@ -138,32 +136,6 @@ class BuildMapTests(unittest.TestCase):
         self.assertIn('include &quot;BOTC_CustomLogic&quot;', split)
         self.assertNotIn("// old source", split)
         self.assertEqual(verify_split_triggers(split), [])
-
-    def test_private_dependency_replaces_old_private_values(self) -> None:
-        original = (
-            '<?xml version="1.0" encoding="utf-8"?>\r\n'
-            "<DocInfo><Dependencies>"
-            "<Value>bnet:Void</Value>"
-            "<Value>file:Mods\\BOTC_Private_Core.SC2Mod</Value>"
-            "</Dependencies></DocInfo>\r\n"
-        )
-        updated = set_private_dependency(
-            original, "bnet:BOTC_Private_Core/1.0/123456789"
-        )
-        self.assertIn("bnet:Void", updated)
-        self.assertNotIn("file:Mods\\BOTC_Private_Core.SC2Mod", updated)
-        self.assertIn(
-            "bnet:BOTC_Private_Core/1.0/123456789", updated
-        )
-
-    def test_private_dependency_renders_library_blacklist(self) -> None:
-        source = render_impl(["Player#1234"])
-        self.assertIn('include "LibBOTC_Private_h"', source)
-        self.assertIn(
-            'libBOTC_Private_gv_banHandle[0] = "Player#1234";',
-            source,
-        )
-        self.assertIn("libBOTC_Private_gv_banHandleN = 1;", source)
 
 
 class GalaxyCheckTests(unittest.TestCase):
@@ -407,8 +379,8 @@ class RoleSpecTests(unittest.TestCase):
             "g_tokName[199]",
             "g_tokName[200]",
             "int[14]     g_gdFlightBy;",
-            "g_noAllFirst[162] = 26;",
-            "g_noAllOther[162] = 1;",
+            "g_noAllFirst[162] = 32;",
+            "g_noAllOther[162] = 13;",
             "BOTC_GudiaoNextTownsfolk(p, from, dir)",
             "from = BOTC_GudiaoFlightSeat(p);",
             "g_gdFlightBy[target] = p;",

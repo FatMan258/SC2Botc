@@ -275,6 +275,5 @@
 ## 9. 资源与依赖边界
 
 - 新增 UI 文件属于资源变更，必须进入 `assets/game/` 或基础地图，不能手工塞一次。
-- 黑名单必须来自私有依赖，不得重新写回主脚本；`BOTC_DevPlayer()` 固定关闭。
-- `data/private/ban_handles.txt` 不得提交到公开仓库。
-- Bank 初始化与 `BankList.xml` 当前仍保留在主图，不随私有依赖迁移。
+- 黑名单句柄列表直接维护在主脚本 `scripts/BOTC.galaxy` 的 `BOTC_Init()` 末尾；`BOTC_DevPlayer()` 固定关闭。
+- Bank 初始化与 `BankList.xml` 保留在主图。
