@@ -29,7 +29,9 @@
 - 【戏法师（58）· 特殊胜优先级】`BOTC_AlsaahirSubmit` 猜中全部爪牙和恶魔时，side=0（善良胜）在 `BOTC_ShowWin` 中不会被「同时达成」改写（该改写只对 side≠0 且小怪宝局生效），因此即使同一时刻场上满足邪恶常规胜利（只剩 2 人），按百科优先级②「特殊胜优先于常规胜」，戏法师的善良特殊胜保持不变。
 
 ### 界面与操作
-- 【玩家颜色 · 自定义 RGB 池】进入剧本后不再使用 SC2 引擎原生玩家颜色表（1..15），改为 12 个颜色名 → 固定 RGB 的自定义池：1=蓝 2=青 3=紫 4=黄 5=橙 6=绿 7=浅粉 8=浅灰 9=棕 10=浅绿 11=粉 12=玫瑰红；红色固定留给说书人不进池。新增 `BOTC_PlayerPoolColor(idx)` 返回对应 RGB；`BOTC_SeatColorShuffle()` 池从 `i+2`（原生 2..15）改为 `(i%12)+1`（池索引 1..12）；`BOTC_SeatColor()` 与 `BOTC_FixedSeatNameColor()` 同步按池索引取固定 RGB，不再调用 `libNtve_gf_ConvertPlayerColorToColor`。选剧本页仍按逻辑格取引擎原生色号，不受影响。
+- 【玩家颜色 · 回滚到 SC2 原生色号】进入剧本后不再使用自定义 RGB 池（12 个颜色名 → 固定 RGB），改回 SC2 引擎原生玩家颜色表：说书人固定红（色号 1），其余玩家每局从 2..15 随机分配。删除 `BOTC_PlayerPoolColor(idx)` 整段；`BOTC_SeatColorShuffle()` 池从 `(i%12)+1`（池索引 1..12）改回 `i+2`（原生 2..15）；`BOTC_SeatColor()` 与 `BOTC_FixedSeatNameColor()` 同步改回调用 `libNtve_gf_ConvertPlayerColorToColor`，越界兜底回按物理座位原生色号。选剧本页仍按逻辑格取引擎原生色号，不受影响。
+- 【日志面板 · 拖动独立】日志面板偏移从全局变量 `g_logOffX` / `g_logOffY` 改为 `int[14] g_logOffX[p]` / `g_logOffY[p]`（按物理玩家独立）。同步修改 `BOTC_LogFloatPos(p)`、`BOTC_DlgDragDown_Func` 日志拖动按下分支、`BOTC_DlgDragMove_Func` 日志拖动移动分支。每个玩家打开日志时归位到自己上次拖动的位置；拖动时只更新自己的偏移，其他玩家不受影响。
+- 【添加传奇角色按钮 · 更名】「添加传奇角色」按钮文字改为「添加传奇/奇遇角色」（`BOTC_BuildLegacyPanel` 主按钮 + `BOTC_BuildSpec` 说书人工具面板按钮同步改）。
 - 【座位颜色 · 按格子固定 + 场次提醒物理色】① 选剧本页取色从「按物理座位 g_who 反查」改为「直接按逻辑格 p」——换说书人后格子 1 永远红色、格子 N 永远色号 N，颜色留在格子上不跟着人走；② 新增 `BOTC_FixedSeatNameColor()` 预着色函数，开局场次播报（`BOTC_AnnounceGameCounts`）改用它，按物理人 `g_who[pos]` 取 SC2 原生色在写侧用 `<c val="RRGGBB">` 预着色，使播报里的座位颜色与物理座位一致、不被渲染端替换成随机色。
 - 【换说书人 · 仅限选剧本主页】【换说书人】按钮显隐条件追加 `!g_cMgrOpen`（自定义角色编辑器打开时也隐藏）；`BOTC_SwapApply` 入口硬拦截——自定义剧本页（`g_cOpen`）或自定义角色编辑器（`g_cMgrOpen`）打开时直接提示禁止换说书人；`BOTC_CustomOpen` / `BOTC_CMgrOpen` 进入时调用 `BOTC_SwapQueueClear()`，自动关闭申请弹窗、清空全部换说书人队列。
 - 【换说书人 · 自定义数据自动跟随】`BOTC_TellerHandover` 交接完成后追加 `BOTC_CRolesLoadBank()`（自定义角色列表重读新说书人账号）与 `BOTC_CustomLoadBank(true)`（已选槽位的自定义剧本存档重读）：换说书人后自定义角色、自定义剧本槽位内容立即切换为新说书人账号下的存档；新说书人无该槽位存档时清空内存并给私聊提示，不再残留旧说书人的选择。
@@ -41,6 +43,7 @@
 - 【自定义恶魔 · 未被发放 bluff】`BOTC_BluffSendToDemons` 寻找恶魔的循环守卫从 `r > 174` 放宽到 `r > 1199`，让自定义恶魔（1000..1199）也能被找到并接收「不在场身份」发放。
 - 【悟道者 / 提线木偶 · 认知皮与强制入场冲突】`BOTC_PickCogAllowed` 原本只 k=0（酒鬼）检查「认知皮不能是已在场真实角色」，k=2（悟道者）和 k=3（提线木偶）只检查阵营不检查重复——强制入场角色已真实在场时，说书人仍能选它当悟道者 / 提线木偶的认知皮，导致同一角色既是真实角色又是认知皮。修复：k=0/k=2/k=3 统一加「已在场真实角色不可再当认知皮」检查；自定义板（board 7）虽然跳过阵营限制，但这个重复检查不再跳过。k=1（疯子认知恶魔）不做此检查——恶魔在场与否由疯子自己的假刀流程处理。
 - 【g_seatColor 标注修正】`g_seatColor` 的 `[SEAT]` 标注改为 `[PLAYER]`（注释明确写「按格子位置记，不随换座位对调」），消除 check 报错。
+- 【彩名 · 标签原样显示】`BOTC_ValidColorName` 原本用 0 起算的索引调 Galaxy 的 `StringSub`（实际为 1 起算，与同文件 `BOTC_ChatNoColor` / `BOTC_NameCloseColor` 一致），索引错位导致校验函数实际上不匹配任何标签，非法输入（如 `<c val="rrggbb">` 占位符示例）被误判为合法、标签原样入库，SC2 引擎解析失败时标签当纯文本显示。修复：把 `BOTC_ValidColorName` 从 0 起算改成 1 起算，非法十六进制的标签现在会被拦截并提示「名字只支持 `<c val="RRGGBB">文字</c>` 颜色标签」。
 
 ## 2026-12-13
 
