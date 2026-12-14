@@ -1269,8 +1269,32 @@ class MergeRegressionTests(unittest.TestCase):
         self.assertIn("首夜邪恶茶会已建立", source)
 
         wake_hint = self._function_text(source, "void BOTC_WakeListHint () {")
-        self.assertIn("if (o == BOTC_NightOrder(152) && g_legacyOn[173]", wake_hint)
+        self.assertIn(
+            "if (o == BOTC_NightOrder(152) && g_nightNum == 1 && g_legacyOn[173]",
+            wake_hint,
+        )
         self.assertIn('base = "邪恶茶会";', wake_hint)
+
+        # 【邪恶茶会 · 只拉真实恶魔 / 爪牙】成员按真值行真实角色阵营判定，
+        # 不看「善良 / 邪恶」token：转邪恶的镇民 / 外来者不进群，提线木偶排除。
+        party_create = self._function_text(source, "bool BOTC_EvilPartyCreate () {")
+        self.assertIn("BOTC_IsMarionette(q)", party_create)
+        self.assertIn("r = BOTC_SeatRealRole(q);", party_create)
+        self.assertIn("BOTC_RoleTeam(r) != 2 && BOTC_RoleTeam(r) != 3", party_create)
+        self.assertNotIn("BOTC_SeatAlign", party_create)
+        self.assertNotIn("g_startEvil", party_create)
+
+        # 【小怪宝恶人频道 · 只拉真实爪牙】恶魔、镇民、外来者都不进频道；
+        # 照看者按魔典原本角色重判（134 只是覆盖），不看开局邪恶快照。
+        channel = self._function_text(source, "void BOTC_LmCollect () {")
+        self.assertIn("r = BOTC_SeatRealRole(q);", channel)
+        self.assertIn("if (r == 112) {", channel)
+        self.assertIn("r = g_mark[(g_teller * 14) + q] - 1;", channel)
+        self.assertIn("if (BOTC_RoleTeam(r) != 2) { continue; }", channel)
+        self.assertNotIn("BOTC_SeatAlign", channel)
+        self.assertNotIn("g_startEvil", channel)
+        reminder = self._function_text(source, "void BOTC_PartyRemindSend (int s) {")
+        self.assertIn("g_member[(s * 14) + i]", reminder)
 
         text_unit_end = self._function_text(
             source, "int BOTC_TextUnitEnd (string s, int i, int n) {"

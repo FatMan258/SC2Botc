@@ -2,6 +2,20 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-15
+
+### 角色与机制
+- 【疯子 · 首夜信息顺序】首夜第 15 位改为先用 `BOTC_LunaticFakeAsk()` 问说书人「是否让疯子得知一名假疯子」，确认或取消后再由新增的 `BOTC_LunaticMinionAsk()` 弹假爪牙填写框（可填框数仍由 `BOTC_LunaticMinionMax()` 按剧本决定）；假爪牙确认或取消后统一由 `BOTC_NotifyDemonsLunatic()` 告诉所有真恶魔本局疯子是谁，假疯子弹窗被【唤醒下一个】提前收起时也直接通知。`BOTC_LunaticInfo()` 不再自己开假爪牙框，`BOTC_ManInfoOk()` 的假爪牙分支不再追问假疯子。
+- 【小怪宝恶人频道 · 只拉真实爪牙】`BOTC_LmCollect()` 改按真值行真实角色阵营判定：只收爪牙（阵营 2），恶魔、镇民、外来者一律不进，提线木偶（93）仍排除；照看者身上的 134「是恶魔（小怪宝）」按魔典原本角色重判（爪牙照看者保留，镇民 / 外来者照看者不进）；不再读开局邪恶快照 `g_startEvil`，也不看「善良(14) / 邪恶(15)」token。`g_startEvil` 现在只服务圣洁之魂的计数。
+- 【邪恶茶会（173）· 只拉真实恶魔 / 爪牙】`BOTC_EvilPartyCreate()` 成员判定从 `BOTC_SeatTrueRole()` 改为 `BOTC_SeatRealRole()`：变脸师临时改写的角色牌不算本人身份；被赏金猎人、教派领袖、莽夫、食人魔、灵言师等效果转成邪恶的镇民和外来者不进群，提线木偶仍排除。
+- 【赏金猎人 · 「邪恶」token 只在随机配板放一次】`BOTC_ConfirmDeal()` 不再调用 `BOTC_BountySetupEvil()` 补放 token 15，只有随机 / 手动配板收尾自动放一次；缺 token 时【游戏正式开始】的配板检测（`BOTC_StartCompCheck`）拦下并提示说书人手动放好，不再自动补放。
+
+### 界面与操作
+- 【添加传奇/奇遇角色按钮 · 加宽】9 个字在 240 / 255 宽里被截成省略号：`BOTC_BuildLegacyPanel` 的浮动按钮与面板从 240 加宽到 300，`BOTC_BuildSpec` 说书人工具面板上的同名按钮从 255 加宽到 300；左边缘不变，仍在 UI 坐标系内。
+
+### Bug 修复
+- 【酒鬼 / 悟道者 / 提线木偶 · 认知皮打不到镇民】`BOTC_PickCogAllowed()` 新增 `seat` 参数（0 = 全体判定），「已在场真实角色不可再当认知皮」与阵营重复检查都跳过 `seat` 自己：原来那两条循环把正在打标记的座位本身判成冲突，导致「是酒鬼」永远打不到镇民身上。`BOTC_PickCogToggle`、`BOTC_PickCogApplyPending`、`BOTC_PickModeRoleAllowed`、`BOTC_TokToggleAt` 四处调用同步传座位。
+
 ## 2026-12-14
 
 ### 角色与机制

@@ -2646,7 +2646,8 @@ int[14]     g_seatPrevRole;
 // 【随机发牌的座位统计】（用户 2026-11-03）：发牌时按总场数 / 上一场阵营决定恶魔、爪牙和萌新座位。
 int[14]     g_dealStatT;
 bool        g_dealNoHag;       // 【随机配板 · 麻脸巫婆（67）】（用户 2026-11-14）：局内没有总场数 >= 20 的玩家，本局不抽麻脸巫婆
-// 游戏正式开始时的初始邪恶名单（小怪宝恶人频道只认这份快照）。
+// 游戏正式开始时的初始邪恶名单快照（2026-12-14 起小怪宝恶人频道改按真实角色判定，不再读这份名单；
+//   g_startEvilN 仍用于圣洁之魂的「开局设置」计数）。
 bool[14]    g_startEvil;
 // 【圣洁之魂（89）】（用户 2026-11-08）：游戏正式开始时的邪恶玩家数量（含之后死亡的人）。
 int         g_startEvilN;
@@ -3426,7 +3427,7 @@ void   BOTC_PickCogApplyPending (int seat, int role);
 int    BOTC_PickCogTok (int k);
 int    BOTC_PickCogRole (int k);
 int    BOTC_PickCogKindOfTok (int t);
-bool   BOTC_PickCogAllowed (int k, int r);
+bool   BOTC_PickCogAllowed (int k, int r, int seat);
 void   BOTC_PickCogDeny (int k);
 string BOTC_PickCogName (int k);
 // 【获得别人能力】（用户 2026-11-03）
@@ -4237,7 +4238,7 @@ bool   BOTC_StormInGame ();                   // 暴风捕手（113）：本局�
 void   BOTC_StormSync ();                     // 暴风捕手（113）：算保护座位 + 打「免死（暴风捕手）」+ 正式开局播报
 bool   BOTC_StormEvilStep ();                 // 暴风捕手：首夜在「邪恶互认」之前走的一步（你得知 A 是 B）
 void   BOTC_SpecStormPick (int p, int role);  // 身份网格里点了角色 → 把同款信息发给他
-// 【小怪宝 · 恶人频道】（用户 2026-10-11）：夜里把所有爪牙（+ 照看小怪宝的那个人）拉进一条群聊
+// 【小怪宝 · 恶人频道】（用户 2026-10-11；2026-12-14 修订）：夜里把真实身份为爪牙的玩家（含爪牙照看者）拉进一条群聊
 void   BOTC_LmCollect ();
 bool   BOTC_LmHasDemon ();
 void   BOTC_LmDetectNoDemon ();            // 【小怪宝】开局检测：没有真恶魔、但有爪牙时按小怪宝局处理
@@ -4245,7 +4246,7 @@ void   BOTC_LmGroupChat ();
 void   BOTC_LmCarryOpenPick ();             // 【小怪宝】茶会唤醒时弹窗让说书人选今晚携带者（用户 2026-11-24）
 void   BOTC_LmCarryApply (int t);           // 【小怪宝】确认携带者：134 全场互斥挪给他并私聊告知
 void   BOTC_LmPartyDissolve ();             // 【小怪宝 / 帽匠】唤醒下一个时自动解散今晚的茶会频道（用户 2026-11-24）
-// 【赏金猎人 · 配板阶段转邪恶】（用户 2026-11-14）：确认发放时直接转，首夜只提醒被转的玩家
+// 【赏金猎人 · 配板阶段转邪恶】（用户 2026-12-14）：只在随机配板时自动转一次，之后不再补放
 int    BOTC_BountyEvilSeat ();
 void   BOTC_BountySetupEvil ();
 void   BOTC_BountySetupEvilBorrow (int seat);   // 【赏金猎人 × 哲学家 / 失忆者 · 相克】借到赏金猎人能力时也可能有镇民转邪恶
@@ -4339,6 +4340,7 @@ void   BOTC_LunPedantOpen (int p);              // 【疯子 × 书生】假行�
 void   BOTC_LunPedantResolve (int p, int target);
 bool   BOTC_LunaticMarionetteAsk (int seat);
 bool   BOTC_LunaticFakeAsk (int seat);        // 【疯子·假疯子】询问是否告知一名假疯子，返回是否弹出
+bool   BOTC_LunaticMinionAsk (int seat);      // 【疯子·假爪牙】假疯子答完后弹出假爪牙框，返回是否弹出
 void   BOTC_LunaticFakeKillAsk ();            // 【疯子·假疯子】每晚询问是否告知「假疯子」杀了谁
 int    BOTC_LunFakeBelievedRole (int q);      // 疯子以为自己是什么恶魔
 int    BOTC_LunFakeNightOrder (int q);        // 【疯子·假能力】假能力的夜序
@@ -20752,9 +20754,10 @@ bool BOTC_StartCompCheck () {
         }
     }
     // ⑰ 赏金猎人（90）：必须已经有一名镇民被标成「邪恶」（token 15）。
-    //   配板收尾会自动标一名；若说书人把那名镇民改成别的身份，或手动撤掉 token，就不允许开始。
+    //   【2026-12-14 修订】「邪恶」token 只在随机配板时自动放置一次，之后确认发放 / 正式开始
+    //   都不再自动补放；缺 token 时拦下正式开始（只提示，不自动补放），由说书人手动放好再开始。
     if (BOTC_SeatOfRole(90) >= 2 && BOTC_BountyEvilSeat() < 2) {
-        err = err + "赏金猎人必须在场时有一名镇民已标记为「邪恶」；";
+        err = err + "赏金猎人必须在场时有一名镇民已标记为「邪恶」（系统只在随机配板时自动放一次，之后不再自动补放，请手动放好后再开始）；";
     }
     // ① 外来者配比：强制修正与可选方向分别计算；可选项枚举离散组合，不用连续区间近似。
     skipOut = false;
@@ -21264,29 +21267,41 @@ void BOTC_HfWakeAction (int q) {
     }
 }
 
-// 【小怪宝（112）· 恶人频道】（用户 2026-10-11）：
-//   小怪宝局的夜里，把「说书人 + 开局时的邪恶玩家」拉进**同一条私聊**，
+// 【小怪宝（112）· 恶人频道】（用户 2026-10-11；2026-12-14 两次修订）：
+//   小怪宝局的夜里，把「说书人 + 真实身份为爪牙的玩家」拉进**同一条私聊**，
 //   让他们在群里商量谁照看小怪宝。用户口径：「就是私聊那里，把这几个人自动拉进群聊，包括说书人」
 //   ---- 所以不另做界面，直接用现成的会话系统（BOTC_CreateSess / BOTC_JoinSess）。
 //   拉起时机（用户 2026-11-20 改）：只在**小怪宝自己的夜序位**拉起（见 BOTC_NonWakeOrderStep）：
 //     首夜排在传教士之后、痢蛭之前；第二夜起排在痢蛭之后、牙噶巴卜之前。
 //     不再在「正式开始时 / 每次入夜第一拍」提前把爪牙拉进频道。
-//   成员：游戏正式开始时就属于邪恶阵营的玩家；提线木偶仍排除。
-//         后续转成邪恶的善良玩家、以及后来才拿到小怪宝标记的人都不自动补进频道。
+//   成员（用户 2026-12-14 最终口径）：只收**真实身份为爪牙（阵营 2）**的玩家；恶魔、镇民、外来者
+//         一律不进频道，提线木偶（93）仍排除（与互认 / 帽匠 / 邪恶茶会同一口径）。
+//         判定只看真值行的真实角色，不看「善良(14) / 邪恶(15)」token ----
+//         被赏金猎人 / 教派领袖 / 莽夫 / 食人魔 / 灵言师等效果转成邪恶的镇民和外来者不进频道。
+//         小怪宝照看者身上的 134 只是「是恶魔（小怪宝）」覆盖，不是本人身份：按魔典原本的角色判定，
+//         爪牙照看者留在频道里，镇民 / 外来者照看者不进。
+//         之后新变成爪牙的座位会在下一次开频道时按真实身份自动补进来，失去爪牙身份的座位不再收集。
 //   ⚠ 名单里存的是**客户端号**（会话那套一律按客户端走）。
 //   ⚠ 说书人就在会话里 → 夜里「公聊时段不许私聊」那条**现成的破例**就够用（跟他同一条私聊的人照样能说话）；
 //     会话列表那边也用现成的规则（夜里含说书人的私聊对别人隐藏），另外还加了一条：非成员看不到这条。
 void BOTC_LmCollect () {
     int q;
+    int r;
     g_lmMemN = 0;
     // 【说书人也在群里】（用户 2026-10-11 更正）：他要跟爪牙一起待在这条私聊里
     g_lmMem[0] = g_teller;
     g_lmMemN = 1;
     for (q = 2; q <= 13; q += 1) {
         if (!g_seatOn[q]) { continue; }
-        if (!g_startEvil[q]) { continue; }                               // 只收开局时的邪恶玩家
-        if (BOTC_IsMarionette(q)) { continue; }                          // 提线木偶不算（跟互认同一口径）
         if (g_who[q] < 1) { continue; }
+        if (BOTC_IsMarionette(q)) { continue; }                          // 提线木偶仍排除（跟互认同一口径）
+        r = BOTC_SeatRealRole(q);
+        // 【小怪宝照看者按本人身份判定】（用户 2026-12-14）：真身被 134 覆盖成 112 时，
+        //   回读魔典上原本的角色 ---- 爪牙照看者仍算爪牙，镇民 / 外来者照看者不进频道。
+        if (r == 112) {
+            r = g_mark[(g_teller * 14) + q] - 1;
+        }
+        if (BOTC_RoleTeam(r) != 2) { continue; }
         g_lmMem[g_lmMemN] = g_who[q];
         g_lmMemN = g_lmMemN + 1;
     }
@@ -21358,7 +21373,7 @@ void BOTC_LmGroupChat () {
     BOTC_LmCollect();
     if (g_lmMemN < 2) {
         if (g_lmMemN == 1) {
-            BOTC_PmStore(g_teller, "【小怪宝】恶人频道：场上没有其他初始邪恶玩家（只有说书人），不用开群聊。");
+            BOTC_PmStore(g_teller, "【小怪宝】恶人频道：场上没有其他真实爪牙（只有说书人），不用开群聊。");
         }
         return;
     }
@@ -21482,10 +21497,15 @@ bool BOTC_EvilPartyCreate () {
     }
     first = 0;
     s = 0;
+    // 【只拉真实恶魔 / 爪牙】（用户 2026-12-14）：成员完全按说书人真值行的真实角色阵营判定
+    //   （爪牙 2 / 恶魔 3），不看「善良(14) / 邪恶(15)」token ----
+    //   被赏金猎人 / 教派领袖 / 莽夫 / 食人魔 / 灵言师等效果转成邪恶的镇民和外来者不进群；
+    //   提线木偶（93）虽然属于爪牙阵营也排除；变脸师临时改写的角色牌不算本人身份，
+    //   用 BOTC_SeatRealRole 还原成本人后再判定。
     for (q = 2; q <= 13; q += 1) {
         if (!g_seatOn[q] || g_who[q] < 1) { continue; }
         if (BOTC_IsMarionette(q)) { continue; }
-        r = BOTC_SeatTrueRole(q);
+        r = BOTC_SeatRealRole(q);
         if (BOTC_RoleTeam(r) != 2 && BOTC_RoleTeam(r) != 3) { continue; }
         p = g_who[q];
         if (first == 0) {
@@ -22994,10 +23014,12 @@ void BOTC_BuildNight () {
 //   现在单独放到 BOTC_Init 最末尾创建，保证它压在魔典、日志和帮助面板之上。
 void BOTC_BuildLegacyPanel () {
     int i;
-    DialogCreate(240, 40, c_anchorTopLeft, 1590, 8, false);
+    // 【按钮加宽】（用户 2026-12-14）：「添加传奇/奇遇角色」9 个字在 240 宽里被截成省略号，
+    //   向右加宽到 300。左边缘仍为 1590，右边缘 1890，仍在 16:10（1920 宽）的 UI 坐标系内。
+    DialogCreate(300, 40, c_anchorTopLeft, 1590, 8, false);
     g_legBtnDlg = DialogLastCreated();
     DialogSetVisible(g_legBtnDlg, PlayerGroupAll(), false);
-    g_legBtn = BOTC_NewButton(g_legBtnDlg, 240, 40, 0, 0, "添加传奇/奇遇角色");
+    g_legBtn = BOTC_NewButton(g_legBtnDlg, 300, 40, 0, 0, "添加传奇/奇遇角色");
     DialogSetVisible(g_legBtnDlg, PlayerGroupSingle(g_teller), false);
     // 【垂直滚动面板】（用户 2026-12-04）：面板从 600×320 扩到 640×470，可视行 6 行，底部翻页按钮。
     DialogCreate(640, 470, c_anchorTopLeft, 1320, 56, false);
@@ -35752,7 +35774,9 @@ void BOTC_BuildSpec () {
     DialogControlSetVisible(g_fakeOpenBtn, PlayerGroupAll(), false);
     // 【锁定胜负】（用户 2026-12-13）：从胜负面板移到说书人工具第二行右侧；功能与原「锁定」按钮一致。
     g_winAdminLockBtn = BOTC_NewButton(g_specDlg, 255, 56, 885, 196, "锁定胜负");
-    g_specLegacyBtn = BOTC_NewButton(g_specDlg, 255, 56, 30, 266, "添加传奇/奇遇角色");
+    // 【按钮加宽】（用户 2026-12-14）：同名按钮原 255 宽同样被截成省略号，向右加宽到 300；
+    //   第三行只有这一颗按钮，右边缘 330 远小于面板宽度 1170，不会压到其他控件。
+    g_specLegacyBtn = BOTC_NewButton(g_specDlg, 300, 56, 30, 266, "添加传奇/奇遇角色");
     for (i = 0; i < 6; i += 1) {
         x = 30 + (i * 180);
         g_specSeatEdit[i] = BOTC_NewEdit(g_specDlg, 160, 41, x, 112);
@@ -38984,7 +39008,11 @@ string BOTC_PickCogName (int k) {
 }
 
 // 认知偏差只能打在他「以为自己是」的那种身份上。
-bool BOTC_PickCogAllowed (int k, int r) {
+//   seat = 正在打这枚 token 的座位（0 = 不知道，按全体判定）。
+//   「已在场真实角色不可再当认知皮」必须跳过 seat 自己：酒鬼 / 悟道者 / 提线木偶的
+//   魔典角色标记本来就是那张「以为的身份」，不跳过会把正在标记的座位自己判成冲突，
+//   导致「是酒鬼」永远打不到镇民身上（用户 2026-12-14 报的 bug）。
+bool BOTC_PickCogAllowed (int k, int r, int seat) {
     int tm;
     int i;
     // 【自定义角色放行】（用户 2026-12-13）：说书人给自定义角色打认知偏差时放行。
@@ -38998,8 +39026,9 @@ bool BOTC_PickCogAllowed (int k, int r) {
         // 【已在场真实角色不可再当认知皮】（用户 2026-12-14）：
         //   强制入场角色已发到座位（真实在场），说书人不能再把它选为
         //   酒鬼 / 悟道者 / 提线木偶的认知皮，否则同一角色既是真实角色又是认知皮，冲突。
+        //   seat 自己除外：那张标记就是本次要替换成认知皮的身份。
         for (i = 2; i <= 13; i += 1) {
-            if (g_seatOn[i] && BOTC_SeatRealRole(i) == r) {
+            if (i != seat && g_seatOn[i] && BOTC_SeatRealRole(i) == r) {
                 return false;
             }
         }
@@ -39019,7 +39048,7 @@ bool BOTC_PickCogAllowed (int k, int r) {
     //   k=1（疯子认知恶魔）不做此检查——恶魔在场与否由疯子自己的假刀流程处理。
     if (k == 0 || k == 2 || k == 3) {
         for (i = 2; i <= 13; i += 1) {
-            if (g_seatOn[i] && BOTC_SeatRealRole(i) == r) {
+            if (i != seat && g_seatOn[i] && BOTC_SeatRealRole(i) == r) {
                 return false;
             }
         }
@@ -39111,7 +39140,7 @@ void BOTC_PickCogToggle (int k) {
         BOTC_PickCogRender(g_teller);
         return;
     }
-    if (!BOTC_PickCogAllowed(k, r)) {
+    if (!BOTC_PickCogAllowed(k, r, g_pickWho[g_teller])) {
         BOTC_PickCogDeny(k);
         return;
     }
@@ -39152,7 +39181,7 @@ void BOTC_PickCogApplyPending (int seat, int role) {
     if (t < 0) {
         return;
     }
-    if (!BOTC_PickCogAllowed(k, role)) {
+    if (!BOTC_PickCogAllowed(k, role, seat)) {
         BOTC_PickCogDeny(k);
         return;
     }
@@ -51828,7 +51857,7 @@ bool BOTC_PickModeRoleAllowed (int p, int r) {
         //   手动认知面板的选中结算也走同一校验，候选网格先在这里同步拦掉：
         //   疯子(含隐士疯子认知)不能选小怪宝 112；酒鬼(含隐士酒鬼认知)不能选在场镇民。
         //   隐士认知(4/5)与普通酒鬼/疯子(0/1)共用同一套不建议规则。
-        if (g_cogManualKind >= 0 && g_cogManualKind <= 5 && !BOTC_PickCogAllowed(g_cogManualKind % 4, r)) {
+        if (g_cogManualKind >= 0 && g_cogManualKind <= 5 && !BOTC_PickCogAllowed(g_cogManualKind % 4, r, g_cogManualSeat)) {
             return false;
         }
         if (!BOTC_RoleOnBoard(r)) {
@@ -61504,8 +61533,11 @@ void BOTC_ManInfoOk () {
             g_miSeat = 0;
             g_miRole = -1;
             g_miKind = 0;
-            // 【时序调整】（用户 2026-12-14）：假疯子弹窗给座位后，再告知所有恶魔本局真疯子是谁。
-            BOTC_NotifyDemonsLunatic();
+            // 【时序调整】（用户 2026-12-14）：假疯子先问，确认后接着弹假爪牙框；
+            //   两者都答完（确认 / 取消）再统一告知所有恶魔本局真疯子是谁。
+            if (!BOTC_LunaticMinionAsk(seat)) {
+                BOTC_NotifyDemonsLunatic();
+            }
             return;
         }
         // 【疯子 · 假疯子刀人】（用户 2026-11-10）：每晚可告诉疯子「（那名假）疯子杀了谁」。
@@ -61709,11 +61741,11 @@ void BOTC_ManInfoOk () {
         }
         g_miSeat = 0;
         g_miRole = -1;
-        // 【疯子 · 假疯子】：假爪牙信息后先追问假疯子；假提线木偶改成等提线木偶行动轮次再问。
-        //   （分散发送后不再有「未发出的合并情报」，无论是否追问都无需 flush。）
+        // 【时序调整】（用户 2026-12-14）：假疯子已在假爪牙之前问完，这里不再追问；
+        //   假爪牙答完（确认 / 取消）即告知所有恶魔本局真疯子是谁。
         if (kind == 0) {
             g_miKind = 0;
-            BOTC_LunaticFakeAsk(seat);
+            BOTC_NotifyDemonsLunatic();
         }
         return;
     }
@@ -65151,18 +65183,14 @@ int BOTC_PmInfoDemons (string s) {
 
 void BOTC_LunaticInfo () {
     int lu;
-    int n;
-    int cnt;
     int i;
     // 【多个疯子】（用户 2026-11-12）：先数一数场上有几名真疯子，填表窗只弹一次、
-    //   内容对所有人一致，填完由 BOTC_LunInfoFlush 一次性发给全部真疯子。
-    cnt = 0;
+    //   内容对所有人一致，确认后由 BOTC_LunInfoAdd 一次性发给全部真疯子。
     lu = 0;
     for (i = 2; i <= 13; i += 1) {
         if (!BOTC_LunaticRealSeat(i)) {
             continue;
         }
-        cnt = cnt + 1;
         if (lu == 0) {
             lu = i;
         }
@@ -65170,19 +65198,43 @@ void BOTC_LunaticInfo () {
     if (lu < 2) {
         return;
     }
-    // 【官网夜序第 15 位】先给疯子假的「爪牙」信息；可填的框数由 BOTC_LunaticMinionMax()
-    // 按剧本决定（默认 2，堤丰之首 / 魔术师各 +1，最多 4），也可以留空 / 掺假。
-    // 真正的恶魔要到第 17 位恶魔信息完成之后才得知谁是疯子。
-    n = BOTC_LunaticMinionMax();
+    // 【官网夜序第 15 位】【时序调整】（用户 2026-12-14）：先问说书人「疯子是否得知一名假疯子」，
+    //   确认 / 取消后再由 BOTC_LunaticMinionAsk 弹假爪牙填写框。
+    //   真正的恶魔要到第 17 位恶魔信息完成之后才得知谁是疯子。
     // 【疯子信息合批】（用户 2026-11-10）：开新一条情报链前先清空上次没发完的残留。
     BOTC_LunInfoClean();
-    BOTC_ManInfoOpenSeats(lu, "【疯子】填爪牙1~" + IntToString(n) + "；点【取消】= 不发送（可用于罂粟局）", 0);
+    BOTC_LunaticFakeAsk(lu);
+}
+
+// 【疯子 · 假爪牙】（kind 0）：假疯子问完（确认 / 取消）后接在这里，先清残留再弹填写框。
+//   可填的框数由 BOTC_LunaticMinionMax() 按剧本决定（默认 2，堤丰之首 / 魔术师各 +1，最多 4），
+//   也可以留空 / 掺假。
+bool BOTC_LunaticMinionAsk (int seat) {
+    int n;
+    int cnt;
+    int i;
+    if (seat < 2 || seat > 13) {
+        return false;
+    }
+    if (!BOTC_IsLunatic(seat)) {
+        return false;
+    }
+    cnt = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (BOTC_LunaticRealSeat(i)) {
+            cnt = cnt + 1;
+        }
+    }
+    n = BOTC_LunaticMinionMax();
+    BOTC_LunInfoClean();
+    BOTC_ManInfoOpenSeats(seat, "【疯子】填爪牙1~" + IntToString(n) + "；点【取消】= 不发送（可用于罂粟局）", 0);
     if (cnt > 1) {
         BOTC_PmStore(g_teller, "【疯子】本局有" + IntToString(cnt) + "名疯子，这一份信息会同时发给他们所有人。给他最多" + IntToString(n) + "个「爪牙」，可以掺假，也可以留空。");
     }
     else {
         BOTC_PmStore(g_teller, "【疯子】给他最多" + IntToString(n) + "个「爪牙」，可以掺假，也可以留空。");
     }
+    return true;
 }
 
 // 【邪恶互认完成后】告诉所有真恶魔谁是疯子；一局只发一次。
@@ -66157,8 +66209,9 @@ bool BOTC_LunaticMarionetteAsk (int seat) {
     return true;
 }
 
-// 【疯子 · 假疯子】（用户 2026-11-10）：告诉完疯子爪牙以后，可选再告诉疯子一名「疯子」的座位。
+// 【疯子 · 假疯子】（用户 2026-11-10）：首夜在假爪牙弹窗之前，可选先告诉疯子一名「疯子」的座位。
 //   和真恶魔会得知「谁是疯子」一样，用来维持疯子以为自己是恶魔的认知。
+//   【时序调整】（用户 2026-12-14）：先问假疯子（kind 23），答完再弹假爪牙（kind 0）。
 bool BOTC_LunaticFakeAsk (int seat) {
     if (seat < 2 || seat > 13) {
         return false;
@@ -71443,7 +71496,8 @@ void BOTC_InfoPopupClosePending () {
     k = g_miKind;
     DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
     // 【疯子 · 假疯子】（用户 2026-11-10）：这里只是「随唤离场」把当前框收掉，
-    //   不能顺带再弹下一条追问（提线木偶取消会接假疯子追问），否则新框会盖到下一位身上。
+    //   不能顺带再弹下一条追问（提线木偶取消会接假疯子追问，假疯子取消会接假爪牙），
+    //   否则新框会盖到下一位身上。
     if (k == 15) {
         BOTC_PmStore(g_teller, "【信息】已取消本次附加信息，不向该玩家发送。");
         g_evilA = 0;
@@ -71453,6 +71507,20 @@ void BOTC_InfoPopupClosePending () {
         g_miSeat = 0;
         g_miRole = -1;
         g_miKind = 0;
+        return;
+    }
+    // 【疯子 · 假疯子】（用户 2026-12-14）：随唤离场 = 跳过本次首夜疯子信息，不接假爪牙框，
+    //   但仍要告诉所有恶魔本局真疯子是谁（一局一次）。
+    if (k == 23) {
+        BOTC_PmStore(g_teller, "【疯子·假疯子】已跳过本条信息。");
+        g_evilA = 0;
+        g_evilB = 0;
+        g_evilC = 0;
+        g_evilD = 0;
+        g_miSeat = 0;
+        g_miRole = -1;
+        g_miKind = 0;
+        BOTC_NotifyDemonsLunatic();
         return;
     }
     BOTC_MiCancelApply();
@@ -106441,7 +106509,7 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
                 BOTC_Notice(ob, "请先给这名玩家标记身份，再打认知偏差标记。");
                 return;
             }
-            if (!BOTC_PickCogAllowed(cogK, cogR)) {
+            if (!BOTC_PickCogAllowed(cogK, cogR, seat)) {
                 BOTC_PickCogDeny(cogK);
                 return;
             }
@@ -110846,8 +110914,8 @@ int BOTC_BountyPickEvilSeat (int except) {
     return pick;
 }
 
-// 【赏金猎人 · 配板阶段转邪恶】（用户 2026-11-14）：确认发放时直接把一名镇民转为邪恶。
-//   不再等首夜由说书人手动选择；首夜只负责私聊提醒被转的玩家他属于邪恶阵营。
+// 【赏金猎人 · 配板阶段转邪恶】（用户 2026-12-14）：只在随机配板收尾自动把一名镇民转为邪恶。
+//   之后（确认发放 / 游戏正式开始）一律不再自动补放；首夜只负责私聊提醒被转的玩家他属于邪恶阵营。
 int BOTC_BountyEvilSeat () {
     int q;
     for (q = 2; q <= 13; q += 1) {
@@ -110947,9 +111015,9 @@ void BOTC_ConfirmDeal () {
         }
         BOTC_GrimRender(ob);
     }
-    // 【赏金猎人 · 配板阶段转邪恶】（用户 2026-11-14）：写玩家身份行之后再转，
-    //   避免把 token 15 带进玩家自己那份魔典；转完 ClaimBtn 才会给新邪恶玩家出【伪装身份】。
-    BOTC_BountySetupEvil();
+    // 【赏金猎人 · 不再在确认发放时补放】（用户 2026-12-14）：镇民转邪恶的「邪恶」token
+    //   只在随机配板时自动放置一次；确认发放阶段不再自动补放，缺 token 时由【游戏正式开始】
+    //   的配板检测拦下并提醒说书人手动处理。
     // 身份发下去之后，邪恶角色那边才会出现【伪装身份】按钮
     BOTC_ClaimBtnRender();
     // 【戏子（改）（169）】确认发牌阶段不提前挂醉酒 token；正式开始进入首夜时再统一结算。
@@ -112114,6 +112182,7 @@ void BOTC_MiCancelApply () {
     }
     // 【疯子 · 假疯子座位】（23）：点取消 = 这次不告知。
     if (g_miRole == 41 && g_miKind == 23) {
+        seat = g_miSeat;
         g_evilA = 0;
         g_evilB = 0;
         g_evilC = 0;
@@ -112122,8 +112191,11 @@ void BOTC_MiCancelApply () {
         g_miRole = -1;
         g_miKind = 0;
         BOTC_PmStore(g_teller, "【疯子·假疯子】已跳过本条信息。");
-        // 【时序调整】（用户 2026-12-14）：假疯子弹窗点取消后，仍要告知所有恶魔本局真疯子是谁。
-        BOTC_NotifyDemonsLunatic();
+        // 【时序调整】（用户 2026-12-14）：假疯子先问，取消后仍继续弹假爪牙框；
+        //   假爪牙答完（确认 / 取消）再统一告知所有恶魔本局真疯子是谁。
+        if (!BOTC_LunaticMinionAsk(seat)) {
+            BOTC_NotifyDemonsLunatic();
+        }
         return;
     }
     // 【疯子 · 假疯子刀人 / 奥赫角色名】（24 / 25）：点取消 = 这次不告知。
