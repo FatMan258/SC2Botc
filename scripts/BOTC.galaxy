@@ -4937,6 +4937,7 @@ void   BOTC_NomReset ();
 void   BOTC_NomTally ();
 int    BOTC_AliveCount ();
 int    BOTC_NomDayMax ();
+bool   BOTC_BoardHasCustomRole ();   // 【自定义剧本放宽提名】（用户 2026-12-14）：当前剧本是否含 1000..1199 自定义角色
 string BOTC_CdImg (int sec);
 void   BOTC_CdRender ();
 string BOTC_NomHeadStr ();
@@ -4964,11 +4965,83 @@ int[14]     g_who;
 //   · 选剧本页（g_boardOpen）：按**逻辑格 p** 固定取色号 p（1..13），不随机；
 //     【颜色属于格子】（用户 2026-12-14）：换说书人后 g_who 虽然对调，但格子 1 永远红色、
 //     格子 N 永远色号 N，颜色不跟着人走（不再按 g_who[p] 反查物理人取色）。
-//   · 进入剧本后：说书人固定红（色号 1），其余玩家每局从 2..15 随机分配。
+//   · 进入剧本后：说书人固定红，其余玩家每局从自定义颜色池 1..12 随机分配 RGB。
 //   · 名字属于人：取色时先按位置反查物理座位，再按上面的规则取色。
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
-int[14]     g_seatColor;     // 物理座位 → SC2 原生色号（1..15）
-// 座位取色：选剧本页按逻辑格固定；进入剧本后按本局随机分配。
+int[14]     g_seatColor;     // 物理座位 → 本局随机分配到的玩家颜色池索引（1..12）
+// 【自定义玩家颜色池】（用户 2026-12-14）：不再使用 SC2 引擎原生玩家颜色表，
+//   改按「颜色名 → 固定 RGB」的自定义表随机分配；红色固定留给说书人，不进池。
+//   池索引：1=蓝 2=青 3=紫 4=黄 5=橙 6=绿 7=浅粉 8=浅灰 9=棕 10=浅绿 11=粉 12=玫瑰红
+color BOTC_PlayerPoolColor (int idx) {
+    int r;
+    int g;
+    int b;
+    r = 80;
+    g = 150;
+    b = 255;
+    if (idx == 2) {
+        r = 60;
+        g = 220;
+        b = 220;
+    }
+    if (idx == 3) {
+        r = 180;
+        g = 110;
+        b = 255;
+    }
+    if (idx == 4) {
+        r = 255;
+        g = 230;
+        b = 60;
+    }
+    if (idx == 5) {
+        r = 255;
+        g = 160;
+        b = 50;
+    }
+    if (idx == 6) {
+        r = 80;
+        g = 220;
+        b = 90;
+    }
+    if (idx == 7) {
+        r = 255;
+        g = 190;
+        b = 215;
+    }
+    if (idx == 8) {
+        r = 200;
+        g = 200;
+        b = 200;
+    }
+    if (idx == 9) {
+        r = 170;
+        g = 120;
+        b = 70;
+    }
+    if (idx == 10) {
+        r = 160;
+        g = 230;
+        b = 150;
+    }
+    if (idx == 11) {
+        r = 255;
+        g = 130;
+        b = 190;
+    }
+    if (idx == 12) {
+        r = 255;
+        g = 105;
+        b = 180;
+    }
+    if (idx < 1 || idx > 12) {
+        r = 200;
+        g = 200;
+        b = 200;
+    }
+    return Color(r, g, b);
+}
+// 座位取色：选剧本页按逻辑格固定（引擎原生色号）；进入剧本后按本局随机分配的自定义 RGB。
 color BOTC_SeatColor (int p) {
     int pid;
     if (p < 1 || p > 13) {
@@ -4990,10 +5063,11 @@ color BOTC_SeatColor (int p) {
     if (p == 1 || g_who[p] == g_teller) {
         return Color(255, 0, 0);
     }
-    if (g_seatColor[pid] < 1 || g_seatColor[pid] > 15) {
-        return libNtve_gf_ConvertPlayerColorToColor(pid);
+    // 【自定义玩家颜色池】（用户 2026-12-14）：按本局随机分配的池索引取固定 RGB。
+    if (g_seatColor[pid] < 1 || g_seatColor[pid] > 12) {
+        return BOTC_PlayerPoolColor(1);
     }
-    return libNtve_gf_ConvertPlayerColorToColor(g_seatColor[pid]);
+    return BOTC_PlayerPoolColor(g_seatColor[pid]);
 }
 // 【每局随机分配玩家颜色】（用户 2026-11-22）：进入剧本时调用；说书人格显示红色，不读这个色号。
 void BOTC_SeatColorShuffle () {
@@ -5003,9 +5077,10 @@ void BOTC_SeatColorShuffle () {
     int tmp;
     int[14] idx;
     int[14] pool;
-    // 【玩家颜色池】blackhand 仓库 1..15 号玩家的原生色号；红(1) 留给说书人，玩家池为 2..15。
+    // 【自定义玩家颜色池】（用户 2026-12-14）：12 个颜色名 → 固定 RGB，索引与
+    //   BOTC_PlayerPoolColor 一一对应；红色固定留给说书人，玩家池为 1..12。
     for (i = 0; i < 14; i += 1) {
-        pool[i] = i + 2;
+        pool[i] = (i % 12) + 1;
     }
     // 先打乱颜色池，再按座位顺序分配，保证每个座位分到唯一色号（换说书人后也不会撞色）。
     for (i = 13; i >= 1; i -= 1) {
@@ -19200,23 +19275,28 @@ void BOTC_LegacyAnnounce () {
     if (n > 0) {
         BOTC_PubAnnounceWrap("【流程】本局的传奇/奇遇角色有", s + "。");
     }
-    // 【私货商人·邪恶茶会（173）/ 疯子助手（175）】（用户 2026-12-04）：
-    //   自定义剧本（7）下说书人自行选中这两条规则，开局不再做全场系统公告，
-    //   由说书人自行把握是否向全场说明；内置剧本仍照常公屏播报。
-    //   173 的互斥判定与首夜建群逻辑不受影响。
+    // 【私货商人·邪恶茶会（173）】（用户 2026-12-04，2026-12-14 修订）：
+    //   含任意数量自定义角色（1000..1199）时，只要添加就正常发送开局公告，
+    //   不再做罂粟种植者 / 魔术师 / 疯子 / 小怪宝等阻挡检测，也不取消建群。
+    //   其他剧本仍按 BOTC_EvilPartyBlockReason() 检测结果决定是否播报。
     if (g_legacyOn[173]) {
-        s = BOTC_EvilPartyBlockReason();
-        if (s != "") {
-            g_evilPartyDone = true;
-            BOTC_PmStore(g_teller, "【私货商人·邪恶茶会】开局不发送全场公告，也不建立茶会：" + s + "。");
-        }
-        else if (g_board != 7) {
+        if (BOTC_BoardHasCustomRole()) {
             BOTC_PubAnnounceWrap("【私货商人·邪恶茶会】", "首个夜晚所有爪牙和恶魔将会加入邪恶茶会进行私聊。");
         }
+        else {
+            s = BOTC_EvilPartyBlockReason();
+            if (s != "") {
+                g_evilPartyDone = true;
+                BOTC_PmStore(g_teller, "【私货商人·邪恶茶会】开局不发送全场公告，也不建立茶会：" + s + "。");
+            }
+            else {
+                BOTC_PubAnnounceWrap("【私货商人·邪恶茶会】", "首个夜晚所有爪牙和恶魔将会加入邪恶茶会进行私聊。");
+            }
+        }
     }
-    // 【私货商人·疯子助手（175）】（用户 2026-12-04）：
-    //   功能是「疯子获得的爪牙 / 提线木偶信息同步发给全场真恶魔 + 真爪牙」。
-    if (g_legacyOn[175] && g_board != 7) {
+    // 【私货商人·疯子助手（175）】（用户 2026-12-04，2026-12-14 修订）：
+    //   含任意数量自定义角色时，只要添加就正常发送开局公告，不再做阻挡检测。
+    if (g_legacyOn[175]) {
         BOTC_PubAnnounceWrap("【私货商人·疯子助手】", "疯子获得的爪牙 / 提线木偶信息，所有真恶魔和真爪牙也会同时得知。");
     }
 }
@@ -20800,14 +20880,15 @@ void BOTC_GameStart () {
     }
     // 步骤二（用户 2026-11-13）：互为克星的角色不能同时在场 —— 异端分子（101）× 痢蛭（100）。
     //   不符合就只私聊提醒说书人，不正式开始游戏（玩家那边看不到任何提示）。
-    //   【自定义剧本解除配板校验】（用户 2026-12-04）：自定义剧本（板子 7）跳过这条互斥校验。
-    if (g_board != 7 && BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101)) {
+    //   【2026-12-14 修订】：自定义剧本也正常校验，不再跳过。
+    if (BOTC_RoleInPlay(100) && BOTC_RoleInPlay(101)) {
         BOTC_PmStore(g_teller, "【克星互斥】本局同时有「异端分子」和「痢蛭」：这两个角色互为克星，同一时间只能有其中一个在场。请把其中一个换掉，再点【游戏正式开始】。");
         BOTC_Notice(g_teller, "异端分子与痢蛭互为克星，不能同时在场：已拦下正式开始。");
         return;
     }
     // 异端分子（101）× 男爵20 / 麻脸巫婆67 / 教父39 / 间谍18 / 寡妇75：互为克星不能同时在场。
-    if (g_board != 7 && BOTC_RoleInPlay(101) && (BOTC_RoleInPlay(20) || BOTC_RoleInPlay(67) || BOTC_RoleInPlay(39) || BOTC_RoleInPlay(18) || BOTC_RoleInPlay(75))) {
+    //   【2026-12-14 修订】：自定义剧本也正常校验，不再跳过。
+    if (BOTC_RoleInPlay(101) && (BOTC_RoleInPlay(20) || BOTC_RoleInPlay(67) || BOTC_RoleInPlay(39) || BOTC_RoleInPlay(18) || BOTC_RoleInPlay(75))) {
         BOTC_PmStore(g_teller, "【克星互斥】异端分子不能与男爵 / 麻脸巫婆 / 教父 / 间谍 / 寡妇同时在场。请换掉其中一个，再开始游戏。");
         BOTC_Notice(g_teller, "异端分子与相克角色不能同时在场：已拦下正式开始。");
         return;
@@ -21659,7 +21740,7 @@ string BOTC_FixedSeatName (int pos) {
 
 // 【带颜色的冻结座位名】（用户 2026-12-14）：开局场次提醒等播报沿用 BOTC_FixedSeatName 的死字符串口径，
 //   但战网名渲染时会被 BOTC_NameSubstText 替换成「按逻辑格随机色」的版本，与物理座位颜色不一致。
-//   这里在写侧就按物理人预着色：取色口径 = ConvertPlayerColorToColor(物理座位)，
+//   这里在写侧就按本局随机色（说书人固定红、玩家按 g_seatColor 池索引）预着色：
 //   渲染端见到名字已带 <c 标签会原样跳过套色（见 BOTC_PlayerNameText），不会嵌套。
 string BOTC_FixedSeatNameColor (int pos) {
     int pid;
@@ -21673,7 +21754,15 @@ string BOTC_FixedSeatNameColor (int pos) {
     if (pid < 1 || pid > 13) {
         pid = pos;
     }
-    c = libNtve_gf_ConvertPlayerColorToColor(pid);
+    // 【自定义玩家颜色池】（用户 2026-12-14）：与 BOTC_SeatColor 游戏阶段同口径——
+    //   说书人固定红，普通玩家按本局随机分配的池索引取固定 RGB，不再用物理座位原生色。
+    if (pos == 1 || pid == g_teller) {
+        c = Color(255, 0, 0);
+    } else if (g_seatColor[pid] >= 1 && g_seatColor[pid] <= 12) {
+        c = BOTC_PlayerPoolColor(g_seatColor[pid]);
+    } else {
+        c = BOTC_PlayerPoolColor(1);
+    }
     r = Color255FromFixed(ColorGetComponent(c, c_colorComponentRed));
     g = Color255FromFixed(ColorGetComponent(c, c_colorComponentGreen));
     b = Color255FromFixed(ColorGetComponent(c, c_colorComponentBlue));
@@ -38944,10 +39033,10 @@ bool BOTC_PickCogAllowed (int k, int r) {
     if (r < 0 || (r > 174 && r < 1000) || r > 1199) {
         return false;
     }
-    // 【自定义剧本（板子 7）· 取消阵营限制】（用户 2026-12-13）：
-    //   自定义剧本中「是酒鬼/是疯子/是悟道者/是提线木偶」不再限制只能打在特定阵营上，
-    //   说书人可自由放置在任意角色上。但下面的重复检查仍生效。
-    if (g_board == 7) {
+    // 【含自定义角色 · 取消阵营限制】（用户 2026-12-13，2026-12-14 修订）：
+    //   当前剧本含任意数量自定义角色（1000..1199）时，「是酒鬼/是疯子/是悟道者/是提线木偶」
+    //   不再限制只能打在特定阵营上，说书人可自由放置在任意角色上。但下面的重复检查仍生效。
+    if (BOTC_BoardHasCustomRole()) {
         // 【已在场真实角色不可再当认知皮】（用户 2026-12-14）：
         //   强制入场角色已发到座位（真实在场），说书人不能再把它选为
         //   酒鬼 / 悟道者 / 提线木偶的认知皮，否则同一角色既是真实角色又是认知皮，冲突。
@@ -113081,13 +113170,36 @@ int BOTC_AliveCountForFinalPush () {
     return total - dead;
 }
 // 【每日提名总次数上限】（用户 2026-12-07）：公开存活人数 / 2 向下取整，最少 4 次。
+// 【自定义剧本放宽提名】（用户 2026-12-14）：当前剧本含任意数量自定义角色（1000..1199）时，
+//   取消每日提名次数上限（返回一个极大值），由自由提名倒计时本身控制节奏。
 int BOTC_NomDayMax () {
     int n;
+    if (BOTC_BoardHasCustomRole()) {
+        return 9999;
+    }
     n = BOTC_AliveCount() / 2;
     if (n < 4) {
         n = 4;
     }
     return n;
+}
+
+// 【当前剧本是否含自定义角色】（用户 2026-12-14）：遍历当前板子角色池，命中 1000..1199 即返回 true。
+bool BOTC_BoardHasCustomRole () {
+    int b;
+    int i;
+    int r;
+    b = g_board;
+    if (b < 1 || b > 17) {
+        b = 1;
+    }
+    for (i = 0; i < g_boardRoleN[b]; i += 1) {
+        r = g_boardRole[(b * 256) + i];
+        if (r >= 1000 && r <= 1199) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // 【提名阶段结束倒计时】（用户 2026-11-08）：进入提名阶段先公聊报 30 秒，之后 20 秒、10 秒各报一次，
@@ -113434,7 +113546,9 @@ void BOTC_NomPick (int p, int q, bool force) {
     }
     // 【剧本没有无神论者 → 不能提名说书人】（用户 2026-11-15）：
     //   提名说书人是无神论者的专属规则，当前板子里没有无神论者（83）时直接拦掉。
-    if (q == 1 && !BOTC_BoardHasRole(83)) {
+    // 【自定义剧本放宽提名】（用户 2026-12-14）：当前剧本含任意数量自定义角色时，
+    //   即便没有无神论者也允许提名说书人。
+    if (q == 1 && !BOTC_BoardHasRole(83) && !BOTC_BoardHasCustomRole()) {
         BOTC_Notice(g_who[p], "当前剧本没有无神论者：不能提名说书人。");
         return;
     }
