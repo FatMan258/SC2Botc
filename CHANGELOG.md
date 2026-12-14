@@ -15,6 +15,7 @@
 
 ### Bug 修复
 - 【酒鬼 / 悟道者 / 提线木偶 · 认知皮打不到镇民】`BOTC_PickCogAllowed()` 新增 `seat` 参数（0 = 全体判定），「已在场真实角色不可再当认知皮」与阵营重复检查都跳过 `seat` 自己：原来那两条循环把正在打标记的座位本身判成冲突，导致「是酒鬼」永远打不到镇民身上。`BOTC_PickCogToggle`、`BOTC_PickCogApplyPending`、`BOTC_PickModeRoleAllowed`、`BOTC_TokToggleAt` 四处调用同步传座位。
+- 【彩名 · 允许漏写闭合的嵌套写法】`BOTC_IntroSetName` 把 `BOTC_NameCloseColor`（自动补全缺失 `</c>`）从校验之后挪到 `BOTC_ValidColorName` 之前：现在玩家输入 `<c val="FF0000">红<c val="00FF00">绿` 这种漏写 `</c>` 的嵌套写法会被自动补成 `<c val="FF0000">红<c val="00FF00">绿</c></c>` 后再校验，不再被 depth != 0 拦下；校验通过后才走斜体 / 渐变处理。开头的孤儿 `</c>` 仍由 `BOTC_NameCloseColor` 自动丢弃。
 
 ## 2026-12-14
 
