@@ -1462,7 +1462,12 @@ bool[14]    g_bansheePower;   // 报丧女妖是否已经因恶魔击杀获得�
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_bansheeSecondNom; // 报丧女妖今天是否已经使用第二次提名
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
-bool[14]    g_bansheeFromBorrow; // 借到报丧女妖（131）被恶魔杀的快照：cleanup 清 token 70 之前打，供天亮公告认账
+bool[14]    g_bansheeFromBorrow; // 借到报丧女妖（131）被恶魔杀的快照：cleanup 清 token 70 之前打，供天亮公告认账。
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+// 【陌客（15）· 死后能力保留】（钟楼 wiki《获得能力》）：借到陌客能力者死亡瞬间，
+//   若这份「获得陌客」的能力当时生效（本人未中毒/醉酒/酒鬼/提线木偶），则死后保留陌客伪装；
+//   若死亡瞬间能力已失效，则不保留。cleanup 清借用记录之前打这个快照，供伪装判定认账。
+bool[14]    g_recluseKeptFromBorrow; // [SEAT] 按格随人走（按格随人走，换座位时必须对调）
 // 【声称】（白天发动；目前只有猎手）：所有人都能声称自己是猎手，只有真猎手才可能杀人
 int         g_declareBtn;     // 魔典上的【声称】按钮（所有人可见，晚上隐藏）
 int         g_winAdminBtn;    // 说书人魔典上的【胜负】入口
@@ -4120,6 +4125,7 @@ int    BOTC_SeatRegTeam (int q);
 int    BOTC_SeatRegAlign (int q);
 void   BOTC_SetReg (int q, int team, int align);
 void   BOTC_PairClearSeat (int q);          // 登记层缓存作废（真身阵营 / 钦定登记一变就调）
+void   BOTC_PairClearNightly ();            // 跨夜晚清空登记缓存（陌客 / 间谍伪装每夜重掷）
 void   BOTC_RollPair (int ob, int q);
 int    BOTC_PairTeam (int ob, int q);
 int    BOTC_PairAlign (int ob, int q);
@@ -4949,6 +4955,8 @@ bool   BOTC_DawnFunc (bool testConds, bool runActions);
 void   BOTC_DawnReveal (int q, int kind);
 void   BOTC_Init ();
 void   BOTC_BoardSwitch ();   // 【换座位 · 说书人换人】在 BOTC_SeatSwap 里调用（后定义，需前置声明）
+void   BOTC_SettingAdjustRollbackHint (int oldR, int newR, int seat);  // 【设置调整·移除回滚】在 BOTC_SetSeatRole 里调用（后定义，需前置声明）
+bool   BOTC_BorrowedWakeAllowed (int q, int role, bool firstNight);     // 【痢蛭·非首夜创造】在 BOTC_AttachGrant 里调用（后定义，需前置声明）
 
 bool   BOTC_Click_Func (bool testConds, bool runActions);
 bool   BOTC_Chat_Func (bool testConds, bool runActions);
@@ -20373,6 +20381,9 @@ void BOTC_NightGo () {
         for (q = 0; q < 14; q += 1) {
             g_wokeTonight[q] = false;
         }
+        // 【陌客 / 间谍跨夜晚重掷】（用户 2026-12-14）：每一夜开始时清空「观察者 × 座位」的登记缓存，
+        //   让陌客 / 间谍 / 半兽人失足 / 蛊雕蛊毒的伪装判定在新一夜重新掷骰。
+        BOTC_PairClearNightly();
         // 【女巫（65）】（用户 2026-09-21）：只剩 3 名存活 → 她失去能力、诅咒立刻解除；
         //   官方移除时机「黄昏时」：每晚入夜把上一天那份「被诅咒」收掉（她可以每晚重新诅咒同一个人）
         BOTC_WitchSync();
@@ -22805,6 +22816,7 @@ void BOTC_ResetGameVars () {
         g_bansheePower[i] = false;
         g_bansheeSecondNom[i] = false;
         g_bansheeFromBorrow[i] = false;
+        g_recluseKeptFromBorrow[i] = false;
         g_deadKind[i] = 0;
         g_deadByDemon[i] = 0;
         g_deadType[i] = -1;
@@ -36663,6 +36675,17 @@ void BOTC_AttachGrant (int q, int role, bool useNow) {
         BOTC_ActorSync();
         BOTC_ActorRecognize();
     }
+    // 【获得能力 · 晚到当夜立即补唤醒】（钟楼 wiki《获得能力》）：获得进场能力的时机晚于
+    //   规定时机时，能力立即生效结算。此前 AttachGrant 已经把 g_grantDoneNight 清 false、
+    //   g_grantFirstNight 记成当夜，主循环下次 tick 就能按借来角色的夜序选中它；
+    //   唯独「这一夜已被主循环判成【已行动完毕】（g_wakeDone=true）」时，说书人再点主按钮
+    //   只会看到「所有玩家均已行动完毕」，不会重算，这份能力当夜就丢了。
+    //   这里只要当夜有效（夜晚、且这份能力今夜会进唤醒队列），就把 g_wakeDone 复位，
+    //   让主按钮重新变成【唤醒下一个】，下一次 tick 自然按夜序选中并唤醒该座位。
+    //   不强行立即唤醒，是为了尊重夜序优先级（比如教授94之后获得占卜师，仍排在其他夜间行动之后）。
+    if (g_isNight && BOTC_GrantNightOrder(q) > 0 && BOTC_BorrowedWakeAllowed(q, role, g_nightNum == g_grantFirstNight[q])) {
+        g_wakeDone = false;
+    }
 }
 
 // 获得能力时若选到哲学家 / 炼金术士：继续选一层真正生效的能力（第 5 条）。
@@ -39081,7 +39104,10 @@ bool BOTC_PickCogAllowed (int k, int r) {
         return (tm == 1 && r != 14 && r != 38);        // 悟道者：外来者（不含酒鬼 / 疯子）
     }
     if (k == 3) {
-        return (tm == 0 || tm == 1);       // 提线木偶：善良角色
+        // 【提线木偶嵌套防护】（用户 2026-12-14）：百科「认知覆盖」不建议将自我认知覆盖角色
+        //   作为另一认知覆盖的结果。酒鬼(14) / 疯子(38) 虽然也是善良角色，但不能作为
+        //   提线木偶的「以为的身份」，否则会产生嵌套（提线木偶→酒鬼→以为自己是镇民）。
+        return ((tm == 0 || tm == 1) && r != 14 && r != 38);
     }
     return false;
 }
@@ -42278,6 +42304,9 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
         }
         BOTC_BrewerRecClear(seat);
         BOTC_SourceGoneCleanup(seat, false);
+        // 【设置调整·移除回滚】（百科「设置调整」优先级）：带设置调整的角色被换身份移除时，
+        //   提示说书人重新检视配比，避免其设置调整效果残留。
+        BOTC_SettingAdjustRollbackHint(oldR, roleIdx, seat);
         // 【变脸师（117）】（用户 2026-11-10）：变脸期间被真正改身份 → 结束临时变脸，
         //   否则下个夜晚会把说书人刚改的新身份换回原身份。
         if (g_faceShow[seat] > 0) {
@@ -42347,6 +42376,19 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
         BOTC_BoffinClearSource(seat);
         g_levJinxWake[seat] = false;
         g_levJinxLost[seat] = false;
+        // 【杂耍艺人（58）离场】（用户 2026-12-14）：换身份（理发师 / 麻脸巫婆 / 说书人改角等）
+        //   = 原角色离场。他白天公开猜测的记账（g_juggDone / g_juggUsed / g_juggBook）按座位存、
+        //   不跟身份走：不清的话同一座位当天再次变成杂耍艺人时，会错误唤醒并给出过期猜测结果。
+        //   旧身份是杂耍艺人(58) 或这座位借过杂耍艺人能力(g_grantRoleBy==59)时，统一收掉这份账。
+        if (oldR == 58 || g_grantRoleBy[seat] == 59) {
+            g_juggDone[seat] = false;
+            g_juggUsed[seat] = false;
+            g_juggBookN[g_who[seat]] = 0;
+            for (i = 0; i < 5; i += 1) {
+                g_juggBookSeat[(g_who[seat] * 5) + i] = 0;
+                g_juggBookRole[(g_who[seat] * 5) + i] = 0;
+            }
+        }
         // 【心上人 82 / 店小二 136 / 解谜大师 129】（用户 2026-11-11）：离场即清，统一放在
         //   BOTC_SourceGoneCleanup 的 !dying 分支按能力层 + 真值行处理（死亡不清，换身份 / 交换才清），
         //   这里不再重写，避免同一份标记被清两次、也避免店小二离场误清解谜大师的标记。
@@ -45637,6 +45679,14 @@ void BOTC_SourceGoneCleanup (int q, bool dying) {
     if ((r < 0 || r > 174)) {
         return;
     }
+    // 【陌客（15）· 死后能力保留快照】（钟楼 wiki《获得能力》）：
+    //   死亡瞬间若这一格「拥有陌客能力且该能力当时生效」（本人未中毒/醉酒/酒鬼/提线木偶），
+    //   则死后保留陌客伪装；若死亡瞬间能力已失效，则不保留。
+    //   必须在 cleanup 清借用记录（g_grantRoleBy / token 70 / 123）之前打，否则 HasAbility(15) 先翻 false。
+    //   真身陌客不需要这张快照（真身死亡后真陌客本就一直在场，伪装照常）；只给「借来的陌客」打。
+    if (dying && BOTC_HasAbility(q, 15) && BOTC_AbilityWorks(q, 15) && BOTC_SeatTrueRole(q) != 15) {
+        g_recluseKeptFromBorrow[q] = true;
+    }
     // 借来的能力不能按真身 r 回收。占卜师 / 半兽人的标记随能力者死亡撤掉；
     // 解谜大师 / 店小二的醉酒在死亡后保留，非死亡离场仍走下方既有离场清理。
     if (dying && (g_grantRoleBy[q] == 6 || g_grantRoleBy[q] == 108)) {
@@ -47341,6 +47391,9 @@ void BOTC_ClearDeath (int q) {
     g_deadShown[q] = false;
     g_deadPending[q] = false;
     g_bansheeSaid[q] = false;
+    // 【陌客死后保留 · 复活清】（钟楼 wiki《获得能力》）：复活 = 重新进场，
+    //   之前那份「死后保留的陌客伪装」失效，下一次死亡时重新按当时是否生效判定。
+    g_recluseKeptFromBorrow[q] = false;
     // 【复活不恢复死人票】（用户 2026-11-18）：死人票一局只能用一次，复活只收掉「投票标记」，
     //   g_deadVoteUsed 保持原值；下次再死时颜色仍按是否用过判定（用过就是黑叉）。
     BOTC_DeadVoteMarkClear(q);
@@ -48143,6 +48196,24 @@ void BOTC_PairClearSeat (int q) {
     }
     for (ob = 1; ob <= 13; ob += 1) {
         g_pairRole[(ob * 14) + q] = -2;
+    }
+}
+
+// 【跨夜晚清空登记缓存】（用户 2026-12-14）：每一夜开始时调用，让陌客 / 间谍 / 半兽人失足 /
+//   蛊雕蛊毒的伪装判定在新一夜重新掷骰。同一夜晚同一观察者仍沿用缓存（避免单次触发内
+//   反复读取结果不一致），但跨夜晚可以掷出不同结果 ---- 符合钟楼百科「互动干扰」。
+void BOTC_PairClearNightly () {
+    int ob;
+    int q;
+    for (ob = 0; ob <= 13; ob += 1) {
+        for (q = 2; q <= 13; q += 1) {
+            g_pairTeam[(ob * 14) + q] = -1;
+            g_pairAlign[(ob * 14) + q] = -1;
+            g_pairSeen[(ob * 14) + q] = -2;
+            g_pairImp[(ob * 14) + q] = -1;
+            g_pairRole[(ob * 14) + q] = -2;
+            g_pairSubImp[(ob * 14) + q] = -1;
+        }
     }
 }
 
@@ -49085,7 +49156,16 @@ bool BOTC_IsSpyAbility (int q) {
 }
 
 bool BOTC_IsRecluseAbility (int q) {
-    return BOTC_HasAbility(q, 15);
+    // 【陌客（15）· 死后能力保留】（钟楼 wiki《获得能力》）：借到陌客能力的玩家死亡后，
+    //   若死亡瞬间这份获得能力生效，则死后保留陌客伪装；已死且没有现役陌客能力时认这张快照。
+    //   真身陌客死亡不依赖快照（真身一直在场，HasAbility(15) 仍为 true）。
+    if (BOTC_HasAbility(q, 15)) {
+        return true;
+    }
+    if (BOTC_SeatDead(q) && g_recluseKeptFromBorrow[q]) {
+        return true;
+    }
+    return false;
 }
 
 bool BOTC_IsDisguiseAbility (int q) {
@@ -57031,6 +57111,10 @@ void BOTC_AlsaahirSubmit (int p) {
         return;
     }
     BOTC_PmStore(g_teller, "【戏法师】全部爪牙和恶魔均已猜中 → 善良阵营获胜。");
+    // 【钟楼百科 · 特殊胜利失败条件 优先级】（2026-12-14）：戏法师猜中 = 善良特殊胜利。
+    //   side=0（善良胜）在 BOTC_ShowWin 中不会被「同时达成」改写（该改写只对 side≠0 且小怪宝局生效），
+    //   所以即使同一时刻场上满足邪恶常规胜利（只剩 2 人），按百科优先级 ②「特殊胜优先于常规胜」，
+    //   戏法师的善良特殊胜保持不变，符合规则。
     BOTC_ShowWin(0, "戏法师" + BOTC_NameStr(seat) + "准确指出了所有爪牙和恶魔。", "善良阵营立即获胜。");
 }
 
@@ -63720,6 +63804,16 @@ int BOTC_GrantNightOrder (int q) {
         if (role == 22 && first > 1) {
             return BOTC_NoOtherOf(role);
         }
+        // 【痢蛭（100）· 非首夜创造时立即选宿主】（钟楼 wiki《获得能力》）：痢蛭选宿主属于
+        //   「必须立即唤醒」的特殊选择——要先定宿主才能定他每夜刀谁。非首夜才获得痢蛭（麻脸
+        //   巫婆生成 / 食人族吃到 / 说书人赋予）时，NoOtherOf(100)=56 落在恶魔段（41-51）末尾，
+        //   小恶魔(41)已经先刀完人了，宿主还没选上。wiki 要求这类特殊选择立刻唤醒，不等死亡
+        //   行动结算。这里「待选宿主」（BOTC_LleechHostMode：首夜，或还没人带着 120 号标记）
+        //   时把位次提到恶魔段之前（39，<小恶魔41），宿主选定后回到正常 56 位走每夜刀人。
+        //   已选过宿主的不插队（BOTC_LleechHostMode 返回 false），仍按 56 位正常行动。
+        if (role == 100 && first > 1 && BOTC_LleechHostMode(q)) {
+            return 39;
+        }
         // 【掮客（159）】（用户 2026-12-13）：掮客首夜夜序（17）远大于其他夜夜序（6），
         //   食人族等角色获得掮客能力后若走首夜夜序会排到蛊雕（其他夜 13）之后。
         //   掮客每夜都行动（act=1），获得能力后统一按其他夜夜序排，确保掮客在蛊雕之前行动。
@@ -63890,6 +63984,14 @@ void BOTC_ProfessorResolve (int p, int seat) {
     if (g_leftDeadP[g_who[seat]]) {
         BOTC_Notice(g_who[p], "他已经退出游戏了，不能选他。");
         BOTC_PmStore(g_teller, "【教授】" + BOTC_NameStr(p) + " 选了 " + BOTC_NameStr(seat) + "：他已经退出游戏（蓝叉），不能复活，能力已消耗。");
+        BOTC_SkillBtnRender();
+        return;
+    }
+    // 【教授 × 僵怖假死】（用户 2026-12-14）：僵怖第一次死亡后广场显示「已死亡」（红叉），
+    //   但实际仍存活（g_zombFake）。钟楼百科「互动干扰」：假死玩家实际存活，教授不能复活他。
+    //   这里拦截：即使他是镇民且公开红叉，也不打复活标记，告知说书人目标实际存活。
+    if (g_zombFake[seat]) {
+        BOTC_PmStore(g_teller, "【教授】" + BOTC_NameStr(p) + " 选了 " + BOTC_NameStr(seat) + "：他是僵怖假死，实际仍存活，不能复活，能力已消耗。");
         BOTC_SkillBtnRender();
         return;
     }
@@ -73474,6 +73576,8 @@ bool BOTC_CorpseWalkerDeathHook (int q, int row) {
     BOTC_SourceGoneCleanup(q, true);
     BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【赶尸人】" + BOTC_NameStr(q) + " 首次真实死亡，进入活尸：广场显示存活、能力失效，不播报死亡。");
+    // 【涡流 × 活尸】活尸不受涡流干扰：立即移除信息错误 token，避免残留到下一次同步。
+    BOTC_VortoxSync();
     BOTC_CheckWin();
     return true;
 }
@@ -73630,6 +73734,9 @@ void BOTC_LivingCorpseRevive (int q) {
     }
     BOTC_GrimRender(g_teller);
     BOTC_DeclareRender();
+    // 【涡流 × 活尸】活尸消失且玩家复活存活：重新评估涡流信息错误 token。
+    //   此时 g_liveCorpse 已清除，若涡流在场且该座位是镇民，BOTC_VortoxSync 会自动打回 84。
+    BOTC_VortoxSync();
 }
 
 // 活尸最终公开死亡。真实死亡此前已经发生，因此这里只结算“得知死亡”，不重跑死亡时能力。
@@ -73877,6 +73984,8 @@ void BOTC_SkinChoose (int p, int q) {
     BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【画皮】" + BOTC_NameStr(q) + " 进入活尸：真实死亡，广场显示存活；不会在天亮公布。");
     BOTC_PmStore(g_teller, "【画皮】" + BOTC_NameStr(q) + " 下一次即将死亡时，将复活并让画皮重获能力。");
+    // 【涡流 × 活尸】活尸不受涡流干扰：立即移除信息错误 token，避免残留到下一次同步。
+    BOTC_VortoxSync();
     BOTC_CheckWin();
 }
 
@@ -73980,6 +74089,9 @@ void BOTC_EnvoyAnswer (bool changed) {
         g_envoyNight = g_nightNum;
         g_envoyUsed = true;
         g_tokOn[(((g_teller * 14) + seat) * 256) + 194] = true;
+        // 【数学家 × 更换选择目标】（Wiki 规则）：成功改选使生效目标 ≠ 玩家选择目标 → 给该玩家记一格「未正常生效」。
+        //   （BOTC_MalfMark 自带 q<2 与去重守卫，测试自点 p=1 与数学家本人会被自动跳过。）
+        BOTC_MalfMark(p);
         BOTC_PmStore(g_teller, "【使节】已触发：本次能力的一个邪恶目标已改为 " + BOTC_NameStr(seat) + "；今晚不再重复触发。");
     }
     else {
@@ -74143,6 +74255,9 @@ void BOTC_HalfImmortalApply (int p, int slot, int seat) {
     g_miSeat = 0;
     g_miRole = -1;
     DialogSetVisible(g_miDlg, PlayerGroupAll(), false);
+    // 【数学家 × 更换选择目标】（Wiki 规则）：成功改选使生效目标 ≠ 玩家选择目标 → 给该玩家记一格「未正常生效」。
+    //   同一玩家多项改选只记一次（BOTC_MalfMark 自带去重）。
+    BOTC_MalfMark(p);
     BOTC_PmStore(g_teller, "【半仙】已将 " + BOTC_NameStr(p) + " 的第 " + IntToString(slot) + " 个目标改为邪恶玩家 " + BOTC_NameStr(seat) + "。");
     BOTC_GrimRender(g_teller);
     if (BOTC_HalfImmortalMaybePrompt(p)) {
@@ -74322,6 +74437,9 @@ bool BOTC_BrokerRedirect (int p) {
     g_redirectSkip = true;
     g_redirectBy = p;
     g_brokerRedirectedBy = p;
+    // 【数学家 × 更换选择目标】（Wiki 规则）：成功转移使生效目标 ≠ 玩家选择目标 → 给该玩家记一格「未正常生效」。
+    //   同一玩家多项改选只记一次（BOTC_MalfMark 自带去重）。
+    BOTC_MalfMark(p);
     BOTC_PmStore(g_teller, "【掮客】" + BOTC_NameStr(p) + " 的目标由 " + fromName + " 转移为 " + toName + "。");
     return true;
 }
@@ -80344,6 +80462,14 @@ void BOTC_VortoxSync () {
         if (!g_seatOn[q]) {
             continue;
         }
+        // 【涡流 × 活尸】（用户 2026-12-14）：钟楼百科「互动干扰」---- 活尸没有能力，
+        //   不会有能力产生信息，因此不受涡流干扰。活尸身上不打信息错误 token 84；
+        //   活尸消失（来源失效 / 第二次死亡 / 复活）且玩家仍存活时，下一次 BOTC_VortoxSync
+        //   会自动重新打回信息错误 token（因为 BOTC_SeatTeam(q) == 0 且不再是活尸）。
+        if (g_liveCorpse[q]) {
+            g_tokOn[(((g_teller * 14) + q) * 256) + 84] = false;
+            continue;
+        }
         if (on == 1 && BOTC_SeatTeam(q) == 0) {
             BOTC_WudTryTrigger(q, d);
             g_tokOn[(((g_teller * 14) + q) * 256) + 84] = true;
@@ -82833,11 +82959,18 @@ void BOTC_ShowWin (int side, string why1, string why2) {
     //     方古那一刀是「老方古死 + 外来者当场变成新方古」，最近死的确实是恶魔，可新方古还活着
     //     → 这时候判邪恶胜（只剩 2 人）是对的，**不能**被这条改写成善良胜。
     //     所以再加一道 `BOTC_GoodWinNow()`（= 场上没有活着的恶魔；小怪宝那局 = 照看人已死）。
-    if (!g_manualWin && !g_mmExtra && side != 0 && !BOTC_AtheistOn() && BOTC_GoodWinNow() && g_lastDeadSeat >= 2 && g_lastDeadSeat <= 13 && BOTC_SeatDead(g_lastDeadSeat) && BOTC_IsDemonSeat(g_lastDeadSeat)) {
+    //   ⚠ 【钟楼百科 · 特殊胜利失败条件 优先级修正】（2026-12-14）：这条改写**只在小怪宝局（g_lmOn）生效**。
+    //     百科优先级：① 照看小怪宝的人作为最后恶魔死亡 → 善良胜（最高）；
+    //     ② 一方特殊胜利优先于另一方常规胜利；双方特殊胜利 → 善良胜；
+    //     ③ 双方常规胜利 → 善良胜。
+    //     普通局里「最后恶魔死亡」同时触发邪恶特殊胜利（如镜像双子善良恶魔被处决 → 邪恶特胜）时，
+    //     按优先级 ② 特殊胜应优先于常规胜，**不应**被这里改写成善良胜。
+    //     只有小怪宝局的「照看人死亡」才属于优先级 ①，需要强制改写为善良胜。
+    if (!g_manualWin && !g_mmExtra && side != 0 && g_lmOn && !BOTC_AtheistOn() && BOTC_GoodWinNow() && g_lastDeadSeat >= 2 && g_lastDeadSeat <= 13 && BOTC_SeatDead(g_lastDeadSeat) && BOTC_IsDemonSeat(g_lastDeadSeat)) {
         side = 0;
         why1 = "镇民们找出并处决了所有恶魔！";
         why2 = "";
-        BOTC_PmStore(g_teller, "【胜负】双方同时达成胜利条件 → 按规则优先判**善良胜**。");
+        BOTC_PmStore(g_teller, "【胜负】双方同时达成胜利条件 → 按百科优先级①（小怪宝照看人死亡）判**善良胜**。");
     }
     // 【异端分子(101)】（用户 2026-10-04）：官方口径 —— 有生效的异端分子 → **胜负对调**（死后仍然生效）。
     //   放在 BOTC_ShowWin 里 = **所有自动结算的阵营胜负自动全覆盖**（用户 2026-10-04 明确要求「特殊胜利也要」）：
@@ -87016,6 +87149,7 @@ void BOTC_SeatSwap (int x, int y) {
     bb = g_bansheePower[x]; g_bansheePower[x] = g_bansheePower[y]; g_bansheePower[y] = bb;
     bb = g_bansheeSecondNom[x]; g_bansheeSecondNom[x] = g_bansheeSecondNom[y]; g_bansheeSecondNom[y] = bb;
     bb = g_bansheeFromBorrow[x]; g_bansheeFromBorrow[x] = g_bansheeFromBorrow[y]; g_bansheeFromBorrow[y] = bb;
+    bb = g_recluseKeptFromBorrow[x]; g_recluseKeptFromBorrow[x] = g_recluseKeptFromBorrow[y]; g_recluseKeptFromBorrow[y] = bb;
     t = g_bnestRoleBy[x]; g_bnestRoleBy[x] = g_bnestRoleBy[y]; g_bnestRoleBy[y] = t;
     bb = g_bnestChosenBy[x]; g_bnestChosenBy[x] = g_bnestChosenBy[y]; g_bnestChosenBy[y] = bb;
     t = g_bnestFirstNight[x]; g_bnestFirstNight[x] = g_bnestFirstNight[y]; g_bnestFirstNight[y] = t;
@@ -87187,6 +87321,9 @@ void BOTC_TellerHandover (int p, int seat) {
     b = g_bansheeFromBorrow[posOld];
     g_bansheeFromBorrow[posOld] = g_bansheeFromBorrow[seat];
     g_bansheeFromBorrow[seat] = b;
+    b = g_recluseKeptFromBorrow[posOld];
+    g_recluseKeptFromBorrow[posOld] = g_recluseKeptFromBorrow[seat];
+    g_recluseKeptFromBorrow[seat] = b;
     t = g_bnestRoleBy[posOld];
     g_bnestRoleBy[posOld] = g_bnestRoleBy[seat];
     g_bnestRoleBy[seat] = t;
@@ -106879,6 +107016,12 @@ int BOTC_MarionetteFakeRole (int self) {
             if ((r < 0 || r > 174) || r == self) {
                 continue;
             }
+            // 【提线木偶嵌套防护】（用户 2026-12-14）：百科「认知覆盖」不建议将自我认知覆盖角色
+            //   作为另一认知覆盖的结果。兜底放宽到外来者时，酒鬼(14) 是外来者但不能被选为
+            //   提线木偶的「以为的身份」；疯子(38) 虽是外来者也排除，防止嵌套。
+            if (r == 14 || r == 38) {
+                continue;
+            }
             if (BOTC_RoleTeam(r) != team) {
                 continue;
             }
@@ -108105,6 +108248,8 @@ void BOTC_Deal () {
     int mrTotal;                   // 【提线木偶竞选归类】候选座位的总权重
     int mrSc;                      // 【提线木偶竞选归类】加权抽签的滚动值
     int sentAdj;                   // 【哨兵（88）】：这一局实际生效的 -1 / 0 / +1
+    int ocAdj;                     // 【设置调整·差值累加】（百科「设置调整」优先级）：所有基础配置变动的外来者差值
+    int tcAdj;                     // 【设置调整·差值累加】（百科「设置调整」优先级）：所有基础配置变动的镇民差值
     bool xaanOut;                  // 【限（147）】：爪牙里有他 → 外来者数量同样任意
     bool hasOld;                   // 【麻脸巫婆（67）】：局内是否有总场数 >= 20 的玩家
     bool hasOldGood;               // 【失忆者（73）】：善良座位里是否有总场数 >= 20 的玩家
@@ -108609,46 +108754,50 @@ void BOTC_Deal () {
             }
         }
     }
-    // 男爵能力：两名镇民替换为两名外来者
+    // 【设置调整·差值累加】（百科「设置调整」优先级）：所有基础配置变动先累计 ocAdj/tcAdj，
+    //   最后一次性 clamp 再应用，避免多条调整叠加时中间状态出现负外来者，与百科
+    //   「先加总所有变化、再判断外来者数量区间」的顺序对齐。
+    ocAdj = 0;
+    tcAdj = 0;
     if (baron == 1) {
-        tc = tc - 2;
-        oc = oc + 2;
+        ocAdj = ocAdj + 2;
+        tcAdj = tcAdj - 2;
         BOTC_PmStore(g_teller, "【配比】男爵在场 → 外来者 +2、镇民 -2。");
     }
     // 教父（39）：严格按本局方向执行 -1 或 +1，不再因低人数静默变成不调整。
     if (godfather == 1) {
         if (g_gfPlus) {
-            tc = tc - 1;
-            oc = oc + 1;
+            ocAdj = ocAdj + 1;
+            tcAdj = tcAdj - 1;
             BOTC_PmStore(g_teller, "【配比】教父在场 → 外来者 +1、镇民 -1。");
         }
         else {
-            oc = oc - 1;
-            tc = tc + 1;
+            ocAdj = ocAdj - 1;
+            tcAdj = tcAdj + 1;
             BOTC_PmStore(g_teller, "【配比】教父在场 → 外来者 -1、镇民 +1。");
         }
     }
     // 【方古（68）/ 亡骨魔（69）/ 饕餮（154）】强制设置修正
     if (demonPick == 68) {
-        tc = tc - 1;
-        oc = oc + 1;
+        ocAdj = ocAdj + 1;
+        tcAdj = tcAdj - 1;
         BOTC_PmStore(g_teller, "【配比】方古在场 → 外来者 +1、镇民 -1。");
     }
     if (demonPick == 69) {
-        oc = oc - 1;
-        tc = tc + 1;
+        ocAdj = ocAdj - 1;
+        tcAdj = tcAdj + 1;
         BOTC_PmStore(g_teller, "【配比】亡骨魔在场 → 外来者 -1、镇民 +1。");
     }
     if (demonPick == 154) {
-        tc = tc - 1;
-        oc = oc + 1;
+        ocAdj = ocAdj + 1;
+        tcAdj = tcAdj - 1;
         BOTC_PmStore(g_teller, "【配比】饕餮在场 → 外来者 +1、镇民 -1。");
     }
     // 【赶尸人（126）】：[-1 外来者]
     // 【设置调整只认真身】（用户 2026-11-12）：以为自己是赶尸人的不触发
     if (BOTC_SeatOfRole(126) >= 2) {
-        oc = oc - 1;
-        tc = tc + 1;
+        ocAdj = ocAdj - 1;
+        tcAdj = tcAdj + 1;
         BOTC_PmStore(g_teller, "【配比】赶尸人在场 → 外来者 -1、镇民 +1。");
     }
     // 【小怪宝（112）】（用户 2026-10-10）：随机发牌抽到小怪宝 → **把他移除**，那一格（恶魔位）改发一个爪牙；
@@ -108730,8 +108879,8 @@ void BOTC_Deal () {
                 balloon = 0;              // 不把气球驾驶员钉进场，纯随机名额为准
             }
             else {
-                tc = tc - 1;
-                oc = oc + 1;
+                ocAdj = ocAdj + 1;
+                tcAdj = tcAdj - 1;
                 BOTC_PmStore(g_teller, "【配比】气球驾驶员在场 → 外来者 +1、镇民 -1。");
             }
         }
@@ -108743,9 +108892,9 @@ void BOTC_Deal () {
         if (demonPick == 135 || demonPick == 111 || BOTC_SeatOfRole(147) >= 2) {
             BOTC_PmStore(g_teller, "【配比】卡扎力 / 堤丰之首 / 限在场 → 外来者数量保持随机 0..4，隐士的 -1 不额外叠加。");
         }
-        else if (oc > 0) {
-            oc = oc - 1;
-            tc = tc + 1;
+        else {
+            ocAdj = ocAdj - 1;
+            tcAdj = tcAdj + 1;
             BOTC_PmStore(g_teller, "【配比】隐士在场 → 外来者 -1、镇民 +1。");
         }
     }
@@ -108764,8 +108913,8 @@ void BOTC_Deal () {
             g_sentSeeded = true;
         }
         sentAdj = g_sentAdjust;
-        tc = tc - sentAdj;
-        oc = oc + sentAdj;
+        ocAdj = ocAdj + sentAdj;
+        tcAdj = tcAdj - sentAdj;
         if (sentAdj > 0) {
             BOTC_PmStore(g_teller, "【配比】哨兵在场 → 外来者 +1、镇民 -1。");
         }
@@ -108776,6 +108925,10 @@ void BOTC_Deal () {
             BOTC_PmStore(g_teller, "【配比】哨兵在场 → 外来者数量不变。");
         }
     }
+    // 【设置调整·统一应用差值】：所有基础配置变动已累计到 ocAdj/tcAdj，这里一次性应用，
+    //   避免中间状态 oc < 0 后再被 clamp 回 0 时丢失部分调整；百科要求先加总再判断区间。
+    oc = oc + ocAdj;
+    tc = tc + tcAdj;
     // 角色设置修正之后不再做 4 → 3 / >4 → 4 收敛；军团与任意数量恶魔另走自己的规则。
     xaanOut = (BOTC_SeatOfRole(147) >= 2);
     // 【卡扎力（135）/ 堤丰之首（111）/ 限（147）· 任意数量外来者】（用户 2026-11-14 / 2026-12-11）：
@@ -111132,6 +111285,30 @@ bool BOTC_BoardHasRole (int r) {
         }
     }
     return false;
+}
+
+// 【设置调整·移除回滚】（百科「设置调整」优先级）：当带设置调整的角色（男爵/教父/方古/亡骨魔/
+//   饕餮/赶尸人/气球驾驶员/隐士/哨兵）被换身份移除时，提示说书人重新检视当前配比，
+//   避免其设置调整效果残留。新身份若也带设置调整，按百科优先级在夜间/白天由对应角色逻辑结算。
+void BOTC_SettingAdjustRollbackHint (int oldR, int newR, int seat) {
+    bool oldHas;
+    bool newHas;
+    oldHas = false;
+    newHas = false;
+    if (oldR == 20 || oldR == 39 || oldR == 68 || oldR == 69 || oldR == 154
+            || oldR == 126 || oldR == 72 || oldR == 174 || oldR == 88) {
+        oldHas = true;
+    }
+    if (newR == 20 || newR == 39 || newR == 68 || newR == 69 || newR == 154
+            || newR == 126 || newR == 72 || newR == 174 || newR == 88) {
+        newHas = true;
+    }
+    if (oldHas && !newHas) {
+        BOTC_PmStore(g_teller, "【设置调整】" + BOTC_NameStr(seat) + " 的「" + g_roleName[oldR] + "」是带设置调整的角色，现已移除；请重新检视本局外来者/镇民配比，必要时手动调整。");
+    }
+    else if (oldHas && newHas) {
+        BOTC_PmStore(g_teller, "【设置调整】" + BOTC_NameStr(seat) + " 从「" + g_roleName[oldR] + "」改为「" + g_roleName[newR] + "」，两者均带设置调整；请确认当前配比是否需要按百科优先级重新结算。");
+    }
 }
 
 
