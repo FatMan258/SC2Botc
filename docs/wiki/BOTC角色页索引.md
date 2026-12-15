@@ -16,7 +16,7 @@
 ## 状态汇总
 
 - 脚本已定义索引：`179` 个（`0..178`，含 143–146 占位与 173/175 规则型奇遇）。
-- 已有角色规格：`91` 个。
+- 已有角色规格：`101` 个。
 - wiki 已登记且已接入：`173` 个。
 - wiki 已登记但未接入：`61` 个。
 
@@ -133,10 +133,10 @@
 | 月之子 | Moonchild | 外来者 | — | 36 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9C%88%E4%B9%8B%E5%AD%90 |
 | 莽夫 | Goon | 外来者 | — | 37 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%8E%BD%E5%A4%AB |
 | 疯子 | Lunatic | 外来者 | — | 38 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%96%AF%E5%AD%90 |
-| 畸形秀演员 | Mutant | 外来者 | — | 60 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%95%B8%E5%BD%A2%E7%A7%80%E6%BC%94%E5%91%98 |
-| 心上人 | Sweetheart | 外来者 | — | 61 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%BF%83%E4%B8%8A%E4%BA%BA |
-| 理发师 | Barber | 外来者 | — | 62 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%90%86%E5%8F%91%E5%B8%88 |
-| 呆瓜 | Klutz | 外来者 | — | 63 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%91%86%E7%93%9C |
+| 畸形秀演员 | Mutant | 外来者 | — | 60 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%95%B8%E5%BD%A2%E7%A7%80%E6%BC%94%E5%91%98 |
+| 心上人 | Sweetheart | 外来者 | — | 61 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%BF%83%E4%B8%8A%E4%BA%BA |
+| 理发师 | Barber | 外来者 | — | 62 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%90%86%E5%8F%91%E5%B8%88 |
+| 呆瓜 | Klutz | 外来者 | — | 63 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%91%86%E7%93%9C |
 | 告密者 | Snitch | 外来者 | — | 92 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%91%8A%E5%AF%86%E8%80%85 |
 | 解谜大师 | Puzzlemaster | 外来者 | — | 109 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%A7%A3%E8%B0%9C%E5%A4%A7%E5%B8%88 |
 | 狂热者 | Zealot | 外来者 | — | 110 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%8B%82%E7%83%AD%E8%80%85 |
@@ -168,10 +168,10 @@
 | 魔鬼代言人 | Devil's Advocate | 爪牙 | — | 40 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%AD%94%E9%AC%BC%E4%BB%A3%E8%A8%80%E4%BA%BA |
 | 刺客 | Assassin | 爪牙 | — | 41 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%88%BA%E5%AE%A2 |
 | 主谋 | Mastermind | 爪牙 | — | 42 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%B8%BB%E8%B0%8B |
-| 镜像双子 | Evil Twin | 爪牙 | — | 64 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%95%9C%E5%83%8F%E5%8F%8C%E5%AD%90 |
-| 女巫 | Witch | 爪牙 | — | 65 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A5%B3%E5%B7%AB |
-| 洗脑师 | Cerenovus | 爪牙 | — | 66 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B4%97%E8%84%91%E5%B8%88 |
-| 麻脸巫婆 | Pit-Hag | 爪牙 | — | 67 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%BA%BB%E8%84%B8%E5%B7%AB%E5%A9%86 |
+| 镜像双子 | Evil Twin | 爪牙 | — | 64 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%95%9C%E5%83%8F%E5%8F%8C%E5%AD%90 |
+| 女巫 | Witch | 爪牙 | — | 65 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A5%B3%E5%B7%AB |
+| 洗脑师 | Cerenovus | 爪牙 | — | 66 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B4%97%E8%84%91%E5%B8%88 |
+| 麻脸巫婆 | Pit-Hag | 爪牙 | — | 67 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%BA%BB%E8%84%B8%E5%B7%AB%E5%A9%86 |
 | 哥布林 | Goblin | 爪牙 | — | 99 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%93%A5%E5%B8%83%E6%9E%97 |
 | 寡妇 | Widow | 爪牙 | — | 75 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%AF%A1%E5%A6%87 |
 | 街头风琴手 | Organ Grinder | 爪牙 | — | 140 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%A1%97%E5%A4%B4%E9%A3%8E%E7%90%B4%E6%89%8B |
@@ -205,8 +205,8 @@
 | 普卡 | Pukka | 恶魔 | — | 44 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%99%AE%E5%8D%A1 |
 | 沙巴洛斯 | Shabaloth | 恶魔 | — | 45 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B2%99%E5%B7%B4%E6%B4%9B%E6%96%AF |
 | 珀 | Po | 恶魔 | — | 46 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%8F%80 |
-| 方古 | Fang Gu | 恶魔 | — | 68 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%96%B9%E5%8F%A4 |
-| 亡骨魔 | Vigormortis | 恶魔 | — | 69 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BA%A1%E9%AA%A8%E9%AD%94 |
+| 方古 | Fang Gu | 恶魔 | — | 68 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%96%B9%E5%8F%A4 |
+| 亡骨魔 | Vigormortis | 恶魔 | — | 69 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BA%A1%E9%AA%A8%E9%AD%94 |
 | 诺-达鲺 | No Dashii | 恶魔 | — | 70 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%AF%BA-%E8%BE%BE%E9%B2%BA |
 | 涡流 | Vortox | 恶魔 | — | 71 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B6%A1%E6%B5%81 |
 | 奥赫 | Ojo | 恶魔 | — | 134 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A5%A5%E8%B5%AB |
