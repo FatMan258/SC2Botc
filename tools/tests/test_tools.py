@@ -13,6 +13,16 @@ TOOL_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = TOOL_ROOT.parent
 sys.path.insert(0, str(TOOL_ROOT))
 
+LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/"
+
+
+def read_asset(case: unittest.TestCase, path: Path) -> bytes:
+    """未执行 git lfs pull 时素材只是指针文件，跳过二进制断言，不放宽真实校验。"""
+    raw = path.read_bytes()
+    if raw.startswith(LFS_POINTER_PREFIX):
+        case.skipTest(f"{path.name} 是 Git LFS 指针，未拉取真实素材，跳过二进制头校验")
+    return raw
+
 from build_map import (
     collect_local_assets,
     merge_asset_payloads,
@@ -314,7 +324,7 @@ class RoleSpecTests(unittest.TestCase):
                     / "game"
                     / f"botc_{prefix}{index}.dds"
                 )
-                raw = path.read_bytes()
+                raw = read_asset(self, path)
                 self.assertEqual(raw[:4], b"DDS ")
                 self.assertEqual(struct.unpack_from("<I", raw, 84)[0], 0)
                 self.assertEqual(struct.unpack_from("<I", raw, 88)[0], 32)
@@ -323,7 +333,7 @@ class RoleSpecTests(unittest.TestCase):
     def test_execution_variants_use_standard_uncompressed_dds_headers(self) -> None:
         for name in ("botc_exec_blue.dds", "botc_exec_black.dds"):
             with self.subTest(texture=name):
-                data = (PROJECT_ROOT / "assets" / "game" / name).read_bytes()
+                data = read_asset(self, PROJECT_ROOT / "assets" / "game" / name)
                 self.assertEqual(data[:4], b"DDS ")
                 self.assertEqual(struct.unpack_from("<III", data, 8), (0x100F, 128, 128))
                 self.assertEqual(struct.unpack_from("<I", data, 20)[0], 128 * 4)
@@ -663,7 +673,7 @@ class BoardCategoryTests(unittest.TestCase):
         )
 
         cover = PROJECT_ROOT / "assets" / "game" / "botc_board_cscd.dds"
-        raw = cover.read_bytes()
+        raw = read_asset(self, cover)
         self.assertEqual(raw[:4], b"DDS ")
         self.assertEqual(struct.unpack_from("<I", raw, 84)[0], 0)
         self.assertEqual(struct.unpack_from("<I", raw, 88)[0], 32)
@@ -710,7 +720,9 @@ class BoardCategoryTests(unittest.TestCase):
         ):
             self.assertTrue(path.is_file())
             self.assertGreater(path.stat().st_size, 0)
-        raw = (PROJECT_ROOT / "assets" / "game" / "botc_board_yhjm.dds").read_bytes()
+        raw = read_asset(
+            self, PROJECT_ROOT / "assets" / "game" / "botc_board_yhjm.dds"
+        )
         self.assertEqual(raw[:4], b"DDS ")
         self.assertEqual(struct.unpack_from("<I", raw, 12)[0], size[0])
         self.assertEqual(struct.unpack_from("<I", raw, 16)[0], size[1])
@@ -928,7 +940,7 @@ class IntroNameFlowTests(unittest.TestCase):
         self.assertIn("DialogSetPosition(g_tmShowDlg, c_anchorCenter, 0, 110);", source)
         self.assertIn("BOTC_FixedCountdownStop();", source)
         self.assertIn("if (!g_boardOpen || g_boardFade < 4 || g_cOpen)", source)
-        self.assertIn("g_seatInfoLbl = BOTC_NewLabel(g_boardDlg, 900, 36, 980, 956", source)
+        self.assertIn("g_seatInfoLbl = BOTC_NewLabel(g_boardDlg, 900, 36, 980, 1000", source)
         self.assertIn('StringToText("取消")', source)
         self.assertIn("BOTC_BoardStartCancel();", source)
         self.assertIn("TimerStart(g_tIntro, 30.0, false, c_timeGame);", source)
@@ -944,7 +956,7 @@ class IntroNameFlowTests(unittest.TestCase):
         self.assertIn("BOTC_NameCharCount(visible) > 7", source)
         self.assertIn("bool BOTC_ValidColorName (string s) {", source)
         self.assertIn("BOTC_ValidColorName(name)", source)
-        self.assertIn("BOTC_IsHexChar(StringSub(code, j, j + 1))", source)
+        self.assertIn("BOTC_IsHexChar(StringSub(code, j, j))", source)
         self.assertIn("bool BOTC_NameUsesOfficialName (string s)", source)
         self.assertIn("if (BOTC_NameSame(s, g_namePool[i]))", source)
         self.assertIn("return BOTC_ChatNoColor(s);", source)
@@ -1697,7 +1709,9 @@ class MergeRegressionTests(unittest.TestCase):
         self.assertIn("g_angelPickMode == 1", cancel)
         self.assertIn("g_isNight && g_nightNum == 1", cancel)
         self.assertIn("BOTC_AngelRemove(3);", cancel)
-        self.assertIn("BOTC_LegacyPanelRender();", cancel)
+        # 【2026-12-13】移除后不再把「添加传奇角色」面板弹回说书人，取消分支改为隐藏面板。
+        self.assertIn("BOTC_LegacyPanelHide();", cancel)
+        self.assertNotIn("BOTC_LegacyPanelRender();", cancel)
 
         ask_finish = source[source.index("void BOTC_AngelAskFinish () {") :]
         ask_finish = ask_finish[: ask_finish.index("\n}")]

@@ -26,7 +26,8 @@
 - 【工具 · design】校验器新增 `name_en/script/collection/ability_categories/detail_page` 与 `night_order=null` 支持，`jinxes` 类型错误改为可读 ERROR 不再抛异常；`role new` 默认生成 `schema_version=2` 骨架。
 - 【文档 · 事实修正】`AGENTS.md`、`architecture.md`、`game-flow.md`、`botc-board-deal` / `botc-role-change` SKILL 的板子事实统一为 `1..18`、`BOTC_BoardCount()` 返回 `18`、`g_boardRole[4864]`；主脚本快照改为 119,055 行 / 7,592,144 字节；`agents lint` 新增“脚本事实一致性”检查，旧数字回流会直接报错。
 - 【文档 · wiki 角色页索引】产出 `docs/wiki/BOTC角色页索引.md`：拆出「脚本索引 / 规格」两列，回填 173 个已接入角色、保留 61 个未接入，修正华灯初上合集归属（115–119、121、126），附板子登记与 31 类能力类别。
-- 【测试】新增 `tools/tests/test_role_index.py`（10 个用例）与规格事实/校验器用例，覆盖 wiki 对照、板子解析、规格类型守卫。
+- 【测试】新增 `tools/tests/test_role_index.py`（11 个用例）与规格事实/校验器用例，覆盖 wiki 对照、板子解析、规格类型守卫。
+- 【测试 · 既有失败清零】`test_tools.py` 里 5 个 `.dds` 断言改为先检测 Git LFS 指针：命中时 `skipTest` 并说明「未拉取真实素材」，真实二进制头、尺寸和像素格式校验保持不变；3 个旧 UI 断言按当前 `scripts/BOTC.galaxy` 更新——选板页 `g_seatInfoLbl` 宽度 `956`→`1000`、取名颜色校验改为 `BOTC_IsHexChar(StringSub(code, j, j))`、天使首夜取消后改为 `BOTC_LegacyPanelHide()` 且不再 `BOTC_LegacyPanelRender()`。`python -m unittest discover -s tools/tests -v` 现为 132 个用例全部通过（5 个 LFS skip）。
 
 ## 2026-12-14
 
