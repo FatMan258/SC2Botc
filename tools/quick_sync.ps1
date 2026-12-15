@@ -15,6 +15,23 @@ function Invoke-Botc {
     }
 }
 
+function Remove-StaleTestMaps {
+    param([string]$Directory, [string]$Prefix)
+    $today = Get-Date -Format "yyyyMMdd"
+    $pattern = "^$([Regex]::Escape($Prefix))_(\d{8})-\d{6}\.SC2Map$"
+    Get-ChildItem -LiteralPath $Directory -File |
+        Where-Object { $_.Name -match $pattern -and $Matches[1] -lt $today } |
+        ForEach-Object {
+            try {
+                [IO.File]::Delete($_.FullName)
+                Write-Host "已清理旧测试地图：$($_.Name)" -ForegroundColor DarkGray
+            }
+            catch {
+                Write-Host "旧测试地图正被占用，暂未清理：$($_.Name)" -ForegroundColor Yellow
+            }
+        }
+}
+
 try {
     $output = $null
     Write-Host "== BOTC 一键同步与构建 ==" -ForegroundColor Cyan
@@ -57,19 +74,7 @@ try {
     New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
     $output = Join-Path $outputDir "$prefix`_$stamp.SC2Map"
 
-    $oldSyncMaps = @(
-        Get-ChildItem -LiteralPath $outputDir -Filter "$prefix`_*.SC2Map" |
-            Sort-Object LastWriteTime -Descending
-    )
-    foreach ($oldSyncMap in ($oldSyncMaps | Select-Object -Skip 1)) {
-        try {
-            [IO.File]::Delete($oldSyncMap.FullName)
-            Write-Host "构建前已清理旧同步地图：$($oldSyncMap.Name)" -ForegroundColor DarkGray
-        }
-        catch {
-            Write-Host "旧同步地图正被占用，暂未清理：$($oldSyncMap.Name)" -ForegroundColor Yellow
-        }
-    }
+    Remove-StaleTestMaps -Directory $outputDir -Prefix $prefix
     $driveName = [IO.Path]::GetPathRoot($outputDir).Substring(0, 1)
     $drive = Get-PSDrive -Name $driveName
     $minimumFreeBytes = 250MB
@@ -85,21 +90,6 @@ try {
         "--split-script"
     )
     Invoke-Botc @("inspect", $output)
-
-    $oldOutputs = @(
-        Get-ChildItem -LiteralPath $outputDir -Filter "$prefix`_*.SC2Map" |
-            Sort-Object LastWriteTime -Descending |
-            Select-Object -Skip 2
-    )
-    foreach ($oldOutput in $oldOutputs) {
-        try {
-            [IO.File]::Delete($oldOutput.FullName)
-            Write-Host "已清理旧同步地图：$($oldOutput.Name)" -ForegroundColor DarkGray
-        }
-        catch {
-            Write-Host "旧同步地图正被占用，暂未清理：$($oldOutput.Name)" -ForegroundColor Yellow
-        }
-    }
 
     Write-Host "[5/5] 完成" -ForegroundColor Green
     Write-Host "测试地图：$output" -ForegroundColor Green

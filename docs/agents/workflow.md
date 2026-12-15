@@ -95,6 +95,8 @@ tools/botc.cmd build --private-mode test
 - 基础地图不得被原地修改；每次输出新的构建地图。
 - 默认分离脚本模式：包内 `MapScript.galaxy` 只保留 `include "BOTC_CustomLogic"`，逻辑写入包内成员 `BOTC_CustomLogic.galaxy`。这样不会把新脚本与基础图中残留的旧外部成员混成两份，避免地图载入后整套脚本静默失效。
 - `tools/quick_sync.ps1`、CI 同样使用分离脚本模式；如需兼容旧流程，可显式传入 `--inline-script`。分离成员由 `scripts/BOTC.galaxy` 在构建时生成，仓库中没有独立的 `BOTC_CustomLogic.galaxy` 源文件。
+- 每次生成测试地图后自动清理当天之前的旧测试地图：`build` 清理输出所在的受管目录（默认 `work/`），`test` 清理 `work/test/`，`tools/quick_sync.ps1` 清理 `Maps\Test`（可用 `BOTC_SYNC_OUTPUT_DIR` 覆盖）。
+- 清理只认本工具的固定命名（`血染钟楼_build_` / `botc-test-` / `BOTC_sync_` 前缀加 `yyyyMMdd-HHmmss.SC2Map`）并限定在受管目录内，先打印待清理清单、再报告删除数量与失败项；当天生成的地图保留，`base/`、源码、正式地图和用户手放的文件不动。实现在 `tools/map_cleanup.py`。
 
 ### 3.2 UI 与依赖
 

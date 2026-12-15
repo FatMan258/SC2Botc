@@ -66,6 +66,13 @@ tools/botc.cmd role index --check
   `--fast` 只用于快速迭代，交付前仍须运行完整 `check`。
 - **默认不自动构建地图**：代码修改后不执行 `build`、不生成测试地图；
   只有用户明确要求构建、实测或发布时，才执行相应的 `build` / `inspect` / `test`。
+- **测试地图只保留当天**：`build`（`work/`）、`test`（`work/test/`）和
+  `tools/quick_sync.ps1`（`Maps\Test`）每次生成测试地图后，
+  由 `tools/map_cleanup.py` 清理同一受管目录中日期早于今天、
+  且命中 `血染钟楼_build_` / `botc-test-` / `BOTC_sync_` 前缀加
+  `yyyyMMdd-HHmmss.SC2Map` 命名的旧测试地图；目录与命名必须同时命中，
+  先打印待清理清单、再打印删除数量与失败项，当天地图保留，
+  `base/`、源码、正式地图和用户手放的文件一律不动。
 - `selftest` 运行工具单元测试；`index` 生成函数定义索引；
   `agents lint` 检查本文行数、必需文档、链接、命令和导航符号。
 - 涉及角色规格时另运行
