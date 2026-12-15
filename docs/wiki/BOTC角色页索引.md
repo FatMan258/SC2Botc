@@ -16,7 +16,7 @@
 ## 状态汇总
 
 - 脚本已定义索引：`179` 个（`0..178`，含 143–146 占位与 173/175 规则型奇遇）。
-- 已有角色规格：`101` 个。
+- 已有角色规格：`111` 个。
 - wiki 已登记且已接入：`173` 个。
 - wiki 已登记但未接入：`61` 个。
 
@@ -68,8 +68,8 @@
 | 唱诗男孩 | Choirboy | 镇民 | — | 108 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%94%B1%E8%AF%97%E7%94%B7%E5%AD%A9 |
 | 传教士 | Preacher | 镇民 | — | 103 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BC%A0%E6%95%99%E5%A3%AB |
 | 村夫 | Village Idiot | 镇民 | — | 105 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9D%91%E5%A4%AB |
-| 工程师 | Engineer | 镇民 | — | 78 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%B7%A5%E7%A8%8B%E5%B8%88 |
-| 贵族 | Noble | 镇民 | — | 76 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%B4%B5%E6%97%8F |
+| 工程师 | Engineer | 镇民 | — | 78 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%B7%A5%E7%A8%8B%E5%B8%88 |
+| 贵族 | Noble | 镇民 | — | 76 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%B4%B5%E6%97%8F |
 | 公主 | Princess | 镇民 | — | — | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%85%AC%E4%B8%BB |
 | 国王 | King | 镇民 | — | 104 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%9B%BD%E7%8E%8B |
 | 将军 | General | 镇民 | — | 96 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%B0%86%E5%86%9B |
@@ -77,21 +77,21 @@
 | 魔术师 | Magician | 镇民 | — | 136 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%AD%94%E6%9C%AF%E5%B8%88 |
 | 农夫 | Farmer | 镇民 | — | 80 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%86%9C%E5%A4%AB |
 | 女祭司 | High Priestess | 镇民 | — | 125 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A5%B3%E7%A5%AD%E5%8F%B8 |
-| 气球驾驶员 | Balloonist | 镇民 | — | 72 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B0%94%E7%90%83%E9%A9%BE%E9%A9%B6%E5%91%98 |
+| 气球驾驶员 | Balloonist | 镇民 | — | 72 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B0%94%E7%90%83%E9%A9%BE%E9%A9%B6%E5%91%98 |
 | 骑士 | Knight | 镇民 | — | 122 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%AA%91%E5%A3%AB |
 | 赏金猎人 | Bounty Hunter | 镇民 | — | 90 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%B5%8F%E9%87%91%E7%8C%8E%E4%BA%BA |
-| 失忆者 | Amnesiac | 镇民 | — | 73 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A4%B1%E5%BF%86%E8%80%85 |
-| 食人族 | Cannibal | 镇民 | — | 74 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%A3%9F%E4%BA%BA%E6%97%8F |
+| 失忆者 | Amnesiac | 镇民 | — | 73 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A4%B1%E5%BF%86%E8%80%85 |
+| 食人族 | Cannibal | 镇民 | — | 74 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%A3%9F%E4%BA%BA%E6%97%8F |
 | 事务官 | Steward | 镇民 | — | 142 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BA%8B%E5%8A%A1%E5%AE%98 |
 | 守夜人 | Nightwatchman | 镇民 | — | 128 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%AE%88%E5%A4%9C%E4%BA%BA |
 | 无神论者 | Atheist | 镇民 | — | 83 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%97%A0%E7%A5%9E%E8%AE%BA%E8%80%85 |
 | 戏法师 | Alsaahir | 镇民 | — | 149 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%88%8F%E6%B3%95%E5%B8%88 |
 | 小精灵 | Pixie | 镇民 | — | 91 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%B0%8F%E7%B2%BE%E7%81%B5 |
 | 修行者 | Shugenja | 镇民 | — | 114 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BF%AE%E8%A1%8C%E8%80%85 |
-| 巡山人 | Huntsman | 镇民 | — | 77 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%B7%A1%E5%B1%B1%E4%BA%BA |
+| 巡山人 | Huntsman | 镇民 | — | 77 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%B7%A1%E5%B1%B1%E4%BA%BA |
 | 异教领袖 | Cult Leader | 镇民 | — | 106 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%BC%82%E6%95%99%E9%A2%86%E8%A2%96 |
 | 罂粟种植者 | Poppy Grower | 镇民 | — | 86 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%BD%82%E7%B2%9F%E7%A7%8D%E6%A4%8D%E8%80%85 |
-| 渔夫 | Fisherman | 镇民 | — | 79 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B8%94%E5%A4%AB |
+| 渔夫 | Fisherman | 镇民 | — | 79 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B8%94%E5%A4%AB |
 | 杂技演员 | Acrobat | 镇民 | — | 129 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9D%82%E6%8A%80%E6%BC%94%E5%91%98 |
 | 半仙 | Banxian | 镇民 | — | 158 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%8D%8A%E4%BB%99 |
 | 变脸师 | Face Changer | 镇民 | — | 117 | — | 华灯初上 | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%8F%98%E8%84%B8%E5%B8%88 |
@@ -173,7 +173,7 @@
 | 洗脑师 | Cerenovus | 爪牙 | — | 66 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B4%97%E8%84%91%E5%B8%88 |
 | 麻脸巫婆 | Pit-Hag | 爪牙 | — | 67 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%BA%BB%E8%84%B8%E5%B7%AB%E5%A9%86 |
 | 哥布林 | Goblin | 爪牙 | — | 99 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%93%A5%E5%B8%83%E6%9E%97 |
-| 寡妇 | Widow | 爪牙 | — | 75 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%AF%A1%E5%A6%87 |
+| 寡妇 | Widow | 爪牙 | — | 75 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%AF%A1%E5%A6%87 |
 | 街头风琴手 | Organ Grinder | 爪牙 | — | 140 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%A1%97%E5%A4%B4%E9%A3%8E%E7%90%B4%E6%89%8B |
 | 精神病患者 | Psychopath | 爪牙 | — | 84 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%B2%BE%E7%A5%9E%E7%97%85%E6%82%A3%E8%80%85 |
 | 科学怪人 | Boffin | 爪牙 | — | 132 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%A7%91%E5%AD%A6%E6%80%AA%E4%BA%BA |
@@ -207,8 +207,8 @@
 | 珀 | Po | 恶魔 | — | 46 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%8F%80 |
 | 方古 | Fang Gu | 恶魔 | — | 68 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%96%B9%E5%8F%A4 |
 | 亡骨魔 | Vigormortis | 恶魔 | — | 69 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BA%A1%E9%AA%A8%E9%AD%94 |
-| 诺-达鲺 | No Dashii | 恶魔 | — | 70 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%AF%BA-%E8%BE%BE%E9%B2%BA |
-| 涡流 | Vortox | 恶魔 | — | 71 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B6%A1%E6%B5%81 |
+| 诺-达鲺 | No Dashii | 恶魔 | — | 70 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%AF%BA-%E8%BE%BE%E9%B2%BA |
+| 涡流 | Vortox | 恶魔 | — | 71 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B6%A1%E6%B5%81 |
 | 奥赫 | Ojo | 恶魔 | — | 134 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A5%A5%E8%B5%AB |
 | 暴乱 | Riot | 恶魔 | — | — | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9A%B4%E4%B9%B1 |
 | 堤丰之首 | Lord of Typhon | 恶魔 | — | 111 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A0%A4%E4%B8%B0%E4%B9%8B%E9%A6%96 |
