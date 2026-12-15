@@ -6,6 +6,7 @@
 
 ### 角色与机制
 - 【角色规格 · 第一批 10 个】从 0 号起补 `roles/role_000_washerwoman.json` 至 `role_009_virgin.json`（洗衣妇、图书管理员、调查员、厨师、共情者、占卜师、送葬者、僧侣、守鸦人、贞洁者）：字段以 `scripts/BOTC.galaxy` 实际实现为准，含英文名、`script` 板子归属、`boards` 数字板号、能力类别、`role_keywords`、首夜/次夜顺序（取自 `g_noAllFirst` / `g_noAllOther`）、token 槽位与图标、实现函数与验收用例；143–146、173、175 等占位或规则型槽位不建规格。
+- 【角色规格 · 第二批 10 个】补 `roles/role_010_slayer.json` 至 `role_019_scarlet_woman.json`（猎手、士兵、镇长、管家、酒鬼、陌客、圣徒、投毒者、间谍、红唇女郎）：沿用首批字段与事实核对方式，首夜 25/56/76、次夜 11/98/33/119 等顺序取自 `g_noAllFirst` / `g_noAllOther`，token 槽位与 `g_roleDeathTok` 对齐，`script`/`boards` 由 `g_boardRole` 实际登记生成；`design validate`、`role audit --all`、`role index --check` 均无错误。
 - 【疯子 · 首夜信息顺序】首夜第 15 位改为先用 `BOTC_LunaticFakeAsk()` 问说书人「是否让疯子得知一名假疯子」，确认或取消后再由新增的 `BOTC_LunaticMinionAsk()` 弹假爪牙填写框（可填框数仍由 `BOTC_LunaticMinionMax()` 按剧本决定）；假爪牙确认或取消后统一由 `BOTC_NotifyDemonsLunatic()` 告诉所有真恶魔本局疯子是谁，假疯子弹窗被【唤醒下一个】提前收起时也直接通知。`BOTC_LunaticInfo()` 不再自己开假爪牙框，`BOTC_ManInfoOk()` 的假爪牙分支不再追问假疯子。
 - 【小怪宝恶人频道 · 只拉真实爪牙】`BOTC_LmCollect()` 改按真值行真实角色阵营判定：只收爪牙（阵营 2），恶魔、镇民、外来者一律不进，提线木偶（93）仍排除；照看者身上的 134「是恶魔（小怪宝）」按魔典原本角色重判（爪牙照看者保留，镇民 / 外来者照看者不进）；不再读开局邪恶快照 `g_startEvil`，也不看「善良(14) / 邪恶(15)」token。`g_startEvil` 现在只服务圣洁之魂的计数。
 - 【邪恶茶会（173）· 只拉真实恶魔 / 爪牙】`BOTC_EvilPartyCreate()` 成员判定从 `BOTC_SeatTrueRole()` 改为 `BOTC_SeatRealRole()`：变脸师临时改写的角色牌不算本人身份；被赏金猎人、教派领袖、莽夫、食人魔、灵言师等效果转成邪恶的镇民和外来者不进群，提线木偶仍排除。
