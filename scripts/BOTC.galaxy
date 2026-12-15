@@ -3557,6 +3557,7 @@ void   BOTC_SwapSkinState (int x, int y);
 bool   BOTC_LeviathanSeatActive (int q);
 bool   BOTC_LeviathanAlive ();
 int    BOTC_LeviathanRoleHolder ();
+bool   BOTC_LeviathanJinxTargetOn ();
 bool   BOTC_LeviathanMayorJinx ();
 bool   BOTC_LeviathanInnkeeperJinx (int q);
 bool   BOTC_LeviathanNominationJinx (int q);
@@ -4390,6 +4391,7 @@ bool   BOTC_DealRoleSingleton (int r);
 int    BOTC_NightOrder (int r);
 int    BOTC_NightOrderOf (int q);      // 这个座位今晚的夜间顺序（考虑「复活后首夜重算」）
 int    BOTC_NoFirstOf (int r);         // 【官方夜序表】首夜列的行号（0 = 这一夜不唤醒）
+int    BOTC_NightOrderPosMax ();        // 【官方夜序表】当前两张表里的最大位次（视图/提示的扫描上限）
 int    BOTC_NoOtherOf (int r);         // 【官方夜序表】其他夜晚列的行号（0 = 这一夜不唤醒）
 void   BOTC_DuskResolve ();
 void   BOTC_PoisonClearSource (int src, string why);
@@ -18362,6 +18364,9 @@ void BOTC_NightOrderRender (int p) {
     int b;
     int base;
     int last;
+    int noMax;
+    int noLev;
+    int pos;
     // 【showRole 扩容 175 → 1200】（用户 2026-12-12）：让自定义角色（1000..1199）也能显示在夜序视图。
     //   判定口径：r 在 1000..1199、且 g_roleName[r] 非空、且夜序位次非 0（配过能力定义），才列入。
     bool[1200] showRole;
@@ -18411,13 +18416,7 @@ void BOTC_NightOrderRender (int p) {
     // 角色 112 不会发到任何玩家手里；只要本局已识别为小怪宝局，就保证夜序表列出它。
     if (g_lmOn || b == 13) {
         showRole[112] = true;
-        // 运行时兜底：即使有旧的板子初始化或读档把这两格清成 0，夜序表也仍能显示小怪宝。
-        if (g_noAllFirst[112] <= 0) {
-            g_noAllFirst[112] = 26;
-        }
-        if (g_noAllOther[112] <= 0) {
-            g_noAllOther[112] = 59;
-        }
+        // 位次由 BOTC_GrimInitData() 唯一登记（26 / 59）；渲染不再写表（用户 2026-12-15）。
     }
     g_noMaxRows[p] = 0;
     // 左栏第 0 行：固定（跟着翻页平移，翻下去就藏起来）
@@ -18425,9 +18424,16 @@ void BOTC_NightOrderRender (int p) {
     libNtve_gf_SetDialogItemStyle(g_noName[base], "ModLeftSize20", PlayerGroupSingle(p));
     DialogControlSetPosition(g_noName[base], PlayerGroupSingle(p), c_anchorTopLeft, 44, 90 - (g_noShift[p] * 84));
     DialogControlSetVisible(g_noName[base], PlayerGroupSingle(p), (g_noShift[p] == 0));
+    // 【扫描上限】（用户 2026-12-15）：按两张表的实际最大位次，不再写死 127。
+    noMax = BOTC_NightOrderPosMax();
+    // 【利维坦相克】位次不写表，这里只叠加一次偏移（其他夜第 14 位，见 BOTC_NoOtherOf）。
+    noLev = 0;
+    if (BOTC_LeviathanRoleHolder() >= 2 && BOTC_LeviathanJinxTargetOn()) {
+        noLev = 14;
+    }
     // 左栏：按首夜顺序
     row = 1;
-    for (o = 1; o <= 127; o += 1) {
+    for (o = 1; o <= noMax; o += 1) {
         // 【分段锚点 · 分隔线】（用户 2026-12-12）：首夜只画「信息类」一条分段线。
         if (o == g_infoPhaseAnchorFirst) {
             if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
@@ -18438,7 +18444,8 @@ void BOTC_NightOrderRender (int p) {
         // 【角色扫描扩到自定义角色】（用户 2026-12-12）：官方 0..172 + 自定义 1000..1199。
         for (r = 0; r <= 172; r += 1) {
             if (!showRole[r]) { continue; }
-            if (g_noAllFirst[r] != o) {
+            pos = g_noAllFirst[r];
+            if (pos != o) {
                 continue;
             }
             if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
@@ -18448,7 +18455,8 @@ void BOTC_NightOrderRender (int p) {
         }
         for (r = 1000; r <= 1199; r += 1) {
             if (!showRole[r]) { continue; }
-            if (g_noAllFirst[r] != o) {
+            pos = g_noAllFirst[r];
+            if (pos != o) {
                 continue;
             }
             if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
@@ -18462,7 +18470,7 @@ void BOTC_NightOrderRender (int p) {
     }
     // 右栏：第二夜起
     row = 0;
-    for (o = 1; o <= 127; o += 1) {
+    for (o = 1; o <= noMax; o += 1) {
         // 【分段锚点 · 分隔线】（用户 2026-12-12）：其他夜只画「信息类」一条分段线。
         if (o == g_infoPhaseAnchorOther) {
             if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
@@ -18473,7 +18481,11 @@ void BOTC_NightOrderRender (int p) {
         // 【角色扫描扩到自定义角色】（用户 2026-12-12）：官方 0..172 + 自定义 1000..1199。
         for (r = 0; r <= 172; r += 1) {
             if (!showRole[r]) { continue; }
-            if (g_noAllOther[r] != o) {
+            pos = g_noAllOther[r];
+            if (r == 127 && noLev > 0) {
+                pos = noLev;
+            }
+            if (pos != o) {
                 continue;
             }
             if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
@@ -18483,7 +18495,11 @@ void BOTC_NightOrderRender (int p) {
         }
         for (r = 1000; r <= 1199; r += 1) {
             if (!showRole[r]) { continue; }
-            if (g_noAllOther[r] != o) {
+            pos = g_noAllOther[r];
+            if (r == 127 && noLev > 0) {
+                pos = noLev;
+            }
+            if (pos != o) {
                 continue;
             }
             if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
@@ -33632,8 +33648,6 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
     g_roleTargets[55] = 2;   // 女裁缝：选两名玩家
     g_roleTargets[56] = 0;   // 哲学家：**不选座位**，走身份网格选角色（用户 2026-09-21：不然会先弹那个「选择技能目标」的面板）
     g_roleTargets[65] = 1;   // 女巫：选一名玩家（被诅咒）
-    g_roleTargets[66] = 2;   // 洗脑师：选一名玩家 + 一个善良角色
-    g_roleTargets[67] = 2;   // 麻脸巫婆：选一名玩家 + 一个角色
     g_roleTargets[68] = 1;   // 方古：刀一名玩家
     g_roleTargets[69] = 1;   // 亡骨魔：刀一名玩家
     g_roleTargets[70] = 1;   // 诺-达鲺：刀一名玩家
@@ -33641,9 +33655,12 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
     g_roleTargets[75] = 1;   // 寡妇（用户 2026-09-23）：选一名玩家 —— 走现成的「目标：确认」面板
     g_roleTargets[62] = 2;   // 理发师：选两名玩家交换角色（用户 2026-09-21）
     g_roleTargets[63] = 1;   // 呆瓜：公开选一名存活玩家（用户 2026-09-21）
+    // 洗脑师（66）/ 麻脸巫婆（67）：只占 1 个座位槽，角色另行从身份网格里选
+    //   （BOTC_ComboRole 走 BOTC_ComboRoleOpen，模式 41）。
+    //   早期这里曾另写一条 = 2 的死赋值（被下面的 1 覆盖），2026-12-15 已删，不要加回来。
     g_roleTargets[65] = 1;   // 女巫：每夜诅咒一名玩家
-    g_roleTargets[66] = 1;   // 洗脑师：每夜先选一名玩家，再选一个善良角色
-    g_roleTargets[67] = 1;   // 麻脸巫婆：每夜先选一名玩家，再选一个角色
+    g_roleTargets[66] = 1;   // 洗脑师：选一名玩家 + 一个善良角色（座位槽只有 1 个）
+    g_roleTargets[67] = 1;   // 麻脸巫婆：选一名玩家 + 一个角色（座位槽只有 1 个）
     // 【何方教众 · 目标数】（用户 2026-10-10）
     g_roleTargets[103] = 1;   // 传教士：每夜选一名玩家（选中的爪牙会失去能力）
     g_roleTargets[105] = 1;   // 村夫：每夜选一名玩家（得知他的阵营）
@@ -33871,7 +33888,8 @@ g_roleAct[90] = 6;   // 赏金猎人：首夜报一名邪恶；之后「得知�
     g_roleTargets[84] = 1;
     g_roleTargets[87] = 3;
     // 夜间行动顺序（见变量处注释；数字越小越先醒）
-    for (i = 0; i <= 172; i += 1) {
+    //   清零按表的实际长度：g_nightOrderFirst / g_nightOrder 都是 176（0..175）。
+    for (i = 0; i < 176; i += 1) {
         g_nightOrderFirst[i] = 0;
         g_nightOrder[i] = 0;
     }
@@ -33966,392 +33984,241 @@ g_roleAct[90] = 6;   // 赏金猎人：首夜报一名邪恶；之后「得知�
     g_nightOrder[56] = 13;        // 哲学家（还没选角色时每晚都要醒）
     // 其余留 0（被动，不能被唤醒）：贞洁者 9 / 士兵 11 / 镇长 12 / 酒鬼 14 / 陌客 15 /
     //   圣徒 16 / 红唇女郎 19（触发式，不用唤醒）/ 男爵 20
-    // ---- 【官方全角色夜间顺序表】（用户 2026-09-23 给的 8 张图；以后新角色一律按这张表排）----
-    //   编号 = 那张表里的行号（首夜列 87 行 / 其他夜晚列 124 行，各自从 1 开始数；
-    //   最前面固定那行「爪牙与恶魔互相得知」不算行号）。0 = 表里没有这个角色（纯被动 / 白天发动 /
-    //   触发式 → 夜里不唤醒）。完整的两列名单（含还没做出来的角色）存在 BOTC_项目记忆.md 里。
-    //   ⚠ 夜序表渲染 / 唤醒提示 / 自动唤醒 / 快进测试全部改成读这两张表了；
-    //     上面那两张 g_nightOrderFirst / g_nightOrder 已经停用（留着只是不想动老代码）。
-    for (i = 0; i <= 172; i += 1) {
+    // ---- 夜间行动顺序表（唯一一份；位次越小越先醒）------------------------------------
+    //   位次取官方「全角色夜间顺序表」：首夜列 / 其他夜晚列各自从 1 数
+    //   （最前面固定那行「爪牙与恶魔互相得知」不算行号；完整两列名单含未实现角色，见项目记忆）。
+    //   表里没写（= 0）= 这一夜没有位次：纯被动 / 白天发动 / 触发式，或只在别人的位次里被消费。
+    //   ⚠ 这张表是唯一真源：夜序视图、入夜提示、自动唤醒、快进测试都只读它。
+    //     同一索引在每张表里只能出现一次；原来「先写一张、后面再整段覆盖一张」的写法已合并到这里，
+    //     以后调位次只改下面这些行，不要再另起一张覆盖表。
+    //   ⚠ 有值 ≠ 一定唤醒：农夫(80) / 灵言师(85) / 入殓师(166) 这类位次只用于「非唤醒节点定位」
+    //     ——到这一位弹面板 / 结算，不唤醒本人；是否唤醒另由 g_roleAct 判定（见 BOTC_CanWakeAt）。
+    //   ⚠ 清零按表的实际长度走：g_noAll* 是 1200，但 1000..1199 是自定义角色
+    //     （从 Bank 读入），不能在这里清；标准角色占 0..999，覆盖 0..174 和预留槽位。
+    for (i = 0; i < 1000; i += 1) {
         g_noAllFirst[i] = 0;
         g_noAllOther[i] = 0;
     }
     // 首夜列（上 → 下）
-    g_noAllFirst[73] = 3;     // 失忆者
-    g_noAllFirst[56] = 4;     // 哲学家
-    g_noAllFirst[38] = 12;    // 疯子
-    g_noAllFirst[23] = 18;    // 水手
-    g_noAllFirst[17] = 25;    // 投毒者
-    g_noAllFirst[75] = 27;    // 寡妇
-    g_noAllFirst[29] = 30;    // 侍臣
-    g_noAllFirst[49] = 31;    // 舞蛇人
-    g_noAllFirst[39] = 32;    // 教父
-    g_noAllFirst[40] = 33;    // 魔鬼代言人
-    g_noAllFirst[64] = 34;    // 镜像双子
-    g_noAllFirst[65] = 36;    // 女巫
-    g_noAllFirst[66] = 37;    // 洗脑师
-    g_noAllFirst[44] = 43;    // 普卡
-    g_noAllFirst[0] = 50;    // 洗衣妇
-    g_noAllFirst[1] = 51;    // 图书管理员
-    g_noAllFirst[2] = 52;    // 调查员
-    g_noAllFirst[3] = 53;    // 厨师
-    g_noAllFirst[4] = 54;    // 共情者
-    g_noAllFirst[5] = 55;    // 占卜师
-    g_noAllFirst[13] = 56;    // 管家
-    g_noAllFirst[22] = 58;    // 祖母
-    g_noAllFirst[47] = 59;    // 钟表匠
-    g_noAllFirst[48] = 60;    // 筑梦师
-    g_noAllFirst[55] = 61;    // 女裁缝
-    g_noAllFirst[72] = 65;    // 气球驾驶员
-    g_noAllFirst[18] = 76;    // 间谍
-    g_noAllFirst[24] = 84;    // 侍女
-    g_noAllFirst[50] = 86;    // 数学家
-    g_noAllFirst[156] = 85;   // 引路人：侍女之后、数学家之前
+    g_noAllFirst[120] = 0;          // 帽匠：首夜不唤醒（他死于白天才开茶会，其他夜第 4 位处理）
+    g_noAllFirst[149] = 0;          // 戏法师：白天公开触发，不进入夜序
+    g_noAllFirst[150] = 0;          // 召唤师：首夜伪装由说书人手工处理
+    g_noAllFirst[154] = 0;          // 饕餮：首夜不行动
+    g_noAllFirst[167] = 0;          // 梼杌：首夜跳过恶魔信息与行动
+    g_noAllFirst[168] = 0;          // 姑获鸟：首夜不行动
+    g_noAllFirst[170] = 0;          // 狸猫：首夜不行动
+    g_noAllFirst[111] = 1;          // 堤丰之首
+    g_noAllFirst[135] = 2;          // 卡扎力
+    g_noAllFirst[132] = 4;          // 科学怪人
+    g_noAllFirst[73] = 5;           // 失忆者
+    g_noAllFirst[56] = 6;           // 哲学家
+    g_noAllFirst[95] = 7;           // 炼金术士
+    g_noAllFirst[86] = 8;           // 罂粟种植者
+    g_noAllFirst[136] = 9;          // 魔术师：爪牙信息之前
+    g_noAllFirst[92] = 12;          // 告密者
+    g_noAllFirst[82] = 13;          // 落难少女
+    g_noAllFirst[38] = 15;          // 疯子
+    g_noAllFirst[159] = 17;         // 掮客：爪牙与恶魔信息之后、水手之前
+    g_noAllFirst[104] = 18;         // 国王
+    g_noAllFirst[93] = 19;          // 提线木偶
+    g_noAllFirst[152] = 20;         // 书生：首夜在恶魔信息与提线木偶之后告知恶魔
+    g_noAllFirst[23] = 23;          // 水手
+    g_noAllFirst[78] = 24;          // 工程师
+    g_noAllFirst[103] = 25;         // 传教士
+    g_noAllFirst[112] = 26;         // 小怪宝
+    g_noAllFirst[100] = 27;         // 痢蛭
+    g_noAllFirst[155] = 28;         // 画皮：百科首夜第 29 位 → 痢蛭（27）之后、限（29）之前
+    g_noAllFirst[147] = 29;         // 限：排在投毒者之前
+    g_noAllFirst[17] = 30;          // 投毒者
+    g_noAllFirst[75] = 31;          // 寡妇
+    g_noAllFirst[162] = 32;         // 蛊雕：百科首夜第 33 位 → 寡妇（31）之后、侍臣（33）之前
+    g_noAllFirst[29] = 33;          // 侍臣
+    g_noAllFirst[98] = 34;          // 巫师
+    g_noAllFirst[49] = 35;          // 舞蛇人
+    g_noAllFirst[39] = 36;          // 教父
+    g_noAllFirst[140] = 37;         // 街头风琴手
+    g_noAllFirst[40] = 38;          // 魔鬼代言人
+    g_noAllFirst[64] = 39;          // 镜像双子
+    g_noAllFirst[65] = 40;          // 女巫
+    g_noAllFirst[66] = 41;          // 洗脑师
+    g_noAllFirst[102] = 42;         // 恐惧之灵
+    g_noAllFirst[139] = 43;         // 鹰身女妖
+    g_noAllFirst[85] = 44;          // 灵言师
+    g_noAllFirst[153] = 45;         // 狐媚娘：灵言师之后、普卡之前
+    g_noAllFirst[44] = 46;          // 普卡
+    g_noAllFirst[133] = 47;         // 牙噶巴卜
+    g_noAllFirst[163] = 48;         // 典狱长：牙噶巴卜之后、熊孩子之前
+    g_noAllFirst[172] = 49;         // 酿酒师：百科首夜第 50 位 → 典狱长（48）之后、熊孩子（50）之前
+    g_noAllFirst[151] = 50;         // 熊孩子：小精灵之前
+    g_noAllFirst[91] = 51;          // 小精灵
+    g_noAllFirst[77] = 52;          // 巡山人
+    g_noAllFirst[0] = 53;           // 洗衣妇
+    g_noAllFirst[1] = 54;           // 图书管理员
+    g_noAllFirst[2] = 55;           // 调查员
+    g_noAllFirst[3] = 56;           // 厨师
+    g_noAllFirst[4] = 57;           // 共情者
+    g_noAllFirst[5] = 58;           // 占卜师
+    g_noAllFirst[13] = 59;          // 管家
+    g_noAllFirst[119] = 60;         // 逆臣
+    g_noAllFirst[22] = 61;          // 祖母
+    g_noAllFirst[47] = 62;          // 钟表匠
+    g_noAllFirst[48] = 63;          // 筑梦师
+    g_noAllFirst[55] = 64;          // 女裁缝
+    g_noAllFirst[142] = 65;         // 事务官
+    g_noAllFirst[122] = 66;         // 骑士
+    g_noAllFirst[76] = 67;          // 贵族
+    g_noAllFirst[72] = 68;          // 气球驾驶员
+    g_noAllFirst[164] = 69;         // 阴阳师：气球驾驶员之后、郎中之前（空位 69）
+    g_noAllFirst[116] = 70;         // 郎中
+    g_noAllFirst[115] = 71;         // 店小二
+    g_noAllFirst[105] = 72;         // 村夫
+    g_noAllFirst[165] = 73;         // 钦天监：店小二（71）/ 村夫（72）之后
+    g_noAllFirst[114] = 74;         // 修行者
+    g_noAllFirst[90] = 76;          // 赏金猎人
+    g_noAllFirst[128] = 77;         // 守夜人
+    g_noAllFirst[106] = 78;         // 异教领袖
+    g_noAllFirst[18] = 79;          // 间谍
+    g_noAllFirst[148] = 80;         // 食人魔：百科首夜第 81 位 → 间谍（79）之后、女祭司（81）之前
+    g_noAllFirst[125] = 81;         // 女祭司
+    g_noAllFirst[96] = 82;          // 将军
+    g_noAllFirst[24] = 83;          // 侍女
+    g_noAllFirst[156] = 85;         // 引路人：侍女之后、数学家之前
+    g_noAllFirst[50] = 86;          // 数学家
+    g_noAllFirst[127] = 87;         // 利维坦
+    g_noAllFirst[141] = 88;         // 维齐尔：首夜结束时公开
+    g_noAllFirst[171] = 89;         // 偃师：夜里死亡后交换身份，排在首夜最末（维齐尔 88 之后）
     // 其他夜晚列（上 → 下）
-    g_noAllOther[73] = 1;      // 失忆者
-    g_noAllOther[56] = 2;      // 哲学家
-    g_noAllOther[23] = 5;      // 水手
-    g_noAllOther[67] = 9;      // 麻脸巫婆
-    g_noAllOther[17] = 11;     // 投毒者
-    g_noAllOther[26] = 14;     // 旅店老板
-    g_noAllOther[29] = 15;     // 侍臣
-    g_noAllOther[27] = 18;     // 赌徒
-    g_noAllOther[49] = 20;     // 舞蛇人
-    g_noAllOther[7] = 21;     // 僧侣
-    g_noAllOther[40] = 25;     // 魔鬼代言人
-    g_noAllOther[65] = 26;     // 女巫
-    g_noAllOther[66] = 27;     // 洗脑师
-    g_noAllOther[19] = 33;     // 红唇女郎
-    g_noAllOther[38] = 36;     // 疯子
-// 【横行霸道 · 新角色夜序】（用户 2026-10-03）：照官方全角色夜间顺序表取位次；表里没有的不填（= 不唤醒）
-g_noAllFirst[95] = 5;       // 炼金术士（首夜第 5）
-g_noAllFirst[96] = 83;      // 将军（首夜第 83）
-g_noAllFirst[100] = 23;     // 痢蛭（首夜第 23）
-g_noAllFirst[102] = 38;     // 恐惧之灵（首夜第 38）
-g_noAllOther[96] = 122;     // 将军（其他夜第 122）
-g_noAllOther[100] = 56;     // 痢蛭（其他夜第 56）
-g_noAllOther[102] = 28;     // 恐惧之灵（其他夜第 28）
-// 炼金术士 / 政客 / 巫师 / 哥布林 / 异端分子：官方表里没有其他夜位次 → 不唤醒（说书人可手动点）
-    g_noAllOther[25] = 37;     // 驱魔人
-    g_noAllOther[21] = 41;     // 小恶魔
-    g_noAllOther[43] = 42;     // 僵怖
-    g_noAllOther[44] = 43;     // 普卡
-    g_noAllOther[45] = 44;     // 沙巴洛斯
-    g_noAllOther[46] = 45;     // 珀
-    g_noAllOther[68] = 46;     // 方古
-    g_noAllOther[70] = 47;     // 诺-达鲺
-    g_noAllOther[71] = 48;     // 涡流
-    g_noAllOther[69] = 51;     // 亡骨魔
-    g_noAllOther[41] = 70;     // 刺客
-    g_noAllOther[39] = 71;     // 教父
-    g_noAllOther[28] = 78;     // 造谣者
-    g_noAllOther[35] = 79;     // 修补匠
-    g_noAllOther[36] = 80;     // 月之子
-    g_noAllOther[22] = 82;     // 祖母
-    g_noAllOther[62] = 83;     // 理发师
-    g_noAllOther[61] = 84;     // 心上人
-    g_noAllOther[8] = 85;     // 守鸦人
-    g_noAllOther[59] = 86;     // 贤者
-    g_noAllOther[30] = 94;     // 教授
-    g_noAllOther[4] = 96;     // 共情者
-    g_noAllOther[5] = 97;     // 占卜师
-    g_noAllOther[13] = 98;     // 管家
-    g_noAllOther[6] = 99;     // 送葬者
-    g_noAllOther[48] = 101;    // 筑梦师
-    g_noAllOther[51] = 102;    // 卖花女孩
-    g_noAllOther[52] = 103;    // 城镇公告员
-    g_noAllOther[53] = 104;    // 神谕者
-    g_noAllOther[55] = 105;    // 女裁缝
-    g_noAllOther[58] = 106;    // 杂耍艺人
-    g_noAllOther[72] = 107;    // 气球驾驶员
-    g_noAllOther[18] = 119;    // 间谍
-    g_noAllOther[24] = 123;    // 侍女
-    g_noAllOther[50] = 124;    // 数学家
-    // ---- 夜半狂欢（板子 5）的新角色：行号照官方全角色总表 ----
-    g_noAllFirst[86] = 6;      // 罂粟种植者
-    g_noAllFirst[82] = 10;     // 落难少女
-    g_noAllFirst[78] = 20;     // 工程师
-    g_noAllFirst[85] = 40;     // 灵言师
-    g_noAllFirst[77] = 48;     // 巡山人
-    g_noAllFirst[76] = 64;     // 贵族
-    g_noAllOther[86] = 4;      // 罂粟种植者
-    g_noAllOther[78] = 7;      // 工程师
-    g_noAllOther[85] = 0;      // 灵言师：首夜信息位，只有首夜唤醒（用户 2026-10-18 报「每晚都要被唤醒一次」）
-    g_noAllOther[87] = 53;     // 哈迪寂亚
-    g_noAllFirst[90] = 71;     // 赏金猎人（全角色表：首个夜晚第 71 位）
-    g_noAllFirst[91] = 47;     // 小精灵（首个夜晚第 47 位）
-    g_noAllFirst[92] = 9;      // 告密者（首个夜晚第 9 位）
-    g_noAllFirst[93] = 15;     // 提线木偶（首个夜晚第 15 位；能力手动处理）
-    g_noAllOther[90] = 115;    // 赏金猎人（其他夜晚第 115 位）
-    g_noAllOther[94] = 50;     // 军团（其他夜晚第 50 位）
-    g_noAllOther[80] = 0;      // 农夫：死亡触发的被动，不占夜序（用户 2026-09-26 报「夜里被唤醒了」）
-    g_noAllOther[77] = 95;     // 巡山人
-    // ---- 【何方教众 · 夜序】（行号照官方全角色夜间顺序表；项目记忆 2026-09-23 那张表）----
-    g_noAllFirst[111] = 1;     // 堤丰之首（首夜第 1 位）
-    g_noAllFirst[104] = 14;    // 国王（首夜第 14 位）
-    g_noAllFirst[103] = 21;    // 传教士（首夜第 21 位）
-    g_noAllFirst[112] = 22;    // 小怪宝（首夜第 22 位）
-    g_noAllFirst[105] = 72;    // 村夫（首夜第 72 位）
-    g_noAllFirst[106] = 75;    // 异教领袖（首夜第 75 位）
-    g_noAllOther[103] = 8;     // 传教士（其他夜第 8 位）
-    g_noAllOther[107] = 38;    // 半兽人（其他夜第 38 位）
-    g_noAllOther[111] = 49;    // 堤丰之首（其他夜第 49 位）
-    g_noAllOther[112] = 57;    // 小怪宝（其他夜第 57 位）
-    g_noAllOther[108] = 88;    // 唱诗男孩（其他夜第 88 位）
-    // ---- 【风雅集 · 夜序】（行号照官方全角色夜间顺序表；项目记忆 2026-09-23 那张表）----
-    g_noAllFirst[119] = 57;    // 逆臣（首夜第 57 位）
-    g_noAllFirst[116] = 67;    // 郎中（首夜第 67 位）
-    g_noAllFirst[115] = 68;    // 店小二（首夜第 68 位）
-    g_noAllFirst[114] = 80;    // 修行者（首夜第 80 位）
-    g_noAllOther[120] = 3;     // 帽匠（其他夜第 3 位：他死了才开茶会）
-    g_noAllFirst[120] = 0;     // 帽匠：首夜不唤醒（他死于白天才开茶会，其他夜第 4 位处理）
-    g_noAllOther[119] = 32;    // 逆臣（其他夜第 32 位：通知阵营变化）
-    g_noAllOther[121] = 60;    // 混沌（其他夜第 60 位）
-    g_noAllOther[116] = 108;   // 郎中（其他夜第 108 位）
-    // ---- 旧《赎罪小镇》保留角色 + 心理博弈新增角色的夜序 ----
-    g_noAllFirst[128] = 74;    // 守夜人
-    g_noAllFirst[125] = 79;    // 女祭司
-    g_noAllFirst[122] = 63;    // 骑士
-    g_noAllFirst[127] = 86;    // 利维坦（开场公开；本身没有夜间行动）
-    g_noAllOther[123] = 39;    // 道士
-    g_noAllOther[124] = 75;    // 鸩
-    g_noAllOther[128] = 81;    // 守夜人
-    g_noAllOther[125] = 120;   // 女祭司
-    g_noAllOther[129] = 19;    // 杂技演员
-    // ---- 信口雌黄（板子 12）：按剧本卡的行动时机 ----
-    g_noAllFirst[133] = 70;     // 牙噶巴卜：首夜得知秘密短语
-    g_noAllOther[134] = 79;     // 奥赫
-    g_noAllOther[135] = 80;     // 卡扎力
-    g_nightOrderFirst[133] = 14;
-    g_nightOrder[134] = 8;
-    g_nightOrder[135] = 9;
-    // ---- 【2026-10-21 官网最新夜序同步】以下仅覆盖角色总表中已实现角色的行号 ----
-    //   来源：钟楼百科「夜晚行动顺序一览」raw 页面；行号与原表从上到下一致。
-    g_noAllFirst[111] = 1; // 堤丰之首
-    g_noAllFirst[135] = 2; // 卡扎力
-    g_noAllFirst[132] = 4; // 科学怪人
-    g_noAllOther[132] = 0; // 后续夜晚只能手动唤醒，不进入自动夜序
-    g_noAllFirst[73] = 5; // 失忆者
-    g_noAllFirst[56] = 6; // 哲学家
-    g_noAllFirst[95] = 7; // 炼金术士
-    g_noAllFirst[86] = 8; // 罂粟种植者
-    g_noAllFirst[92] = 12; // 告密者
-    g_noAllFirst[82] = 13; // 落难少女
-    g_noAllFirst[38] = 15; // 疯子
-    g_noAllFirst[104] = 18; // 国王
-    g_noAllFirst[93] = 19; // 提线木偶
-    g_noAllFirst[23] = 23; // 水手
-    g_noAllFirst[78] = 24; // 工程师
-    g_noAllFirst[103] = 25; // 传教士
-    g_noAllFirst[112] = 26; // 小怪宝
-    g_noAllFirst[100] = 27; // 痢蛭
-    g_noAllFirst[17] = 30; // 投毒者
-    g_noAllFirst[75] = 31; // 寡妇
-    g_noAllFirst[29] = 33; // 侍臣
-    g_noAllFirst[98] = 34; // 巫师
-    g_noAllFirst[49] = 35; // 舞蛇人
-    g_noAllFirst[39] = 36; // 教父
-    g_noAllFirst[40] = 38; // 魔鬼代言人
-    g_noAllFirst[64] = 39; // 镜像双子
-    g_noAllFirst[65] = 40; // 女巫
-    g_noAllFirst[66] = 41; // 洗脑师
-    g_noAllFirst[102] = 42; // 恐惧之灵
-    g_noAllFirst[85] = 44; // 灵言师
-    g_noAllFirst[44] = 46; // 普卡
-    g_noAllFirst[133] = 47; // 牙噶巴卜
-    g_noAllFirst[91] = 51; // 小精灵
-    g_noAllFirst[77] = 52; // 巡山人
-    g_noAllFirst[0] = 53; // 洗衣妇
-    g_noAllFirst[1] = 54; // 图书管理员
-    g_noAllFirst[2] = 55; // 调查员
-    g_noAllFirst[3] = 56; // 厨师
-    g_noAllFirst[4] = 57; // 共情者
-    g_noAllFirst[5] = 58; // 占卜师
-    g_noAllFirst[13] = 59; // 管家
-    g_noAllFirst[119] = 60; // 逆臣
-    g_noAllFirst[22] = 61; // 祖母
-    g_noAllFirst[47] = 62; // 钟表匠
-    g_noAllFirst[48] = 63; // 筑梦师
-    g_noAllFirst[55] = 64; // 女裁缝
-    g_noAllFirst[122] = 66; // 骑士
-    g_noAllFirst[142] = 65; // 事务官
-    g_noAllFirst[76] = 67; // 贵族
-    g_noAllFirst[72] = 68; // 气球驾驶员
-    g_noAllFirst[116] = 70; // 郎中
-    g_noAllFirst[115] = 71; // 店小二
-    g_noAllFirst[105] = 72; // 村夫
-    g_noAllFirst[114] = 74; // 修行者
-    g_noAllFirst[90] = 76; // 赏金猎人
-    g_noAllFirst[128] = 77; // 守夜人
-    g_noAllFirst[106] = 78; // 异教领袖
-    g_noAllFirst[18] = 79; // 间谍
-    g_noAllFirst[125] = 81; // 女祭司
-    g_noAllFirst[96] = 82; // 将军
-    g_noAllFirst[24] = 83; // 侍女
-    g_noAllFirst[50] = 86; // 数学家
-    g_noAllFirst[156] = 85; // 引路人：侍女之后、数学家之前
-    g_noAllFirst[127] = 87; // 利维坦
-    g_noAllOther[73] = 2; // 失忆者
-    g_noAllOther[56] = 3; // 哲学家
-    g_noAllOther[120] = 4; // 帽匠
-    g_noAllOther[86] = 5; // 罂粟种植者
-    g_noAllOther[23] = 7; // 水手
-    g_noAllOther[78] = 8; // 工程师
-    g_noAllOther[103] = 9; // 传教士
-    g_noAllOther[67] = 10; // 麻脸巫婆
-    g_noAllOther[17] = 12; // 投毒者
-    g_noAllOther[26] = 15; // 旅店老板
-    g_noAllOther[29] = 16; // 侍臣
-    g_noAllOther[98] = 17; // 巫师
-    g_noAllOther[27] = 22; // 赌徒
-    g_noAllOther[129] = 23; // 杂技演员
-    g_noAllOther[49] = 24; // 舞蛇人
-    g_noAllOther[7] = 25; // 僧侣
-    g_noAllOther[40] = 29; // 魔鬼代言人
-    g_noAllOther[65] = 30; // 女巫
-    g_noAllOther[66] = 31; // 洗脑师
-    g_noAllOther[102] = 32; // 恐惧之灵
-    g_noAllOther[85] = 34; // 灵言师
-    g_noAllOther[119] = 36; // 逆臣
-    g_noAllOther[19] = 38; // 红唇女郎
-    g_noAllOther[38] = 40; // 疯子
-    g_noAllOther[25] = 41; // 驱魔人
-    g_noAllOther[123] = 42; // 道士
-    g_noAllOther[107] = 43; // 半兽人
-    g_noAllOther[94] = 45; // 军团
-    g_noAllOther[21] = 46; // 小恶魔
-    g_noAllOther[43] = 47; // 僵怖
-    g_noAllOther[44] = 48; // 普卡
-    g_noAllOther[45] = 49; // 沙巴洛斯
-    g_noAllOther[46] = 50; // 珀
-    g_noAllOther[68] = 51; // 方古
-    g_noAllOther[70] = 52; // 诺-达鲺
-    g_noAllOther[71] = 53; // 涡流
-    g_noAllOther[69] = 54; // 亡骨魔
-    g_noAllOther[134] = 55; // 奥赫
-    g_noAllOther[111] = 56; // 堤丰之首
-    g_noAllOther[87] = 57; // 哈迪寂亚
-    g_noAllOther[100] = 58; // 痢蛭
-    g_noAllOther[112] = 59; // 小怪宝
-    g_noAllOther[133] = 60; // 牙噶巴卜
-    g_noAllOther[135] = 61; // 卡扎力
-    g_noAllOther[121] = 62; // 混沌
-    g_noAllOther[41] = 71; // 刺客
-    g_noAllOther[39] = 72; // 教父
-    g_noAllOther[124] = 75; // 鸩
-    g_noAllOther[28] = 76; // 造谣者
-    g_noAllOther[35] = 77; // 修补匠
-    g_noAllOther[36] = 78; // 月之子
-    g_noAllOther[22] = 80; // 祖母
-    g_noAllOther[62] = 82; // 理发师
-    g_noAllOther[61] = 83; // 心上人
-    g_noAllOther[8] = 84; // 守鸦人
-    g_noAllOther[59] = 85; // 贤者
-    g_noAllOther[108] = 88; // 唱诗男孩
-    g_noAllOther[80] = 89; // 农夫
-    g_noAllOther[131] = 90; // 报丧女妖
-    g_noAllOther[30] = 91; // 教授
-    g_noAllOther[77] = 92; // 巡山人
-    g_noAllOther[4] = 94; // 共情者
-    g_noAllOther[5] = 95; // 占卜师
-    g_noAllOther[13] = 96; // 管家
-    g_noAllOther[6] = 97; // 送葬者
-    g_noAllOther[48] = 99; // 筑梦师
-    g_noAllOther[51] = 100; // 卖花女孩
-    g_noAllOther[52] = 101; // 城镇公告员
-    g_noAllOther[53] = 102; // 神谕者
-    g_noAllOther[55] = 103; // 女裁缝
-    g_noAllOther[58] = 104; // 杂耍艺人
-    g_noAllOther[72] = 105; // 气球驾驶员
-    g_noAllOther[116] = 106; // 郎中
-    g_noAllOther[105] = 107; // 村夫
-    g_noAllOther[104] = 111; // 国王
-    g_noAllOther[90] = 112; // 赏金猎人
-    g_noAllOther[128] = 113; // 守夜人
-    g_noAllOther[106] = 114; // 异教领袖
-    g_noAllOther[18] = 115; // 间谍
-    g_noAllOther[125] = 116; // 女祭司
-    g_noAllOther[96] = 117; // 将军
-    g_noAllOther[24] = 118; // 侍女
-    g_noAllOther[50] = 120; // 数学家
-    g_noAllOther[127] = 123; // 利维坦
-    // ---- 实验性角色（官网「夜晚行动顺序一览」当前顺序）----
-    g_noAllFirst[136] = 9;    // 魔术师：爪牙信息之前
-    g_noAllFirst[140] = 37;   // 街头风琴手
-    g_noAllFirst[139] = 43;   // 鹰身女妖
-    g_noAllFirst[141] = 88;   // 维齐尔：首夜结束时公开
-    g_noAllFirst[147] = 29;   // 限：排在投毒者之前
-    g_noAllFirst[148] = 80;   // 食人魔：百科首夜第 81 位 → 间谍（79）之后、女祭司（81）之前
-    g_noAllFirst[149] = 0;    // 戏法师：白天公开触发，不进入夜序
-    g_noAllFirst[150] = 0;    // 召唤师：首夜伪装由说书人手工处理
-    g_noAllFirst[151] = 50;   // 熊孩子：小精灵之前
-    g_noAllFirst[152] = 20;   // 书生：首夜在恶魔信息与提线木偶之后告知恶魔
-    g_noAllFirst[153] = 45;   // 狐媚娘：灵言师之后、普卡之前
-    g_noAllOther[140] = 28;   // 街头风琴手
-    g_noAllOther[139] = 33;   // 鹰身女妖
-    g_noAllOther[147] = 11;   // 限：排在麻脸巫婆与投毒者之间
-    g_noAllOther[149] = 0;    // 戏法师：白天公开触发，不进入夜序
-    g_noAllOther[150] = 39;   // 召唤师：第三夜在疯子与恶魔行动之前
-    g_noAllOther[151] = 27;   // 熊孩子：街头风琴手之前
-    g_noAllOther[152] = 70;   // 书生：刺客之前
-    g_noAllOther[153] = 35;   // 狐媚娘：处决后的下一夜处理阵营变化
-    g_noAllFirst[154] = 0;    // 饕餮：首夜不行动
-    g_noAllOther[154] = 63;   // 饕餮：穷奇之后、梼杌之前
-    g_noAllFirst[155] = 28;   // 画皮：百科首夜第 29 位 → 痢蛭（27）之后、限（29）之前
-    g_noAllOther[155] = 21;   // 画皮：信息干扰类，仍排夜间前段；从舞蛇人（24）错开，落在狸猫（20）与赌徒（22）之间
-    g_noAllFirst[156] = 85;   // 引路人：侍女之后、数学家之前
-    g_noAllOther[156] = 119;  // 引路人：侍女之后、数学家之前
-    g_noAllFirst[159] = 17;   // 掮客：爪牙与恶魔信息之后、水手之前
-    g_noAllOther[159] = 6;    // 掮客：百科其他夜第 7 位 → 罂粟（5）之后、水手（7）之前
-    g_noAllFirst[162] = 32;   // 蛊雕：百科首夜第 33 位 → 寡妇（31）之后、侍臣（33）之前
-    g_noAllOther[162] = 13;    // 蛊雕：百科其他夜第 15 位 → 投毒者（12）之后、旅店老板（14）之前（用户 2026-12-12 从 1 改回对齐百科）
-    g_noAllFirst[163] = 48;   // 典狱长：牙噶巴卜之后、熊孩子之前
-    g_noAllFirst[164] = 69;   // 阴阳师：气球驾驶员之后、郎中之前（空位 69）
-    g_noAllOther[164] = 0;    // 阴阳师：只在首夜行动
-    g_noAllFirst[165] = 73;   // 钦天监：店小二（71）/ 村夫（72）之后
-    g_noAllFirst[167] = 0;    // 梼杌：首夜跳过恶魔信息与行动
-    g_noAllOther[165] = 0;    // 钦天监：只在首夜行动
-    g_noAllOther[167] = 64;   // 梼杌：饕餮之后行动
-    g_noAllFirst[168] = 0;    // 姑获鸟：首夜不行动
-    g_noAllOther[168] = 65;   // 姑获鸟：梼杌之后行动
-    g_noAllFirst[170] = 0;
-    g_noAllOther[170] = 20;   // 狸猫：官方其他夜序在巫师（17）与赌徒（22）之间，狸猫第 20 位
-    g_noAllFirst[171] = 89;    // 偃师：夜里死亡后交换身份，排在首夜最末（维齐尔 88 之后）
-    g_noAllOther[171] = 87;    // 偃师：夜序放在农夫（89）与守鸦人（84）附近
-    g_noAllFirst[172] = 49;   // 酿酒师：百科首夜第 50 位 → 典狱长（48）之后、熊孩子（50）之前
+    g_noAllOther[132] = 0;          // 后续夜晚只能手动唤醒，不进入自动夜序
+    g_noAllOther[137] = 0;          // 瘟疫医生：死亡触发，不占夜序
+    g_noAllOther[149] = 0;          // 戏法师：白天公开触发，不进入夜序
+    g_noAllOther[164] = 0;          // 阴阳师：只在首夜行动
+    g_noAllOther[165] = 0;          // 钦天监：只在首夜行动
+    g_noAllOther[73] = 2;           // 失忆者
+    g_noAllOther[56] = 3;           // 哲学家
+    g_noAllOther[120] = 4;          // 帽匠
+    g_noAllOther[86] = 5;           // 罂粟种植者
+    g_noAllOther[159] = 6;          // 掮客：百科其他夜第 7 位 → 罂粟（5）之后、水手（7）之前
+    g_noAllOther[23] = 7;           // 水手
+    g_noAllOther[78] = 8;           // 工程师
+    g_noAllOther[103] = 9;          // 传教士
+    g_noAllOther[67] = 10;          // 麻脸巫婆
+    g_noAllOther[147] = 11;         // 限：排在麻脸巫婆与投毒者之间
+    g_noAllOther[17] = 12;          // 投毒者
+    g_noAllOther[162] = 13;         // 蛊雕：百科其他夜第 15 位 → 投毒者（12）之后、旅店老板（14）之前（用户 2026-12-12 从 1 改回对齐百科）
+    g_noAllOther[26] = 15;          // 旅店老板
+    g_noAllOther[29] = 16;          // 侍臣
+    g_noAllOther[98] = 17;          // 巫师
+    g_noAllOther[170] = 20;         // 狸猫：官方其他夜序在巫师（17）与赌徒（22）之间，狸猫第 20 位
+    g_noAllOther[155] = 21;         // 画皮：信息干扰类，仍排夜间前段；从舞蛇人（24）错开，落在狸猫（20）与赌徒（22）之间
+    g_noAllOther[27] = 22;          // 赌徒
+    g_noAllOther[129] = 23;         // 杂技演员
+    g_noAllOther[49] = 24;          // 舞蛇人
+    g_noAllOther[7] = 25;           // 僧侣
     g_noAllOther[172] = 26;
-    g_noAllOther[163] = 69;   // 典狱长：所有恶魔之后、书生之前
-    g_noAllOther[166] = 37;   // 入殓师：百科其他夜第 38 位 → 逆臣（36）之后、红唇女郎（38）之前
-    g_noAllOther[137] = 0;    // 瘟疫医生：死亡触发，不占夜序
-    // ---- 【信息类角色行动开始 · 锚点】（用户 2026-12-12）----
-    //   百科「夜晚行动顺序一览」中部的非角色占位行：信息类角色从这里开始行动。
-    //   · 首夜锚点 = 53：洗衣妇（0=53）这一行之前；此后的位次都算「信息类角色段」。
-    //   · 其他夜锚点 = 94：共情者（4=94）这一行之前；此后的位次都算「信息类角色段」。
-    //   用途：以后给自定义角色（1000+）定义为信息类时，把它的唤醒位次插在锚点之后
-    //   （首夜 53 之后、其他夜 94 之后），即自动归入「信息类角色段」，无需另建阶段。
-    //   夜序视图（BOTC_NightOrderRender）在锚点对应位次处画分隔线。
+    g_noAllOther[151] = 27;         // 熊孩子：街头风琴手之前
+    g_noAllOther[140] = 28;         // 街头风琴手
+    g_noAllOther[40] = 29;          // 魔鬼代言人
+    g_noAllOther[65] = 30;          // 女巫
+    g_noAllOther[66] = 31;          // 洗脑师
+    g_noAllOther[102] = 32;         // 恐惧之灵
+    g_noAllOther[139] = 33;         // 鹰身女妖
+    g_noAllOther[85] = 34;          // 灵言师：位次仅用于白天说出关键词后的阵营结算定位，不唤醒本人
+    g_noAllOther[153] = 35;         // 狐媚娘：处决后的下一夜处理阵营变化
+    g_noAllOther[119] = 36;         // 逆臣
+    g_noAllOther[19] = 38;          // 红唇女郎
+    g_noAllOther[150] = 39;         // 召唤师：第三夜在疯子与恶魔行动之前
+    g_noAllOther[38] = 40;          // 疯子
+    g_noAllOther[25] = 41;          // 驱魔人
+    g_noAllOther[123] = 42;         // 道士
+    g_noAllOther[107] = 43;         // 半兽人
+    g_noAllOther[94] = 45;          // 军团
+    g_noAllOther[21] = 46;          // 小恶魔
+    g_noAllOther[43] = 47;          // 僵怖
+    g_noAllOther[44] = 48;          // 普卡
+    g_noAllOther[45] = 49;          // 沙巴洛斯
+    g_noAllOther[46] = 50;          // 珀
+    g_noAllOther[68] = 51;          // 方古
+    g_noAllOther[70] = 52;          // 诺-达鲺
+    g_noAllOther[71] = 53;          // 涡流
+    g_noAllOther[69] = 54;          // 亡骨魔
+    g_noAllOther[134] = 55;         // 奥赫
+    g_noAllOther[111] = 56;         // 堤丰之首
+    g_noAllOther[87] = 57;          // 哈迪寂亚
+    g_noAllOther[100] = 58;         // 痢蛭
+    g_noAllOther[112] = 59;         // 小怪宝
+    g_noAllOther[133] = 60;         // 牙噶巴卜
+    g_noAllOther[135] = 61;         // 卡扎力
+    g_noAllOther[121] = 62;         // 混沌
+    g_noAllOther[154] = 63;         // 饕餮：穷奇之后、梼杌之前
+    g_noAllOther[167] = 64;         // 梼杌：饕餮之后行动
+    g_noAllOther[168] = 65;         // 姑获鸟：梼杌之后行动
+    g_noAllOther[163] = 69;         // 典狱长：所有恶魔之后、书生之前
+    g_noAllOther[152] = 70;         // 书生：刺客之前
+    g_noAllOther[41] = 71;          // 刺客
+    g_noAllOther[39] = 72;          // 教父
+    g_noAllOther[124] = 75;         // 鸩
+    g_noAllOther[28] = 76;          // 造谣者
+    g_noAllOther[35] = 77;          // 修补匠
+    g_noAllOther[36] = 78;          // 月之子
+    g_noAllOther[22] = 80;          // 祖母
+    g_noAllOther[62] = 82;          // 理发师
+    g_noAllOther[61] = 83;          // 心上人
+    g_noAllOther[8] = 84;           // 守鸦人
+    g_noAllOther[59] = 85;          // 贤者
+    g_noAllOther[171] = 87;         // 偃师：夜序放在农夫（89）与守鸦人（84）附近
+    g_noAllOther[108] = 88;         // 唱诗男孩
+    g_noAllOther[80] = 89;          // 农夫：位次仅用于死亡触发后的「换一名农夫」面板定位，不唤醒本人
+    g_noAllOther[131] = 90;         // 报丧女妖
+    g_noAllOther[30] = 91;          // 教授
+    g_noAllOther[77] = 92;          // 巡山人
+    g_noAllOther[4] = 94;           // 共情者
+    g_noAllOther[5] = 95;           // 占卜师
+    g_noAllOther[13] = 96;          // 管家
+    g_noAllOther[6] = 97;           // 送葬者
+    g_noAllOther[48] = 99;          // 筑梦师
+    g_noAllOther[51] = 100;         // 卖花女孩
+    g_noAllOther[52] = 101;         // 城镇公告员
+    g_noAllOther[53] = 102;         // 神谕者
+    g_noAllOther[55] = 103;         // 女裁缝
+    g_noAllOther[58] = 104;         // 杂耍艺人
+    g_noAllOther[72] = 105;         // 气球驾驶员
+    g_noAllOther[116] = 106;        // 郎中
+    g_noAllOther[105] = 107;        // 村夫
+    g_noAllOther[104] = 111;        // 国王
+    g_noAllOther[90] = 112;         // 赏金猎人
+    g_noAllOther[128] = 113;        // 守夜人
+    g_noAllOther[106] = 114;        // 异教领袖
+    g_noAllOther[18] = 115;         // 间谍
+    g_noAllOther[125] = 116;        // 女祭司
+    g_noAllOther[96] = 117;         // 将军
+    g_noAllOther[24] = 118;         // 侍女
+    g_noAllOther[156] = 119;        // 引路人：侍女之后、数学家之前
+    g_noAllOther[50] = 120;         // 数学家
+    g_noAllOther[127] = 123;        // 利维坦
+    // ---- 【分段锚点】自定义角色（1000+）按能力类型插到对应锚点之后即自动归入该段 ----
+    //   · 信息类角色段：首夜锚点 53（洗衣妇之前）/ 其他夜锚点 94（共情者之前）；
+    //     夜序视图（BOTC_NightOrderRender）在锚点对应位次处画分隔线。
     g_infoPhaseAnchorFirst = 53;
     g_infoPhaseAnchorOther = 94;
     g_protectPhaseAnchorOther = 25;   // 僧侣（7=25）之前
     g_demonPhaseAnchorFirst = 15;     // 疯子（38=15）/ 恶魔信息暴露之前
     g_demonPhaseAnchorOther = 46;     // 小恶魔（21=46）之前
-    // 【能力类型细分锚点】（用户 2026-12-12）：自定义角色自动夜序插入用。
     g_townsmanActAnchorFirst = 52;    // 镇民主动功能：巡山人（77=52）为锚点
     g_townsmanActAnchorOther = 92;    // 镇民主动功能：巡山人（77=92）为锚点
     g_townsmanGainAnchorFirst = 6;    // 镇民获得能力：哲学家（56=6）为锚点
     g_townsmanGainAnchorOther = 3;    // 镇民获得能力：哲学家（56=3）为锚点
-    g_minionInfoAnchorFirst = 79;    // 爪牙获得信息：间谍（18=79）为锚点
-    g_minionInfoAnchorOther = 115;   // 爪牙获得信息：间谍（18=115）为锚点
-    g_minionActAnchorFirst = 40;    // 爪牙主动功能：女巫（65=40）与洗脑师（66=41）之间
-    g_minionActAnchorOther = 30;    // 爪牙主动功能：女巫（65=30）与洗脑师（66=31）之间
-    // 赶尸人（126）是纯被动，不占夜序。
-    // 变脸师（117）/ 悟道者（118）：官方表里没有他们自己的夜序 → 不占位次（拿到的能力按那个角色排）
-    // 2026-10-21 官网最新表（覆盖上方旧值）：村夫 107 / 国王 111 / 异教领袖 114
-    g_noAllOther[105] = 107;   // 村夫
-    g_noAllOther[104] = 111;   // 国王
-    g_noAllOther[106] = 114;   // 异教领袖
-    // 解谜大师(109) / 狂热者(110) / 暴风捕手(113)：官方夜序表里没有 → 不自动唤醒（说书人可手动点）
-    // 79 渔夫 / 81 魔像 / 83 无神论者 / 84 精神病患者：白天能力或纯被动 → 夜里不唤醒
+    g_minionInfoAnchorFirst = 79;     // 爪牙获得信息：间谍（18=79）为锚点
+    g_minionInfoAnchorOther = 115;    // 爪牙获得信息：间谍（18=115）为锚点
+    g_minionActAnchorFirst = 40;      // 爪牙主动功能：女巫（65=40）与洗脑师（66=41）之间
+    g_minionActAnchorOther = 30;      // 爪牙主动功能：女巫（65=30）与洗脑师（66=31）之间
+    // 官方夜序表里没有自己的位次、因此不在上表登记（说书人可手动唤醒）：
+    //   79 渔夫 / 81 魔像 / 83 无神论者 / 84 精神病患者 / 109 解谜大师 / 110 狂热者 /
+    //   113 暴风捕手 / 117 变脸师 / 118 悟道者 / 126 赶尸人 / 143..146 全员追忆占位。
+    // g_nightOrderFirst / g_nightOrder（旧《暗流涌动》顺序表）已停用、不再被任何代码读取；
+    //   下面三条仅保留它们原来的值，避免无谓差异。
+    g_nightOrderFirst[133] = 14;
+    g_nightOrder[134] = 8;
+    g_nightOrder[135] = 9;
     for (i = 0; i <= 13; i += 1) {
         g_awake[i] = false;
         g_skillPicking[i] = false;
@@ -52638,6 +52505,46 @@ string BOTC_WakeBlockStr (int q) {
     if (r == 108 && BOTC_HasAbility(q, 108)) {
         return BOTC_NameStr(q) + "（唱诗男孩）只有国王被恶魔杀死之后才会被唤醒。";
     }
+    // 【送葬者（6）】今天没人被处决（或处决对象没真的死）→ 今晚不唤醒
+    if (r == 6 && !BOTC_ExecutedDeathToday()) {
+        return BOTC_NameStr(q) + "（送葬者）今天没有人被处决（或处决对象没有真的死亡），今晚不唤醒他。";
+    }
+    // 【女裁缝（55）】一局一次，用过了就不再唤醒
+    if (r == 55 && BOTC_HasAbility(q, 55) && BOTC_ProtectTokOn(q, 68)) {
+        return BOTC_NameStr(q) + "（女裁缝）这一局的一次性能力已经用过了（身上有「失去能力（女裁缝）」标记）。";
+    }
+    // 【国王（104）】首夜只让恶魔知道谁是国王，不唤醒本人；其他夜死亡数不够也不给信息
+    if (r == 104 && g_nightNum <= g_seatFirstNight[q]) {
+        return BOTC_NameStr(q) + "（国王）首夜只把「谁是国王」告诉恶魔，不唤醒国王本人。";
+    }
+    if (r == 104 && !BOTC_KingConditionOK()) {
+        return BOTC_NameStr(q) + "（国王）今晚死亡人数还没达到存活人数，按规则不给他信息。";
+    }
+    // 【赏金猎人（90）】只有「他得知的那名玩家死了」那一晚才醒
+    if (r == 90 && g_nightNum > g_seatFirstNight[q] && !BOTC_BountyTrigger()) {
+        return BOTC_NameStr(q) + "（赏金猎人）今晚他得知的那名玩家没有死亡，不唤醒他。";
+    }
+    // 【限次角色】侍臣 / 教授 / 刺客：这一局的一次性能力已经用掉
+    if (r == 29 && g_courtUsed[q]) {
+        return BOTC_NameStr(q) + "（侍臣）这一局的一次性能力已经用过了。";
+    }
+    if (r == 30 && g_profUsed[q]) {
+        return BOTC_NameStr(q) + "（教授）这一局的一次性能力已经用过了。";
+    }
+    if (r == 41 && g_assiUsed[q]) {
+        return BOTC_NameStr(q) + "（刺客）这一局的一次性能力已经用过了。";
+    }
+    // 【杂耍艺人（58）】今天没公开猜过 / 今晚已经猜过
+    if (BOTC_HasAbility(q, 58) && !g_juggDone[q]) {
+        return BOTC_NameStr(q) + "（杂耍艺人）今天白天还没有公开猜测，今晚不唤醒。";
+    }
+    if (BOTC_HasAbility(q, 58) && g_juggUsed[q]) {
+        return BOTC_NameStr(q) + "（杂耍艺人）今晚已经猜过了，不再唤醒。";
+    }
+    // 【月之子（36）】夜里不唤醒，选择在「死亡公开」那一步走
+    if (r == 36) {
+        return BOTC_NameStr(q) + "（月之子）夜里不唤醒，他的选择在「死亡公开」那一步处理。";
+    }
     if (act == 0) {
         return BOTC_NameStr(q) + "（" + g_roleName[r] + "·被动）没有夜间行动，不能被唤醒。";
     }
@@ -52678,7 +52585,36 @@ int BOTC_NoOtherOf (int r) {
     if ((r < 0 || (r > 174 && r < 1000) || r > 1199)) {
         return 0;
     }
+    // 【利维坦相克】（用户 2026-12-15）：相克激活时他提前选人。
+    //   偏移只在这里算，不再改写 g_noAllOther[127]（写表会在换局时残留）。
+    //   位次定在第 14 位：工程师（78）占第 8 位先改身份，这里随后结算击杀，
+    //   既早于守鸦人（84）/ 贤者（85）/ 农夫（89）/ 报丧女妖（90）的死亡触发，
+    //   也早于祖母（15）；原来与工程师同为 8 时谁先醒取决于座位扫描顺序，不确定。
+    if (r == 127 && BOTC_LeviathanRoleHolder() >= 2 && BOTC_LeviathanJinxTargetOn()) {
+        return 14;
+    }
     return g_noAllOther[r];
+}
+
+// 【夜序位次上限】（用户 2026-12-15）：视图 / 提示原来写死 127，新增角色排到 128 以上就会
+//   「结算会唤醒、视图看不到」。这里按两张表当前的实际最大值算，含自定义角色 1000..1199。
+int BOTC_NightOrderPosMax () {
+    int i;
+    int m;
+    m = 0;
+    for (i = 0; i < 1200; i += 1) {
+        if (g_noAllFirst[i] > m) {
+            m = g_noAllFirst[i];
+        }
+        if (g_noAllOther[i] > m) {
+            m = g_noAllOther[i];
+        }
+    }
+    // 兜底：表还没填时也至少扫 1 位（保持老代码「从 1 开始」的最小行为）。
+    if (m < 1) {
+        m = 1;
+    }
+    return m;
 }
 
 int BOTC_NightOrder (int r) {
@@ -52686,9 +52622,9 @@ int BOTC_NightOrder (int r) {
         return 0;
     }
     if (g_nightNum <= 1) {
-        return g_noAllFirst[r];
+        return BOTC_NoFirstOf(r);
     }
-    return g_noAllOther[r];
+    return BOTC_NoOtherOf(r);
 }
 
 // 这个座位**今晚**的夜间顺序：
@@ -52794,6 +52730,72 @@ void BOTC_WakeHintSend (string s, int idx) {
 // 唤醒提示：太长会被私聊窗那行截掉，所以**自动换行**（用户 2026-09-19 要求）
 //   · 一行大概放 32 个字，放不下就把当前这行发出去、另起一行（续行缩进两格）
 //   · ⚠ 以前这里既 BOTC_PmStore 又 BOTC_Notice（而 Notice 内部又会存一次），同一行会记两遍
+// 【非唤醒节点】（用户 2026-12-15）：这些角色到自己的位次不唤醒本人，而是弹面板 / 结算。
+//   BOTC_WakeListHint 用下面两张表把它们显式写进入夜提示，避免说书人以为脚本漏了。
+int BOTC_NonWakeNodeRole (int k) {
+    if (k == 0)  { return 28; }     // 造谣者
+    if (k == 1)  { return 94; }     // 军团
+    if (k == 2)  { return 112; }    // 小怪宝
+    if (k == 3)  { return 133; }    // 牙噶巴卜
+    if (k == 4)  { return 80; }     // 农夫
+    if (k == 5)  { return 147; }    // 限
+    if (k == 6)  { return 86; }     // 罂粟种植者
+    if (k == 7)  { return 85; }     // 灵言师
+    if (k == 8)  { return 106; }    // 异教领袖
+    if (k == 9)  { return 73; }     // 失忆者
+    if (k == 10) { return 152; }    // 书生
+    return 0;
+}
+
+// 这个角色是不是「非唤醒节点」（到点弹面板 / 结算，不唤醒本人）。
+bool BOTC_IsNonWakeNode (int r) {
+    int k;
+    for (k = 0; k <= 10; k += 1) {
+        if (BOTC_NonWakeNodeRole(k) == r) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 这个非唤醒节点今晚挂在哪个座位（0 = 本局没有）。
+int BOTC_NonWakeNodeSeat (int r) {
+    int q;
+    if (r == 112) {
+        return g_lmSeat;                        // 小怪宝：真正行动的是照看者
+    }
+    if (r == 133) {
+        return BOTC_YaggaSeat();                // 牙噶巴卜：含科学怪人 / 赋予能力借来的那一格
+    }
+    if (r == 147) {
+        return BOTC_XaanAutoSeat();
+    }
+    if (r == 85) {
+        q = BOTC_AbilitySeat(85);
+        if (q >= 2) {
+            return q;
+        }
+        return g_mezeSeat;
+    }
+    return BOTC_AbilitySeat(r);
+}
+
+// 这个节点到点会发生什么（说书人视角的一句话说明）。
+string BOTC_NonWakeNodeDesc (int r) {
+    if (r == 28)  { return "白天公开造谣成立时，到此位次弹窗点选死亡目标"; }
+    if (r == 94)  { return "军团求死投票 / 军团刀人到此位次处理"; }
+    if (r == 112) { return "到此位次集合爪牙选照看者；第二夜起点选今晚因小怪宝死亡的玩家"; }
+    if (r == 133) { return "白天说出秘密短语时，到此位次弹窗选择死亡目标"; }
+    if (r == 80)  { return "农夫死亡触发后，到此位次打开「换一名农夫」面板（不唤醒农夫本人）"; }
+    if (r == 147) { return "到此位次自动给所有镇民上毒（不唤醒本人）"; }
+    if (r == 86)  { return "与小怪宝同场时，到此位次逐个唤醒爪牙选照看者"; }
+    if (r == 85)  { return "白天有人说出关键词时，到此位次结算阵营转变（不唤醒本人）"; }
+    if (r == 106) { return "到此位次弹窗选相邻存活玩家的阵营（不唤醒本人）"; }
+    if (r == 73)  { return "首夜在此位次选一个角色能力，之后不再行动"; }
+    if (r == 152) { return "到此位次告知尚未得知的恶魔（不唤醒本人）"; }
+    return "";
+}
+
 void BOTC_WakeListHint () {
     int i;
     int q;
@@ -52802,6 +52804,7 @@ void BOTC_WakeListHint () {
     int o;
     int sent;
     int ygSay;
+    int noMax;
     string s;
     string item;
     string base;
@@ -52826,8 +52829,10 @@ void BOTC_WakeListHint () {
             n = 1;
         }
     }
-    // 先按顺序表 1..127 排；内置角色和自定义角色在同一夜序值下混合输出。
-    for (o = 1; o <= 127; o += 1) {       // 官方全角色夜序表最长 124 行，别只扫到 20
+    // 扫描上限按两张表的实际最大位次（用户 2026-12-15：原来是写死的 127）。
+    noMax = BOTC_NightOrderPosMax();
+    // 先按顺序表 1..noMax 排；内置角色和自定义角色在同一夜序值下混合输出。
+    for (o = 1; o <= noMax; o += 1) {
         // 内置角色（0..174）
         for (i = 0; i < g_seatN; i += 1) {
             q = g_seatList[i];
@@ -52909,7 +52914,7 @@ void BOTC_WakeListHint () {
         }
     }
     // 手工赋予的能力也有自己的夜序；获得能力的当夜按该角色的首夜列排队。
-    for (o = 1; o <= 127; o += 1) {
+    for (o = 1; o <= noMax; o += 1) {
         for (i = 0; i < g_seatN; i += 1) {
             q = g_seatList[i];
             if (BOTC_GrantWakeOrder(q) != o) {
@@ -53027,6 +53032,51 @@ void BOTC_WakeListHint () {
     // 驱魔人（25）点名的那一位：今晚不会被唤醒，单独提醒一行（只写私聊记录，不再弹字幕）
     if (g_exoBlock >= 2 && g_exoNight == g_nightNum) {
         BOTC_WakeHintSend("【驱魔人】" + IntToString(g_exoBlock - 1) + " " + BOTC_SeatRoleStr(g_exoBlock) + " 今晚被点名，不会因其自身能力被唤醒。", 1);
+    }
+    // 【非唤醒节点】（用户 2026-12-15）：这些角色到自己的位次不唤醒本人，而是弹面板 / 结算。
+    //   以前只有点【唤醒下一个】才看得到，入夜提示里完全没有 → 说书人以为漏了。
+    for (i = 0; i <= 10; i += 1) {
+        r = BOTC_NonWakeNodeRole(i);
+        q = BOTC_NonWakeNodeSeat(r);
+        if (q < 2 || q > 13) {
+            continue;
+        }
+        // 失忆者只在自己的首夜有这个节点，之后不再提示。
+        if (r == 73 && g_nightNum > g_seatFirstNight[q]) {
+            continue;
+        }
+        o = BOTC_NightOrder(r);
+        if (o <= 0) {
+            continue;
+        }
+        BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）：" + BOTC_NonWakeNodeDesc(r) + "。", 1);
+    }
+    // 【有位次但今夜不唤醒】（用户 2026-12-15）：主列表被 BOTC_WakeSkipNow 过滤、补充列表又按
+    //   「位次 > 0」排除，这些角色以前在提示里彻底消失 → 说书人分不清「没他的事」还是脚本漏了。
+    //   这里统一用 BOTC_WakeBlockStr 给出理由；已死亡的座位不列（魔典上本来就看得到）。
+    for (i = 0; i < g_seatN; i += 1) {
+        q = g_seatList[i];
+        r = g_mark[(g_teller * 14) + q] - 1;
+        if (r < 0 || r > 174) {
+            continue;
+        }
+        if (BOTC_SeatDead(q)) {
+            continue;
+        }
+        // 已经有专门说明的，不要重复：非唤醒节点走上面那一段，僵怖 / 教父 / 驱魔人各有一行。
+        if (BOTC_IsNonWakeNode(r) || r == 43 || r == 39) {
+            continue;
+        }
+        if (g_exoBlock >= 2 && q == g_exoBlock && g_exoNight == g_nightNum) {
+            continue;
+        }
+        if (BOTC_NightOrderOf(q) <= 0) {
+            continue;
+        }
+        if (!BOTC_WakeSkipNow(q)) {
+            continue;
+        }
+        BOTC_WakeHintSend("【今夜不唤醒·第 " + IntToString(BOTC_NightOrderOf(q)) + " 位】" + BOTC_WakeBlockStr(q), 1);
     }
 }
 
@@ -75328,15 +75378,12 @@ bool BOTC_LeviathanJinxTargetOn () {
 void BOTC_LeviathanSpecialSync () {
     g_roleTargets[127] = 0;
     g_roleAct[127] = 0;
-    // 普通对局保留官网末尾提示位；相克特殊行动启用时才改到前面。
-    g_noAllFirst[127] = 87;
-    g_noAllOther[127] = 123;
+    // 夜序位次不再写表：相克时第 8 位由 BOTC_NoOtherOf(127) 直接算出来（用户 2026-12-15）。
     if (BOTC_LeviathanRoleHolder() < 2 || !BOTC_LeviathanJinxTargetOn()) {
         return;
     }
     g_roleTargets[127] = 1;
     g_roleAct[127] = 2;
-    g_noAllOther[127] = 8;
 }
 
 // 利维坦选中守鸦人 / 贤者 / 农夫：能力生效但目标不死亡。

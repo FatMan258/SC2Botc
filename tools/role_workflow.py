@@ -28,6 +28,9 @@ ACTION_CODES = {
     "conditional": 6,
 }
 
+# 两张官方夜序表：位次只登记在 BOTC_GrimInitData()，同一索引只能出现一次。
+NIGHT_ORDER_FIELDS = ("g_noAllFirst", "g_noAllOther")
+
 
 def default_spec(index: int, name: str, team: str, alignment: str) -> dict:
     return {
@@ -139,10 +142,20 @@ def list_roles(script_path: Path) -> int:
     return 0
 
 
-def _assignment(script: str, field: str, index: int) -> str | None:
+def _assignments(script: str, field: str, index: int) -> list[str]:
+    """同一索引的全部赋值（按脚本出现顺序）。
+
+    覆盖式写法（先写一张、后面再整段覆盖）在脚本里曾经把夜序表写了两遍，
+    只取第一条会把已失效的旧值当成真值，所以这里必须保留全部。
+    """
     pattern = rf"\b{re.escape(field)}\s*\[\s*{index}\s*\]\s*=\s*([^;]+);"
-    match = re.search(pattern, script)
-    return match.group(1).strip() if match else None
+    return [match.group(1).strip() for match in re.finditer(pattern, script)]
+
+
+def _assignment(script: str, field: str, index: int) -> str | None:
+    """取最后一次赋值 = 运行时实际生效值；没有赋值返回 None。"""
+    values = _assignments(script, field, index)
+    return values[-1] if values else None
 
 
 def _resource_names(map_path: Path | None) -> set[str]:
@@ -189,7 +202,28 @@ def audit_spec(
     errors: list[str] = []
     warnings: list[str] = []
 
-    role_name = _assignment(script, "g_roleName", index)
+    init_body = _grim_init_body(script) or script
+
+    def scalar(field: str) -> str | None:
+        """角色标量只读 BOTC_GrimInitData() 里的登记，同一索引取末值。
+
+        运行期改写（疯子 38 复制恶魔目标数、利维坦 127 的相克开关）不是规格真值，
+        既不参与比对也不报重复；初始化里若同一索引写了两次不同的值，
+        说明存在被覆盖的死赋值，取末值并报警告。
+        """
+        values = _assignments(init_body, field, index)
+        if not values:
+            # g_roleKey 这类表不在 BOTC_GrimInitData() 里登记，退回全脚本，
+            # 否则会被误判成「缺少赋值」。
+            values = _assignments(script, field, index)
+        if len(set(values)) > 1:
+            warnings.append(
+                f"{field}[{index}] 在 BOTC_GrimInitData() 里被赋值 {len(values)} 次且值不同"
+                f"（{', '.join(values)}），已按最后一次 {values[-1]} 核对；请删掉被覆盖的那条"
+            )
+        return values[-1] if values else None
+
+    role_name = scalar("g_roleName")
     if role_name != json.dumps(name, ensure_ascii=False):
         errors.append(f"g_roleName[{index}] 应为 \"{name}\"，实际为 {role_name}")
 
@@ -207,14 +241,14 @@ def audit_spec(
         )
 
     expected_targets = str(target_count)
-    actual_targets = _assignment(script, "g_roleTargets", index)
+    actual_targets = scalar("g_roleTargets")
     if actual_targets not in (None, expected_targets):
         errors.append(f"g_roleTargets[{index}] 应为 {expected_targets}，实际为 {actual_targets}")
     elif actual_targets is None and expected_targets != "0":
         errors.append(f"缺少 g_roleTargets[{index}] = {expected_targets}")
 
     expected_act = str(ACTION_CODES.get(action, -999))
-    actual_act = _assignment(script, "g_roleAct", index)
+    actual_act = scalar("g_roleAct")
     if actual_act not in (None, expected_act):
         errors.append(f"g_roleAct[{index}] 应为 {expected_act}，实际为 {actual_act}")
     elif actual_act is None and expected_act != "0":
@@ -222,23 +256,60 @@ def audit_spec(
 
     role_tag = int(spec.get("role_tag", 0))
     if role_tag:
-        if _assignment(script, "g_roleTag", index) != str(role_tag):
+        if scalar("g_roleTag") != str(role_tag):
             errors.append(f"g_roleTag[{index}] 应为 {role_tag}")
 
     keywords = str(spec.get("role_keywords", ""))
-    if keywords and _assignment(script, "g_roleKey", index) != json.dumps(
+    if keywords and scalar("g_roleKey") != json.dumps(
         keywords, ensure_ascii=False
     ):
         errors.append(f"g_roleKey[{index}] 应为 \"{keywords}\"")
 
     first_order = spec.get("first_night_order")
     other_order = spec.get("other_night_order")
-    if first_order is not None:
-        if _assignment(script, "g_noAllFirst", index) != str(first_order):
-            errors.append(f"g_noAllFirst[{index}] 应为 {first_order}")
-    if other_order is not None:
-        if _assignment(script, "g_noAllOther", index) != str(other_order):
-            errors.append(f"g_noAllOther[{index}] 应为 {other_order}")
+    night_order = spec.get("night_order") or {}
+    # 规格内两套编号（night_order.first/other 与 first/other_night_order）必须一致，
+    # 否则「同一角色多套编号」会让夜序以哪一份为准变得不可判断。
+    for key, plain in (("first", "first_night_order"), ("other", "other_night_order")):
+        detail = night_order.get(key)
+        declared = spec.get(plain)
+        if detail is None:
+            continue
+        if declared is None:
+            errors.append(f"night_order.{key}={detail} 已填写，但 {plain} 为空")
+        elif int(detail) != int(declared):
+            errors.append(
+                f"night_order.{key}={detail} 与 {plain}={declared} 不一致"
+            )
+    # 规格编号必须等于脚本「最后一次赋值」（= 运行时生效值），不是第一条。
+    #   只看 BOTC_GrimInitData() 里的登记：运行期的相克 / 兜底改写（利维坦、小怪宝）
+    #   不算真值，也不该反过来要求规格跟着变。
+    night_body = _grim_init_body(script) or script
+    for field, declared, label in (
+        ("g_noAllFirst", first_order, "first_night_order"),
+        ("g_noAllOther", other_order, "other_night_order"),
+    ):
+        values = _assignments(night_body, field, index)
+        if len(values) > 1:
+            warnings.append(
+                f"{field}[{index}] 在夜序表里登记了 {len(values)} 次"
+                f"（{', '.join(values)}），已按最后一次 {values[-1]} 核对；"
+                f"请合并成一条"
+            )
+        actual = values[-1] if values else None
+        if declared is None:
+            if actual is not None and int(actual) != 0:
+                errors.append(
+                    f"{field}[{index}] 脚本为 {actual}，但规格没有声明夜序"
+                    f"（{label} 为空）；请补规格或清掉脚本里的位次"
+                )
+            continue
+        if int(declared) == 0 and (actual is None or int(actual) == 0):
+            continue
+        if actual is None or int(actual) != int(declared):
+            errors.append(
+                f"{field}[{index}] 应为 {declared}（运行时生效值），实际为 {actual}"
+            )
 
     has_detail_page = bool(spec.get("detail_page", True))
     tip_missing = [
@@ -321,6 +392,65 @@ def spec_paths(spec_dir: Path) -> list[Path]:
     )
 
 
+def _grim_init_body(script: str) -> str:
+    """BOTC_GrimInitData() 的函数体；角色标量、夜序表都只允许在这里登记。"""
+    start = script.find("void BOTC_GrimInitData (")
+    if start < 0:
+        return ""
+    tail = script[start + 1:]
+    match = re.search(r"^void ", tail, re.M)
+    return tail[: match.start()] if match else tail
+
+
+def check_night_order_tables(script: str) -> tuple[list[str], list[str]]:
+    """夜序表在初始化函数里每个索引只能出现一次。
+
+    历史上 g_noAllFirst / g_noAllOther 被写成「先登记一张、后面再整段覆盖一张」，
+    只有最后一次赋值生效，前面的修复会被静默覆盖；这条检查防止那种写法复活。
+    """
+    errors: list[str] = []
+    warnings: list[str] = []
+    body = _grim_init_body(script)
+    if not body:
+        warnings.append("未找到 BOTC_GrimInitData()，跳过夜序表重复检查")
+        return errors, warnings
+    for field in NIGHT_ORDER_FIELDS:
+        counts: dict[int, list[str]] = {}
+        for match in re.finditer(
+            rf"\b{field}\s*\[\s*(\d+)\s*\]\s*=\s*([^;]+);", body
+        ):
+            counts.setdefault(int(match.group(1)), []).append(
+                match.group(2).strip()
+            )
+        for index, values in sorted(counts.items()):
+            if len(values) > 1:
+                errors.append(
+                    f"{field}[{index}] 在 BOTC_GrimInitData() 里被赋值 "
+                    f"{len(values)} 次（{', '.join(values)}）：夜序表只能有一份，"
+                    f"请合并成一条，否则前面的值会被静默覆盖"
+                )
+        # 同一张表里位次必须唯一：两个角色排在同一位次时，谁先醒由扫描顺序决定，
+        #   说书人看到的表和实际唤醒顺序会对不上。利维坦相克（其他夜 8）这类
+        #   运行期偏移由 BOTC_NoOtherOf 现算、不写表，因此不在表里，也不算重复。
+        positions: dict[int, list[int]] = {}
+        for index, values in sorted(counts.items()):
+            try:
+                value = int(values[-1])
+            except ValueError:
+                continue
+            if value > 0:
+                positions.setdefault(value, []).append(index)
+        for position, indexes in sorted(positions.items()):
+            if len(indexes) < 2:
+                continue
+            errors.append(
+                f"{field} 的位次 {position} 被多个角色占用"
+                f"（索引 {'、'.join(str(i) for i in indexes)}）：同一张表里位次必须唯一；"
+                f"运行期偏移（利维坦相克的第 8 位）不写表，不算重复"
+            )
+    return errors, warnings
+
+
 def audit_all(spec_dir: Path, script_path: Path, map_path: Path | None) -> int:
     specs = spec_paths(spec_dir)
     if not specs:
@@ -332,6 +462,16 @@ def audit_all(spec_dir: Path, script_path: Path, map_path: Path | None) -> int:
         print(f"WARN  {warning}")
     total_errors = 0
     total_warnings = len(resource_warnings)
+    script_text = require_file(Path(script_path), "Galaxy 脚本").read_text(
+        encoding="utf-8-sig"
+    )
+    table_errors, table_warnings = check_night_order_tables(script_text)
+    total_errors += len(table_errors)
+    total_warnings += len(table_warnings)
+    for error in table_errors:
+        print(f"ERROR 夜序表: {error}")
+    for warning in table_warnings:
+        print(f"WARN  夜序表: {warning}")
     for path in specs:
         errors, warnings = audit_spec(path, script_path, map_path, resources)
         total_errors += len(errors)

@@ -85,6 +85,9 @@
   7 其他镇民（失忆的镇民等占位身份除外）；非镇民恒为 0。随机发牌的善良角色按场次档位
   概率分类（`BOTC_GoodCatPct`）、持续信息保底、认知偏差分层、不在场身份抽取均读此表。
 - 接入 `g_roleTargets`、`g_roleAct`、`g_noAllFirst`、`g_noAllOther`。
+  夜序表只有 `BOTC_GrimInitData()` 里那一张，同一索引只能出现一次（`role audit --all`
+  会在初始化函数内出现重复赋值时直接报错）；位次有值不等于要唤醒，农夫 / 灵言师这类
+  只给非唤醒节点定位，唤醒与否由 `g_roleAct` 与 `BOTC_CanWakeAt()` 决定。
 - 接入能力总表文本、详情页文本、关键词、身份图、夜序图和相克说明。
 - 新 token 同步 `g_tokName`、`g_tokShort`、`g_tokIcon`、`g_tokRole`。
 - 新 token 必须覆盖放置、移除、跨日、死亡、换位、第二局和全观察者行清理。

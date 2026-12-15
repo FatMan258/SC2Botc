@@ -499,8 +499,10 @@ class RoleSpecTests(unittest.TestCase):
         for marker in (
             "if (g_lmOn && q == g_lmSeat) {\n        r = 112;",
             "showRole[112] = true;",
-            "if (g_noAllFirst[112] <= 0) {\n            g_noAllFirst[112] = 26;",
-            "if (g_noAllOther[112] <= 0) {\n            g_noAllOther[112] = 59;",
+            # 渲染不再写表（用户 2026-12-15）：位次只在 BOTC_GrimInitData() 登记。
+            "// 位次由 BOTC_GrimInitData() 唯一登记（26 / 59）；渲染不再写表（用户 2026-12-15）。",
+            "g_noAllFirst[112] = 26;",
+            "g_noAllOther[112] = 59;",
             "g_lmOn = true;\n        g_lmSeat = seat;",
             "void BOTC_ManualDeathOpen (int src, int role) {",
             "g_miRole = 816;",

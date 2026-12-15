@@ -25,6 +25,17 @@
 - 【小怪宝恶人频道 · 只拉真实爪牙】`BOTC_LmCollect()` 改按真值行真实角色阵营判定：只收爪牙（阵营 2），恶魔、镇民、外来者一律不进，提线木偶（93）仍排除；照看者身上的 134「是恶魔（小怪宝）」按魔典原本角色重判（爪牙照看者保留，镇民 / 外来者照看者不进）；不再读开局邪恶快照 `g_startEvil`，也不看「善良(14) / 邪恶(15)」token。`g_startEvil` 现在只服务圣洁之魂的计数。
 - 【邪恶茶会（173）· 只拉真实恶魔 / 爪牙】`BOTC_EvilPartyCreate()` 成员判定从 `BOTC_SeatTrueRole()` 改为 `BOTC_SeatRealRole()`：变脸师临时改写的角色牌不算本人身份；被赏金猎人、教派领袖、莽夫、食人魔、灵言师等效果转成邪恶的镇民和外来者不进群，提线木偶仍排除。
 - 【赏金猎人 · 「邪恶」token 只在随机配板放一次】`BOTC_ConfirmDeal()` 不再调用 `BOTC_BountySetupEvil()` 补放 token 15，只有随机 / 手动配板收尾自动放一次；缺 token 时【游戏正式开始】的配板检测（`BOTC_StartCompCheck`）拦下并提示说书人手动放好，不再自动补放。
+- 【夜序表 · 合并成唯一一份】`BOTC_GrimInitData()` 里 `g_noAllFirst` / `g_noAllOther` 原来被写了两遍（旧表一整段 + 「2026-10-21 官网最新夜序同步」再整段覆盖），后写的静默覆盖前写的，99 个角色索引被覆盖、其中 97 个与 `roles/*.json` 的记录不一致。现在只保留一张按位次从上到下排的表，每个索引只出现一次，取值等于合并前**最后一次赋值**（运行时真正生效的值），逐索引比对合并前后生效值完全一致（首夜 87 项、其他夜 108 项，差异 0）。农夫（80=89）、灵言师（85=34）这类位次只用于非唤醒节点定位，注释已改成准确说明。
+- 【夜序提示 · 非唤醒节点说明】`BOTC_WakeListHint()` 新增一段「非唤醒节点」：造谣者（28）、军团（94）、小怪宝（112）、牙噶巴卜（133）、农夫（80）、限（147）、罂粟种植者（86）、灵言师（85）、异教领袖（106）、失忆者（73）、书生（152）到自己的位次不唤醒本人而是弹面板 / 结算，以前只有点【唤醒下一个】才看得到。现在入夜私聊直接写出位次、座位和「到点会发生什么」；失忆者只在自己的首夜提示。
+- 【夜序提示 · 有位次但今夜不唤醒】`BOTC_WakeListHint()` 新增「今夜不唤醒」名单：这些角色有位次、但被 `BOTC_WakeSkipNow()` 判为今晚不醒，以前在主列表被过滤、补充列表又按「位次 > 0」排除，提示里彻底消失，说书人分不清「没他的事」还是脚本漏了。现在逐个用 `BOTC_WakeBlockStr()` 给出理由（例如送葬者今天没人被处决、教父今天没有外来者死亡）；已死亡的座位不列，魔典上本来就看得到。
+- 【夜序提示 · 阻断理由补全】`BOTC_WakeBlockStr()` 以前对多种「今晚不醒」只给通用句，现在补齐具体原因：送葬者「今天没人被处决／处决对象没真的死」、女裁缝一次性能力已用、国王「首夜只让恶魔知道谁是国王」与「死亡数未达存活数」、赏金猎人「他得知的玩家今晚没死」，并顺带覆盖侍臣／教授／刺客的限次用尽、杂耍艺人「今天没公开猜过／今晚已猜过」、月之子「夜里不唤醒，选择在死亡公开时处理」。
+- 【夜序 · 扫描上限与清零范围】夜序视图和入夜提示原来写死 `o <= 127`，新增角色排到 128 以上就会「结算会唤醒、视图看不到」。新增 `BOTC_NightOrderPosMax()`（按两张现役表的实际最大值算，含自定义角色 1000–1199），四处循环改用它。`BOTC_GrimInitData()` 的清零也按实际表长走：`g_nightOrderFirst` / `g_nightOrder` 清 `0..175`（表长 176），`g_noAllFirst` / `g_noAllOther` 清 `0..999`，不碰自定义角色占用的 `1000..1199`。
+- 【夜序视图 · 去掉写表副作用】`BOTC_NightOrderRender()` 原来在小怪宝局里直接写 `g_noAllFirst[112]` / `g_noAllOther[112]` 兜底，渲染路径改全局表；现在只保留 `showRole[112] = true`，位次全部由 `BOTC_GrimInitData()` 唯一登记。利维坦（127）的相克位次也不再写表：`BOTC_LeviathanSpecialSync()` 只维护目标数与行动类型，相克位次由 `BOTC_NoOtherOf()` 现算（位次见下一条），`BOTC_NightOrder()` 统一走两个访问器，所以换局不会残留偏移，工程师（78，其他夜 8）的表值也不再被覆盖。
+- 【夜序 · 利维坦相克与工程师不再同位次】两者原来都在其他夜第 8 位：工程师（78）是「每局限一次，改恶魔或全体爪牙身份」，利维坦相克是把守鸦人／贤者／农夫／报丧女妖中的一位选中（击杀类），同值时谁先醒取决于座位扫描顺序，不确定。现在工程师留在第 8 位先改身份，利维坦相克位次改到第 14 位随后结算击杀——仍早于守鸦人（84）／贤者（85）／农夫（89）／报丧女妖（90）的死亡触发，也早于祖母（15），同时晚于投毒者（12）与麻脸巫婆（10）的身份／状态改写。其他角色位次一律未动。
+- 【入殓师（166）· 不再占夜序位次】`g_noAllOther[166] = 37` 删除，规格 `other_night_order` 与 `night_order.other` 同步改为 `null`。入殓师的能力是「提名恶魔且他死于这次处决时变成该恶魔」，纯白天触发、`g_roleAct = 0`，本来就不会被唤醒；37 位只让夜序视图多出一行，容易被误读成有夜间步骤。
+- 【夜序 · 164 阴阳师 / 165 钦天监 核对】两者 `g_roleAct = 5`（首夜信息）、`BOTC_CanWakeAt` 只在各自首夜放行，信息面板也已实现（`BOTC_BrewerKind` 里 165 走「三选一」、164 走「两善两恶四格」，由 `BOTC_BrewerOffer` 在唤醒时提供给说书人），所以首夜位次 69 / 73 保留，未做改动。
+- 【角色规格 · 夜序数字回填】按脚本生效值回填 96 个规格的 `first_night_order` / `other_night_order`（首夜 55 处、其他夜 75 处）与 `night_order.first` / `night_order.other`，其余字段未动；164 阴阳师、165 钦天监原先「`night_order.first` 有值但 `first_night_order` 为空」的自相矛盾一并补齐。
+- 【洗脑师（66）/ 麻脸巫婆（67）· 座位槽收敛为 1】`BOTC_GrimInitData()` 里这两行原来各写了两遍（先 `= 2` 再 `= 1`），后一条一直覆盖前一条，`= 2` 是死赋值：删掉死赋值只留 `g_roleTargets[66] = 1` / `[67] = 1`——他们只占 1 个座位槽，角色另行从身份网格里选（`BOTC_ComboRole` → `BOTC_ComboRoleOpen`，模式 41），与侍臣（27）、召唤师（150）口径一致。两份规格的 `target_count` 同步由 2 改为 1（`target.kind=player_and_role`、`target.count=2` 保持不变，那个 2 表示「1 名玩家 + 1 个角色」）。运行时 `BOTC_TargetsOf()` 对这两个角色一直是 1，本次不改变任何实际行为。
 
 ### 界面与操作
 - 【添加传奇/奇遇角色按钮 · 加宽】9 个字在 240 / 255 宽里被截成省略号：`BOTC_BuildLegacyPanel` 的浮动按钮与面板从 240 加宽到 300，`BOTC_BuildSpec` 说书人工具面板上的同名按钮从 255 加宽到 300；左边缘不变，仍在 UI 坐标系内。
@@ -50,6 +61,12 @@
 - 【测试】新增 `tools/tests/test_role_index.py`（11 个用例）与规格事实/校验器用例，覆盖 wiki 对照、板子解析、规格类型守卫。
 - 【测试 · 既有失败清零】`test_tools.py` 里 5 个 `.dds` 断言改为先检测 Git LFS 指针：命中时 `skipTest` 并说明「未拉取真实素材」，真实二进制头、尺寸和像素格式校验保持不变；3 个旧 UI 断言按当前 `scripts/BOTC.galaxy` 更新——选板页 `g_seatInfoLbl` 宽度 `956`→`1000`、取名颜色校验改为 `BOTC_IsHexChar(StringSub(code, j, j))`、天使首夜取消后改为 `BOTC_LegacyPanelHide()` 且不再 `BOTC_LegacyPanelRender()`。`python -m unittest discover -s tools/tests -v` 现为 132 个用例全部通过（5 个 LFS skip）。
 - 【测试地图 · 只保留当天】新增 `tools/map_cleanup.py`：`botc.py build`（默认 `work/`，含 `--out` 指向受管目录）与 `botc.py test`（`work/test/`）每次生成测试地图后，清理同一受管目录中**日期早于今天**、且同时命中 `血染钟楼_build_` / `botc-test-` / `BOTC_sync_` 前缀加 `yyyyMMdd-HHmmss.SC2Map` 命名的旧测试地图；先打印待清理清单，再打印删除数量与失败项，当天生成的地图保留，`base/`、源码、正式地图和用户手放的文件不动，输出目录不在受管范围（`work/`、`work/test/`、`Maps\Test`）时整段跳过。`tools/quick_sync.ps1` 原来的「构建前保留 1 个 / 构建后保留 2 个」改为同一日期规则，不再删除当天早先的同步地图；`botc_config.py` 新增 `SC2_SYNC_OUTPUT_DIR`（复用 `BOTC_SYNC_OUTPUT_DIR`）。约定写入 `AGENTS.md` 第 3 节；新增 `tools/tests/test_map_cleanup.py`（9 个用例，覆盖旧地图删除、当天地图保留、非匹配文件不动、预检与删除失败上报）。
+- 【工具 · role audit】`_assignment` 改为取「最后一次赋值」= 运行时生效值，新增 `_assignments` 保留全部赋值；夜序比对只读 `BOTC_GrimInitData()` 里的登记（利维坦相克、小怪宝兜底这类运行期改写不算真值），并强制 `night_order.first/other` 与 `first_night_order/other_night_order` 一致。新增 `check_night_order_tables()`：初始化函数里同一索引被赋值两次即为 ERROR，防止「再写一张覆盖表」的做法复活；角色标量仍按第一条声明核对，值不同时只告警。
+- 【测试 · 夜序】新增 `tools/tests/test_role_night_order.py`（11 个用例）：`_assignment` 取末值、`_assignments` 保留全部、初始化函数内重复赋值报错、运行期改写不误判、规格与生效值不一致 / 规格两套编号不一致的报错文案。
+- 【工具 · role audit 角色标量】标量核对（`g_roleName` / `g_roleTargets` / `g_roleAct` / `g_roleTag` / `g_roleKey`）改为只读 `BOTC_GrimInitData()` 内的登记、同一索引取末值：疯子（38）复制恶魔目标数、利维坦（127）相克开关这类运行期改写不再参与比对，也不再报「重复赋值」；初始化函数里同一索引写了两次不同值时取末值并保留告警，66/67 那种被覆盖的死赋值仍能被发现。`g_roleKey` 这类不在初始化函数里登记的表会退回全脚本核对，不会被误判成「缺少赋值」。`_night_order_init_body` 相应更名为 `_grim_init_body`（标量与夜序共用）。
+- 【测试 · 角色标量】`tools/tests/test_role_night_order.py` 增补 4 个用例：运行期改写被忽略、初始化内重复赋值取末值并告警、被覆盖的死值与规格不符时仍报错、初始化外登记的表仍会被核对（该文件现为 15 个用例）。
+- 【工具 · role audit 位次唯一性】`check_night_order_tables()` 新增「同一张表内位次唯一」检查：`g_noAllFirst` / `g_noAllOther` 里两个角色排在同一位次会直接报 ERROR（谁先醒取决于扫描顺序，视图与实际唤醒会对不上），位次 0 不算重复；利维坦相克那种运行期偏移不写表、不参与这条检查。新增 2 个用例（位次重复报错、位次 0 不误报）。
+- 【文档 · 夜序表长】`docs/agents/role-index.md` 里「夜序相关数组长度 176」的过时说明改为：现役 `g_noAllFirst` / `g_noAllOther` 表长 1200（内置 0..174 + 自定义 1000..1199），`g_nightOrderFirst` / `g_nightOrder` 才是停用的 176；并写明扫描上限改由 `BOTC_NightOrderPosMax()` 决定、清零走 `0..999`。
 
 ## 2026-12-14
 
