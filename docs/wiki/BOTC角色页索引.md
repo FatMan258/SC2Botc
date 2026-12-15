@@ -16,7 +16,7 @@
 ## 状态汇总
 
 - 脚本已定义索引：`179` 个（`0..178`，含 143–146 占位与 173/175 规则型奇遇）。
-- 已有角色规格：`171` 个。
+- 已有角色规格：`175` 个。
 - wiki 已登记且已接入：`173` 个。
 - wiki 已登记但未接入：`61` 个。
 
@@ -82,7 +82,7 @@
 | 赏金猎人 | Bounty Hunter | 镇民 | — | 90 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%B5%8F%E9%87%91%E7%8C%8E%E4%BA%BA |
 | 失忆者 | Amnesiac | 镇民 | — | 73 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A4%B1%E5%BF%86%E8%80%85 |
 | 食人族 | Cannibal | 镇民 | — | 74 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%A3%9F%E4%BA%BA%E6%97%8F |
-| 事务官 | Steward | 镇民 | — | 142 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BA%8B%E5%8A%A1%E5%AE%98 |
+| 事务官 | Steward | 镇民 | — | 142 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BA%8B%E5%8A%A1%E5%AE%98 |
 | 守夜人 | Nightwatchman | 镇民 | — | 128 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%AE%88%E5%A4%9C%E4%BA%BA |
 | 无神论者 | Atheist | 镇民 | — | 83 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%97%A0%E7%A5%9E%E8%AE%BA%E8%80%85 |
 | 戏法师 | Alsaahir | 镇民 | — | 149 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%88%8F%E6%B3%95%E5%B8%88 |
@@ -174,16 +174,16 @@
 | 麻脸巫婆 | Pit-Hag | 爪牙 | — | 67 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%BA%BB%E8%84%B8%E5%B7%AB%E5%A9%86 |
 | 哥布林 | Goblin | 爪牙 | — | 99 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%93%A5%E5%B8%83%E6%9E%97 |
 | 寡妇 | Widow | 爪牙 | — | 75 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%AF%A1%E5%A6%87 |
-| 街头风琴手 | Organ Grinder | 爪牙 | — | 140 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%A1%97%E5%A4%B4%E9%A3%8E%E7%90%B4%E6%89%8B |
+| 街头风琴手 | Organ Grinder | 爪牙 | — | 140 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%A1%97%E5%A4%B4%E9%A3%8E%E7%90%B4%E6%89%8B |
 | 精神病患者 | Psychopath | 爪牙 | — | 84 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%B2%BE%E7%A5%9E%E7%97%85%E6%82%A3%E8%80%85 |
 | 科学怪人 | Boffin | 爪牙 | — | 132 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%A7%91%E5%AD%A6%E6%80%AA%E4%BA%BA |
 | 恐惧之灵 | Fearmonger | 爪牙 | — | 102 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%81%90%E6%83%A7%E4%B9%8B%E7%81%B5 |
 | 灵言师 | Mezepheles | 爪牙 | — | 85 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%81%B5%E8%A8%80%E5%B8%88 |
 | 提线木偶 | Marionette | 爪牙 | — | 93 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%8F%90%E7%BA%BF%E6%9C%A8%E5%81%B6 |
 | 亡魂 | Wraith | 爪牙 | — | — | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BA%A1%E9%AD%82 |
-| 维齐尔 | Vizier | 爪牙 | — | 141 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%BB%B4%E9%BD%90%E5%B0%94 |
+| 维齐尔 | Vizier | 爪牙 | — | 141 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%BB%B4%E9%BD%90%E5%B0%94 |
 | 巫师 | Wizard | 爪牙 | — | 98 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%B7%AB%E5%B8%88 |
-| 限 | Xaan | 爪牙 | — | 147 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%99%90 |
+| 限 | Xaan | 爪牙 | — | 147 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%99%90 |
 | 鹰身女妖 | Harpy | 爪牙 | — | 139 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%B9%B0%E8%BA%AB%E5%A5%B3%E5%A6%96 |
 | 炸弹人 | Boomdandy | 爪牙 | — | 138 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%82%B8%E5%BC%B9%E4%BA%BA |
 | 召唤师 | Summoner | 爪牙 | — | 150 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%8F%AC%E5%94%A4%E5%B8%88 |
