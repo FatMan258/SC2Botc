@@ -30,6 +30,8 @@
 - 【添加传奇/奇遇角色按钮 · 加宽】9 个字在 240 / 255 宽里被截成省略号：`BOTC_BuildLegacyPanel` 的浮动按钮与面板从 240 加宽到 300，`BOTC_BuildSpec` 说书人工具面板上的同名按钮从 255 加宽到 300；左边缘不变，仍在 UI 坐标系内。
 
 ### Bug 修复
+- 【牙噶巴卜（133）· 死亡 token 不结算】`g_roleDeathTok[133]` 对应的 `g_deathKind[17]` / `g_deathByDemon[17]` 属于「死亡（牙噶巴卜）」这个 token 槽位的定义，原来 `BOTC_SyncDeathFromTokCore()` 在白天打上 token 时会把这两格**永久改成白天死因**并顺手做镇长替死判定：白天击杀被当成夜刀挂起，夜里再打这枚 token 时大类又和槽位定义对不上，座位只剩一枚亮着的 token，既不落账、天亮也不按夜间死亡结算。现在时段只在本次落账里用局部变量（`yrow` / `ykind` / `yby`）处理，不写回共享表，白天打上不再弹镇长替死、直接按白天死亡公布，夜间打上仍是「夜间 · 恶魔杀」并进入天亮统一公布；`BOTC_DeathBlocker()` 也改用本次落账的大类判定。
+- 【镇长替死 · 原目标残留死亡 token】`BOTC_MayorVictimAt()` 替死转移死亡后，原目标座位不再保留那一格死亡 token 和 `g_deadPending` 记账：说书人先在 token 面板点亮「死亡（牙噶巴卜）」才触发替死，原目标实际上没死，以前这枚 token 会一直留在圆桌上（下一次天亮还会被当成「挂着死亡标记但没登记」补公布成假死），现在替死时同步撤回并只给替死者本人落账。
 - 【酒鬼 / 悟道者 / 提线木偶 · 认知皮打不到镇民】`BOTC_PickCogAllowed()` 新增 `seat` 参数（0 = 全体判定），「已在场真实角色不可再当认知皮」与阵营重复检查都跳过 `seat` 自己：原来那两条循环把正在打标记的座位本身判成冲突，导致「是酒鬼」永远打不到镇民身上。`BOTC_PickCogToggle`、`BOTC_PickCogApplyPending`、`BOTC_PickModeRoleAllowed`、`BOTC_TokToggleAt` 四处调用同步传座位。
 - 【彩名 · 允许漏写闭合的嵌套写法】`BOTC_IntroSetName` 把 `BOTC_NameCloseColor`（自动补全缺失 `</c>`）从校验之后挪到 `BOTC_ValidColorName` 之前：现在玩家输入 `<c val="FF0000">红<c val="00FF00">绿` 这种漏写 `</c>` 的嵌套写法会被自动补成 `<c val="FF0000">红<c val="00FF00">绿</c></c>` 后再校验，不再被 depth != 0 拦下；校验通过后才走斜体 / 渐变处理。开头的孤儿 `</c>` 仍由 `BOTC_NameCloseColor` 自动丢弃。
 

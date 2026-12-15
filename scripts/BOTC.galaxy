@@ -45274,6 +45274,9 @@ void BOTC_SyncDeathFromTok (int q, int t) {
 void BOTC_SyncDeathFromTokCore (int q, int t) {
     int k;
     int hook;
+    int yrow;
+    int ykind;
+    int yby;
     string blk;
     if (q < 1 || q > 13) {
         return;                           // 允许 1：说书人自己那一格
@@ -45287,9 +45290,32 @@ void BOTC_SyncDeathFromTokCore (int q, int t) {
         return;
     }
     g_lastDeadSeat = q;               // 【最近一次死亡】（2026-10-11）
+    // 【牙噶巴卜（133）死亡 token · 时段分类】（用户 2026-12-15 报）：token 158 的「夜间 / 白天」
+    //   是**这一次落账**的属性，不是 token 槽位本身的属性。以前把时段写回共享死亡类型表
+    //   （g_deathKind / g_deathByDemon），白天打一次就把「死亡（牙噶巴卜）」这个槽位永久改成白天死因 ----
+    //   之后夜里再打这枚 token，镇长替死拦截、守鸦人 / 唱诗男孩读的大类都跟着错，这一格就只剩
+    //   一枚亮着的 token，夜里不落账、天亮也补不回来。现在只在本次落账里用，绝不回写表。
+    yrow = -1;
+    ykind = -1;
+    yby = -1;
+    if (t == 158) {
+        ykind = 1;
+        yby = 1;
+        if (!g_isNight) {
+            ykind = 2;               // 白天记的那一份按「白天 / 非恶魔杀」落账
+        }
+        for (k = 0; k < g_deathN; k += 1) {
+            if (g_deathTok[k] == 158) {
+                yrow = k;
+            }
+        }
+    }
     // 镇长（12）：即将被打上「夜间」死亡 token → 先弹窗问说书人（用户 2026-09-21）
-    if (BOTC_MayorInterceptTok(q, t)) {
-        return;
+    //   【牙噶巴卜】白天记的那一份不是夜刀 → 不弹替死，直接按白天死亡结算。
+    if (ykind < 0 || ykind == 1) {
+        if (BOTC_MayorInterceptTok(q, t)) {
+            return;
+        }
     }
     // 僵怖（43）：手动打死亡 token 也必须先过「第一次不会死」----
     // 用户 2026-10-21 报：说书人打夜间死亡 token 后，僵怖被误算成真死。
@@ -45325,18 +45351,8 @@ void BOTC_SyncDeathFromTokCore (int q, int t) {
         BOTC_SourceGoneCleanup(q, true);
     }
     BOTC_PlagueDoctorDeath(q);
-    // 【牙噶巴卜死亡 token】同一枚 token 按打上的时段决定是白天还是夜晚恶魔杀。
-    if (t == 158) {
-        for (k = 0; k < g_deathN; k += 1) {
-            if (g_deathTok[k] == 158) {
-                g_deathKind[k] = 1;
-                if (!g_isNight) {
-                    g_deathKind[k] = 2;
-                }
-                g_deathByDemon[k] = 1;
-            }
-        }
-    }
+    // 【牙噶巴卜死亡 token】时段分类只作用于本次落账（见上面的 ykind / yby），
+    //   共享死亡类型表 g_deathKind / g_deathByDemon 保持「夜间 · 恶魔杀」不变。
     for (k = 0; k < g_deathN; k += 1) {
         if (g_deathTok[k] != t) {
             g_tokOn[(((g_teller * 14) + q) * 256) + g_deathTok[k]] = false;
@@ -45347,7 +45363,12 @@ void BOTC_SyncDeathFromTokCore (int q, int t) {
             g_deadKind[q] = g_deathKind[k];
             g_deadByDemon[q] = g_deathByDemon[k];
             g_deadType[q] = k;                     // 记住是表里第几条（自刀传位靠它区分小恶魔 / 普卡）
-            if (g_deathKind[k] == 1) {
+            // 【牙噶巴卜】本次落账按打 token 的时段覆盖大类，不动表里的槽位定义。
+            if (k == yrow) {
+                g_deadKind[q] = ykind;
+                g_deadByDemon[q] = yby;
+            }
+            if (g_deadKind[q] == 1) {
                 g_deadNightNum[q] = g_nightNum;
             }
             else {
@@ -45373,7 +45394,7 @@ void BOTC_SyncDeathFromTokCore (int q, int t) {
             }
             // 【保护 / 免死提示】（用户 2026-09-19）：说书人手动打死亡 token 时**只提示、不硬拦** ----
             //   他才是最终裁定者（例如和平主义者就是「可能不死」）。按规则这刀不该生效就把原因说清楚。
-            blk = BOTC_DeathBlocker(q, g_deathKind[k], g_deathByDemon[k], false);
+            blk = BOTC_DeathBlocker(q, g_deadKind[q], g_deadByDemon[q], false);
             if (blk != "") {
                 BOTC_PmStore(g_teller, "【提示】" + BOTC_NameStr(q) + " 现在带着【" + blk + "】，按规则这次死亡不该生效 ---- 你仍可以照记。");
             }
@@ -82458,6 +82479,19 @@ void BOTC_MayorVictimAt (int v) {
         BOTC_GoonRelease(v);          // 【莽夫死亡】醉酒（莽夫）61 随之消失（用户 2026-11-13）
     }
     g_mayorBusy = false;
+    // 【替死 · 撤掉原目标的死亡标记】（用户 2026-12-15 报「被打上死亡 token 的玩家没有死亡」）：
+    //   说书人是先在 token 面板点亮「死亡（牙噶巴卜）」才触发镇长替死的，那一格 token 已经真的点亮了；
+    //   替死之后原目标并没有死，必须把这一格和残留的死亡记账一起撤掉 ---- 否则圆桌上会一直留着一枚
+    //   没人结算的死亡 token，下一次天亮还会被当成「挂着死亡标记但没登记」补公布成一次假死。
+    if (g_mayorAskTok >= 0 && g_mayorAskTok <= 255) {
+        g_tokOn[(((g_teller * 14) + q) * 256) + g_mayorAskTok] = false;
+    }
+    g_deadPending[q] = false;
+    g_deadKind[q] = 0;
+    g_deadByDemon[q] = 0;
+    g_deadType[q] = -1;
+    g_deadNightNum[q] = 0;
+    g_deadDay[q] = 0;
     g_tokOn[(((g_teller * 14) + q) * 256) + 18] = true;      // 一次性被动：用掉了
     BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【镇长】" + BOTC_NameStr(v) + " 替 " + BOTC_NameStr(q) + " 死了。");
