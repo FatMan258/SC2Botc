@@ -52801,6 +52801,7 @@ void BOTC_WakeListHint () {
     int n;
     int o;
     int sent;
+    int ygSay;
     string s;
     string item;
     string base;
@@ -52987,6 +52988,40 @@ void BOTC_WakeListHint () {
             else {
                 BOTC_WakeHintSend("【教父】" + IntToString(q - 1) + " 今晚不能动手（今天没有外来者死亡）。", 1);
             }
+        }
+    }
+    // 牙噶巴卜（133）：白天没在公聊里公开说出秘密短语 → 今晚的夜序位次不结算死亡，
+    //   也不会单独唤醒他。原来这里不留任何说明，说书人分不清「本来没触发」还是脚本出了 bug
+    //   （用户 2026-12-15 报）。跟上面僵怖 / 教父 / 驱魔人一致，写进说书人私聊的夜序提示里。
+    for (i = 0; i < g_seatN; i += 1) {
+        q = g_seatList[i];
+        if (BOTC_SeatDead(q)) {
+            continue;
+        }
+        if (!BOTC_HasAbility(q, 133)) {
+            continue;
+        }
+        // 他的首夜那一步要发秘密短语，本来就要唤醒，不算跳过。
+        if (g_nightNum <= g_seatFirstNight[q]) {
+            continue;
+        }
+        if (g_yaggaDay == g_dayNum) {
+            ygSay = g_yaggaSay;
+        }
+        else {
+            ygSay = 0;
+        }
+        if (StringLength(g_yaggaWord) <= 0) {
+            BOTC_WakeHintSend("【牙噶巴卜】" + IntToString(q - 1) + " " + BOTC_SeatRoleStr(q) + "：本局还没有秘密短语，牙噶巴卜本夜不唤醒、也不结算死亡（先在他的首夜位次发放短语）。", 1);
+        }
+        else if (ygSay <= 0) {
+            BOTC_WakeHintSend("【牙噶巴卜】" + IntToString(q - 1) + " " + BOTC_SeatRoleStr(q) + "：今日未公开说出关键词「" + g_yaggaWord + "」→ 牙噶巴卜本夜不唤醒，也不会造成死亡。", 1);
+        }
+        else if (!BOTC_AbilityWorks(q, 133)) {
+            BOTC_WakeHintSend("【牙噶巴卜】" + IntToString(q - 1) + " " + BOTC_SeatRoleStr(q) + "：今日说出 " + IntToString(ygSay) + " 次，但他当前中毒 / 醉酒 → 本夜不会造成死亡。", 1);
+        }
+        else {
+            BOTC_WakeHintSend("【牙噶巴卜】" + IntToString(q - 1) + " " + BOTC_SeatRoleStr(q) + "：今日说出 " + IntToString(ygSay) + " 次 → 到他的夜序位次时请你选择死亡目标。", 1);
         }
     }
     // 驱魔人（25）点名的那一位：今晚不会被唤醒，单独提醒一行（只写私聊记录，不再弹字幕）
