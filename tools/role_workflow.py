@@ -193,12 +193,18 @@ def audit_spec(
     if role_name != json.dumps(name, ensure_ascii=False):
         errors.append(f"g_roleName[{index}] 应为 \"{name}\"，实际为 {role_name}")
 
-    expected_team = str(TEAM_CODES.get(team, -999))
-    if _assignment(script, "g_roleTeam", index) != expected_team:
-        errors.append(f"g_roleTeam[{index}] 应为 {expected_team}")
-    expected_align = str(ALIGN_CODES.get(alignment, -999))
-    if _assignment(script, "g_roleAlign", index) != expected_align:
-        errors.append(f"g_roleAlign[{index}] 应为 {expected_align}")
+    expected_team = TEAM_CODES.get(team, -999)
+    actual_team = _role_teams(script).get(index)
+    if actual_team != expected_team:
+        errors.append(
+            f"g_roleTeam[{index}] 应为 {expected_team}，实际为 {actual_team}"
+        )
+    expected_align = ALIGN_CODES.get(alignment, -999)
+    actual_align = _role_aligns(script).get(index)
+    if actual_align != expected_align:
+        errors.append(
+            f"g_roleAlign[{index}] 应为 {expected_align}，实际为 {actual_align}"
+        )
 
     expected_targets = str(target_count)
     actual_targets = _assignment(script, "g_roleTargets", index)
@@ -272,10 +278,10 @@ def audit_spec(
         if _assignment(script, "g_roleDeathTok", index) != str(death_slot):
             errors.append(f"g_roleDeathTok[{index}] 应为 {death_slot}")
 
+    board_roles = _board_roles(script)
     for board in spec.get("boards", []):
         board = int(board)
-        pattern = rf"g_boardRole\s*\[\s*\(?\s*{board}\s*\*\s*256\s*\)?\s*\+\s*[^\]]+\]\s*=\s*{index}\s*;"
-        if not re.search(pattern, script):
+        if index not in board_roles.get(board, set()):
             warnings.append(f"未在板子 {board} 的 g_boardRole 中找到角色 {index}")
 
     impl = spec.get("implementation", {})
@@ -378,10 +384,12 @@ def _role_names(script: str) -> dict[int, str]:
     }
 
 
-def _role_teams(script: str) -> dict[int, int]:
-    """按源码顺序复算 g_roleTeam：先应用 for 循环里的 i 赋值，再应用显式下标。"""
-    teams: dict[int, int] = {}
+def _role_scalars(script: str, field: str) -> dict[int, int]:
+    """按源码顺序复算整型角色表：先应用 for 循环里的 i 赋值，再应用显式下标。"""
+    values: dict[int, int] = {}
     stack: list[tuple[int, int, int]] = []
+    inner_pattern = re.compile(rf"{field}\[i\]\s*=\s*(-?\d+)")
+    explicit_pattern = re.compile(rf"{field}\[(\d+)\]\s*=\s*(-?\d+)")
     depth = 0
     for line in script.splitlines():
         loop = re.match(r"\s*for \(i = (\d+); i <= (\d+); i \+= 1\) \{", line)
@@ -389,18 +397,26 @@ def _role_teams(script: str) -> dict[int, int]:
             depth += line.count("{") - line.count("}")
             stack.append((int(loop.group(1)), int(loop.group(2)), depth - 1))
             continue
-        inner = re.search(r"g_roleTeam\[i\]\s*=\s*(-?\d+)", line)
+        inner = inner_pattern.search(line)
         if inner and stack:
             start, end, _ = stack[-1]
             for index in range(start, end + 1):
-                teams[index] = int(inner.group(1))
-        explicit = re.search(r"g_roleTeam\[(\d+)\]\s*=\s*(-?\d+)", line)
+                values[index] = int(inner.group(1))
+        explicit = explicit_pattern.search(line)
         if explicit:
-            teams[int(explicit.group(1))] = int(explicit.group(2))
+            values[int(explicit.group(1))] = int(explicit.group(2))
         depth += line.count("{") - line.count("}")
         while stack and depth <= stack[-1][2]:
             stack.pop()
-    return teams
+    return values
+
+
+def _role_teams(script: str) -> dict[int, int]:
+    return _role_scalars(script, "g_roleTeam")
+
+
+def _role_aligns(script: str) -> dict[int, int]:
+    return _role_scalars(script, "g_roleAlign")
 
 
 def _board_roles(script: str) -> dict[int, set[int]]:
@@ -409,6 +425,18 @@ def _board_roles(script: str) -> dict[int, set[int]]:
         r"g_boardRole\[\((\d+)\s*\*\s*256\)\s*\+\s*(\d+)\s*\]\s*=\s*(\d+)", script
     ):
         boards.setdefault(int(board), set()).add(int(role))
+    # 1–3 号官方剧本用循环整段填充：g_boardRole[(板 * 256) + i] = i + 偏移
+    for match in re.finditer(
+        r"for \(i = (\d+); i (<|<=) (\d+); i \+= 1\) \{\s*"
+        r"g_boardRole\[\((\d+)\s*\*\s*256\) \+ i\]\s*=\s*i(?:\s*\+\s*(\d+))?;",
+        script,
+    ):
+        start, operator, end, board, offset = match.groups()
+        start, end = int(start), int(end)
+        stop = end + 1 if operator == "<=" else end
+        shift = int(offset or 0)
+        for index in range(start, stop):
+            boards.setdefault(int(board), set()).add(index + shift)
     return boards
 
 
@@ -573,6 +601,7 @@ def check_role_index(
         warnings.append(
             f"{len(missing_specs)} 个已接入角色还没有 roles/ 规格，"
             f"前几个：{missing_specs[:8]}"
+            "（不计 143–146 全员追忆占位与 173/175 规则型奇遇）"
         )
     detail = (
         f"脚本 {len(names)} 个索引、规格 {len(specs)} 个、wiki {wiki_count} 行"

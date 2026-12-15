@@ -16,7 +16,7 @@
 ## 状态汇总
 
 - 脚本已定义索引：`179` 个（`0..178`，含 143–146 占位与 173/175 规则型奇遇）。
-- 已有角色规格：`31` 个。
+- 已有角色规格：`41` 个。
 - wiki 已登记且已接入：`173` 个。
 - wiki 已登记但未接入：`61` 个。
 
@@ -24,16 +24,16 @@
 
 | 中文名 | 英文名 | 阵营 | 角色能力类别 | 脚本索引 | 规格 | 所属剧本或合集 | Wiki 页 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 洗衣妇 | Washerwoman | 镇民 | — | 0 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B4%97%E8%A1%A3%E5%A6%87 |
-| 图书管理员 | Librarian | 镇民 | — | 1 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%9B%BE%E4%B9%A6%E7%AE%A1%E7%90%86%E5%91%98 |
-| 调查员 | Investigator | 镇民 | — | 2 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%B0%83%E6%9F%A5%E5%91%98 |
-| 厨师 | Chef | 镇民 | — | 3 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%8E%A8%E5%B8%88 |
-| 共情者 | Empath | 镇民 | — | 4 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%85%B1%E6%83%85%E8%80%85 |
-| 占卜师 | Fortune Teller | 镇民 | — | 5 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%8D%A0%E5%8D%9C%E5%B8%88 |
-| 送葬者 | Undertaker | 镇民 | — | 6 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%80%81%E8%91%AC%E8%80%85 |
-| 僧侣 | Monk | 镇民 | — | 7 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%83%A7%E4%BE%A3 |
-| 守鸦人 | Ravenkeeper | 镇民 | — | 8 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%AE%88%E9%B8%A6%E4%BA%BA |
-| 贞洁者 | Virgin | 镇民 | — | 9 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%B4%9E%E6%B4%81%E8%80%85 |
+| 洗衣妇 | Washerwoman | 镇民 | — | 0 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%B4%97%E8%A1%A3%E5%A6%87 |
+| 图书管理员 | Librarian | 镇民 | — | 1 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%9B%BE%E4%B9%A6%E7%AE%A1%E7%90%86%E5%91%98 |
+| 调查员 | Investigator | 镇民 | — | 2 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%B0%83%E6%9F%A5%E5%91%98 |
+| 厨师 | Chef | 镇民 | — | 3 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%8E%A8%E5%B8%88 |
+| 共情者 | Empath | 镇民 | — | 4 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%85%B1%E6%83%85%E8%80%85 |
+| 占卜师 | Fortune Teller | 镇民 | — | 5 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%8D%A0%E5%8D%9C%E5%B8%88 |
+| 送葬者 | Undertaker | 镇民 | — | 6 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%80%81%E8%91%AC%E8%80%85 |
+| 僧侣 | Monk | 镇民 | — | 7 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%83%A7%E4%BE%A3 |
+| 守鸦人 | Ravenkeeper | 镇民 | — | 8 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%AE%88%E9%B8%A6%E4%BA%BA |
+| 贞洁者 | Virgin | 镇民 | — | 9 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%B4%9E%E6%B4%81%E8%80%85 |
 | 猎手 | Slayer | 镇民 | — | 10 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%8C%8E%E6%89%8B |
 | 士兵 | Soldier | 镇民 | — | 11 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A3%AB%E5%85%B5 |
 | 镇长 | Mayor | 镇民 | — | 12 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%95%87%E9%95%BF |

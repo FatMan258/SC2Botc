@@ -12,6 +12,7 @@ sys.path.insert(0, str(TOOL_ROOT))
 
 from role_workflow import (  # noqa: E402
     _board_names,
+    _board_roles,
     _role_teams,
     check_role_index,
     parse_wiki_index,
@@ -191,6 +192,21 @@ class RoleIndexTests(unittest.TestCase):
             '    if (b == 5) {\n        return "pic.dds";\n    }\n}\n'
         )
         self.assertEqual(_board_names(script), {5: "剧本戊"})
+
+    def test_board_roles_expands_loop_filled_boards(self) -> None:
+        script = (
+            "void F() {\n"
+            "    g_boardRoleN[1] = 2;\n"
+            "    for (i = 0; i < 2; i += 1) {\n"
+            "        g_boardRole[(1 * 256) + i] = i;\n"
+            "    }\n"
+            "    for (i = 0; i <= 1; i += 1) {\n"
+            "        g_boardRole[(2 * 256) + i] = i + 22;\n"
+            "    }\n"
+            "    g_boardRole[(3 * 256) + 0] = 47;\n"
+            "}\n"
+        )
+        self.assertEqual(_board_roles(script), {1: {0, 1}, 2: {22, 23}, 3: {47}})
 
 
 if __name__ == "__main__":

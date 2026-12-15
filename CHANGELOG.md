@@ -5,6 +5,7 @@
 ## 2026-12-15
 
 ### 角色与机制
+- 【角色规格 · 第一批 10 个】从 0 号起补 `roles/role_000_washerwoman.json` 至 `role_009_virgin.json`（洗衣妇、图书管理员、调查员、厨师、共情者、占卜师、送葬者、僧侣、守鸦人、贞洁者）：字段以 `scripts/BOTC.galaxy` 实际实现为准，含英文名、`script` 板子归属、`boards` 数字板号、能力类别、`role_keywords`、首夜/次夜顺序（取自 `g_noAllFirst` / `g_noAllOther`）、token 槽位与图标、实现函数与验收用例；143–146、173、175 等占位或规则型槽位不建规格。
 - 【疯子 · 首夜信息顺序】首夜第 15 位改为先用 `BOTC_LunaticFakeAsk()` 问说书人「是否让疯子得知一名假疯子」，确认或取消后再由新增的 `BOTC_LunaticMinionAsk()` 弹假爪牙填写框（可填框数仍由 `BOTC_LunaticMinionMax()` 按剧本决定）；假爪牙确认或取消后统一由 `BOTC_NotifyDemonsLunatic()` 告诉所有真恶魔本局疯子是谁，假疯子弹窗被【唤醒下一个】提前收起时也直接通知。`BOTC_LunaticInfo()` 不再自己开假爪牙框，`BOTC_ManInfoOk()` 的假爪牙分支不再追问假疯子。
 - 【小怪宝恶人频道 · 只拉真实爪牙】`BOTC_LmCollect()` 改按真值行真实角色阵营判定：只收爪牙（阵营 2），恶魔、镇民、外来者一律不进，提线木偶（93）仍排除；照看者身上的 134「是恶魔（小怪宝）」按魔典原本角色重判（爪牙照看者保留，镇民 / 外来者照看者不进）；不再读开局邪恶快照 `g_startEvil`，也不看「善良(14) / 邪恶(15)」token。`g_startEvil` 现在只服务圣洁之魂的计数。
 - 【邪恶茶会（173）· 只拉真实恶魔 / 爪牙】`BOTC_EvilPartyCreate()` 成员判定从 `BOTC_SeatTrueRole()` 改为 `BOTC_SeatRealRole()`：变脸师临时改写的角色牌不算本人身份；被赏金猎人、教派领袖、莽夫、食人魔、灵言师等效果转成邪恶的镇民和外来者不进群，提线木偶仍排除。
@@ -21,7 +22,7 @@
 - 【角色规格 · 与源码对齐】按 `g_noAllFirst` / `g_noAllOther` 修正 155 画皮（28/21）、159 掮客（次夜 6）、162 蛊雕（32/13）、171 偃师（首夜 89）、172 酿酒师（首夜 49）的夜序；171 的 `action` 改为合法值 `triggered`，157 使节频率改为 `always`，157/169 不再占用普通夜序（`night_order=null`）；168 姑获鸟、169 戏子（改）的 `jinxes` 由字符串改为 `{role,text}`；158 半仙、161 和尚、164 阴阳师的 `required_functions` 换成脚本里真实存在的函数；154 饕餮、163 典狱长的死亡 token 名称对齐 `g_tokName`。
 - 【角色规格 · 统一元数据】`roles/` 下 30 个正式规格新增 `name_en`、`script`（由 `g_boardRole` 实际登记生成）、`collection`、`ability_categories`（限定 wiki 31 类），148–150 迁移到 `schema_version=2`；新增 `detail_page=false` 语义，174 隐士、175 疯子助手、176 灯神据此把缺失的 `g_tipRoleAt/g_tipRoleN` 降级为警告。
 - 【隐士（174）· 补登规格】新增 `roles/role_174_hermit.json`，覆盖阵营、`-0~1` 外来者调整、`g_hermitBelieveRole` 认知覆盖、内部标记 179、与酒鬼/疯子互斥和第二局重置；同时删除撞号的 `role_148.example.json`，`role_dsl.example.json` 索引改为 999。
-- 【工具 · role audit】`--map` 改为可选，缺地图或 StormLib 不可用时跳过资源核对并告警；新增 `role audit --all` 批量审计 `roles/`（自动跳过 `*.example.json`）。
+- 【工具 · role audit】`--map` 改为可选，缺地图或 StormLib 不可用时跳过资源核对并告警；新增 `role audit --all` 批量审计 `roles/`（自动跳过 `*.example.json`）。阵营/对齐和板子归属改为按循环展开后的 `g_roleTeam` / `g_roleAlign` / `g_boardRole` 判定，1–3 号官方剧本的整段填充不再误报「未在板子中找到角色」。
 - 【工具 · role index】新增 `role index --check`，核对脚本 `g_roleName/g_roleTeam/g_boardRole`、`roles/` 规格与 `docs/wiki/BOTC角色页索引.md` 三方一致（编号、名称、阵营、板子、规格存在性），已纳入交付质量门。
 - 【工具 · design】校验器新增 `name_en/script/collection/ability_categories/detail_page` 与 `night_order=null` 支持，`jinxes` 类型错误改为可读 ERROR 不再抛异常；`role new` 默认生成 `schema_version=2` 骨架。
 - 【文档 · 事实修正】`AGENTS.md`、`architecture.md`、`game-flow.md`、`botc-board-deal` / `botc-role-change` SKILL 的板子事实统一为 `1..18`、`BOTC_BoardCount()` 返回 `18`、`g_boardRole[4864]`；主脚本快照改为 119,055 行 / 7,592,144 字节；`agents lint` 新增“脚本事实一致性”检查，旧数字回流会直接报错。
