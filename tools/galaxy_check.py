@@ -654,6 +654,23 @@ LONG_TERM_GUARD_RULES = (
         r"BOTC_CustomRoleVisible\s*\(\s*r\s*\)",
         None,
     ),
+    # 【牙噶巴卜死亡 token（133 / 槽位 158）】（2026-12-15）：token 158 的「夜间 / 白天」是这一次
+    #   落账的属性，必须先算出本次大类（yrow / ykind）再判断镇长替死；顺序反了或把分类写回共享
+    #   死亡类型表，白天一次击杀就会把「死亡（牙噶巴卜）」永久改成白天死因，之后的夜间死亡
+    #   只剩一枚亮着的 token、不落账也不在天亮补结算。
+    (
+        "BOTC_SyncDeathFromTokCore",
+        r"yrow\s*=\s*-1",
+        r"BOTC_MayorInterceptTok\s*\(\s*q\s*,\s*t\s*\)",
+    ),
+    # 【镇长替死】（2026-12-15）：替死之后必须先把原目标那一格死亡 token / 死亡记账撤掉，
+    #   再清镇长状态；否则被打上死亡 token 的人没死，圆桌上却一直留着这枚 token，
+    #   下一次天亮还会被当成「挂着死亡标记但没登记」补公布成假死。
+    (
+        "BOTC_MayorVictimAt",
+        r"g_mayorAskTok\s*\]\s*=\s*false",
+        r"BOTC_MayorClear\s*\(\s*\)",
+    ),
 )
 
 

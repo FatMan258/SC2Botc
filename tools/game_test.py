@@ -18,6 +18,7 @@ from botc_config import (
     SC2_TEST_DIR,
     require_file,
 )
+from map_cleanup import cleanup_stale_test_maps
 from stormlib_mpq import MPQArchive
 
 
@@ -114,6 +115,7 @@ def deploy_map(source: Path, name: str | None = None) -> Path:
     target = SC2_TEST_DIR / f"{target_name}.SC2Map"
     SC2_TEST_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, target)
+    cleanup_stale_test_maps(SC2_TEST_DIR)
     return target
 
 

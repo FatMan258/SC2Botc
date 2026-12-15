@@ -2,6 +2,98 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-15
+
+### 角色与机制
+- 【角色规格 · 第一批 10 个】从 0 号起补 `roles/role_000_washerwoman.json` 至 `role_009_virgin.json`（洗衣妇、图书管理员、调查员、厨师、共情者、占卜师、送葬者、僧侣、守鸦人、贞洁者）：字段以 `scripts/BOTC.galaxy` 实际实现为准，含英文名、`script` 板子归属、`boards` 数字板号、能力类别、`role_keywords`、首夜/次夜顺序（取自 `g_noAllFirst` / `g_noAllOther`）、token 槽位与图标、实现函数与验收用例；143–146、173、175 等占位或规则型槽位不建规格。
+- 【角色规格 · 第二批 10 个】补 `roles/role_010_slayer.json` 至 `role_019_scarlet_woman.json`（猎手、士兵、镇长、管家、酒鬼、陌客、圣徒、投毒者、间谍、红唇女郎）：沿用首批字段与事实核对方式，首夜 25/56/76、次夜 11/98/33/119 等顺序取自 `g_noAllFirst` / `g_noAllOther`，token 槽位与 `g_roleDeathTok` 对齐，`script`/`boards` 由 `g_boardRole` 实际登记生成；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第三批 10 个】补 `roles/role_020_baron.json` 至 `role_029_courtier.json`（男爵、小恶魔、祖母、水手、侍女、驱魔人、旅店老板、赌徒、造谣者、侍臣）：动作类型按 `g_roleAct` 实际取值（祖母首夜 5、造谣者白天 3、侍臣每夜 1），夜序 18/41/5/14/78 等取自 `g_noAllFirst` / `g_noAllOther`，死亡 token 16/32/33/41 与 `g_roleDeathTok` 对齐，侍臣的多段醉酒 token 47/53/54/55 全部登记；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第四批 10 个】补 `roles/role_030_professor.json` 至 `role_039_godfather.json`（教授、吟游诗人、茶艺师、和平主义者、弄臣、修补匠、月之子、莽夫、疯子、教父）：动作类型按 `g_roleAct` 实取（教授/教父为条件型 6、疯子每夜 1、其余被动 0），夜序 94/79/80/32/71/12/36、死亡 token 34/35/36 与 `g_roleDeathTok` 对齐，吟游诗人 50/62、疯子 48/49、教父 56 等 token 全部登记；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第五批 10 个】补 `roles/role_040_devil_advocate.json` 至 `role_049_snake_charmer.json`（魔鬼代言人、刺客、主谋、僵怖、普卡、沙巴洛斯、珀、钟表匠、筑梦师、舞蛇人）：动作类型按 `g_roleAct` 实取（刺客条件型 6、僵怖/沙巴洛斯/珀次日型 2、主谋被动 0、钟表匠首夜 5），夜序 33/25、70、42、43/43、44、45、59、60/101、31/20 取自 `g_noAllFirst` / `g_noAllOther`，死亡 token 37/38/21/39/40 与 `g_roleDeathTok` 对齐，刺客 45、僵怖 57/58、普卡 63、沙巴洛斯 43、珀 52、舞蛇人 85 等 token 全部登记；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第六批 10 个】补 `roles/role_050_mathematician.json` 至 `role_059_sage.json`（数学家、卖花女孩、城镇公告员、神谕者、博学者、女裁缝、哲学家、艺术家、杂耍艺人、贤者）：动作类型按 `g_roleAct` 实取（数学家/女裁缝/哲学家每夜 1、卖花女孩/城镇公告员/神谕者/杂耍艺人次日型 2、博学者/艺术家被动 0、贤者触发型 4），夜序 86/124、102、103、104、61/105、4/2、106、86 取自 `g_noAllFirst` / `g_noAllOther`，数学家 86、卖花女孩 87、城镇公告员 88、女裁缝 68、哲学家 70/90、艺术家 69、杂耍艺人 91 等 token 全部登记；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第七批 10 个】补 `roles/role_060_mutant.json` 至 `role_069_vigormortis.json`（畸形秀演员、心上人、理发师、呆瓜、镜像双子、女巫、洗脑师、麻脸巫婆、方古、亡骨魔）：动作类型按 `g_roleAct` 实取（畸形秀演员/心上人/呆瓜被动 0、理发师触发型 4、镜像双子首夜 5、女巫/洗脑师每夜 1、麻脸巫婆/方古/亡骨魔次日型 2），夜序 84、83、34、36/26、37/27、9、46、51 取自 `g_noAllFirst` / `g_noAllOther`，死亡 token 94/93/64/65 与 `g_roleDeathTok` 对齐，畸形秀演员 72、心上人 82、理发师 75/92、呆瓜 83、镜像双子 76/77、女巫 73/94、洗脑师 71、麻脸巫婆 74/93、方古 78、亡骨魔 79/81 等 token 全部登记；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第八批 10 个】补 `roles/role_070_no_dashii.json` 至 `role_079_fisherman.json`（诺-达鲺、涡流、气球驾驶员、失忆者、食人族、寡妇、贵族、巡山人、工程师、渔夫）：动作类型按 `g_roleAct` 实取（诺-达鲺/涡流次日型 2、气球驾驶员/巡山人/工程师每夜 1、失忆者/食人族被动 0、寡妇/贵族首夜 5、渔夫白天触发 3），夜序 47、48、65/107、3/1、27、64、48/95、20/7 取自 `g_noAllFirst` / `g_noAllOther`，死亡 token 66/67 与 `g_roleDeathTok` 对齐，诺-达鲺 80、涡流 84、气球驾驶员 95、食人族 97/178/206、寡妇 96、贵族 111、巡山人 98、工程师 99、渔夫 100 等 token 全部登记；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第九批 10 个】补 `roles/role_080_farmer.json` 至 `role_089_spirit_of_ivory.json`（农夫、魔像、落难少女、无神论者、精神病患者、灵言师、罂粟种植者、哈迪寂亚、哨兵、圣洁之魂）：动作类型按 `g_roleAct` 实取（农夫触发型 4、魔像/落难少女/无神论者/罂粟种植者被动 0、精神病患者白天触发 3、灵言师首夜 5、哈迪寂亚次日型 2、哨兵/圣洁之魂被动 0），夜序 10、40、6/4、53 取自 `g_noAllFirst` / `g_noAllOther`，死亡 token 211/210/112 与 `g_roleDeathTok` 对齐，魔像 101、落难少女 102、精神病患者 210、灵言师 103/104、罂粟种植者 105、哈迪寂亚 106/108/109/110/112/113 等 token 全部登记；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第十批 10 个】补 `roles/role_090_bounty_hunter.json` 至 `role_099_goblin.json`（赏金猎人、小精灵、告密者、提线木偶、军团、炼金术士、将军、政客、巫师、哥布林）：动作类型按 `g_roleAct` 实取（赏金猎人/炼金术士条件型 6、小精灵/提线木偶首夜 5、告密者/军团/政客/巫师被动 0、将军每夜 1、哥布林白天触发 3），夜序 71/115、47、9、15、50、5、83/122、34/17 取自 `g_noAllFirst` / `g_noAllOther`，死亡 token 115 与 `g_roleDeathTok` 对齐，赏金猎人 114、小精灵 116/117、提线木偶 118、军团 119、炼金术士 123 等 token 全部登记；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第十一批 10 个】补 `roles/role_100_lleech.json` 至 `role_109_puzzlemaster.json`（痢蛭、异端分子、恐惧之灵、传教士、国王、村夫、异教领袖、半兽人、唱诗男孩、解谜大师）：动作类型按 `g_roleAct` 实取（痢蛭/恐惧之灵/传教士/国王/村夫每夜 1、异端分子/异教领袖/唱诗男孩被动 0、半兽人次日型 2、解谜大师条件型 6），夜序 23/56、38/28、21/8、14/111、72/107、75/114、38、88 取自 `g_noAllFirst` / `g_noAllOther`，死亡 token 124/128 与 `g_roleDeathTok` 对齐，痢蛭 120/122、恐惧之灵 121、传教士 125、村夫 126、半兽人 127、解谜大师 129/130 等 token 全部登记；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第十二批 10 个】补 `roles/role_110_zealot.json` 至 `role_119_turncoat.json`（狂热者、堤丰之首、小怪宝、暴风捕手、修行者、店小二、郎中、变脸师、悟道者、逆臣）：动作类型按 `g_roleAct` 实取（狂热者/暴风捕手/变脸师/悟道者被动 0、堤丰之首/小怪宝次日型 2、修行者/店小二首夜 5、郎中每夜 1、逆臣条件型 6），夜序 1/49、26/59、80、68、67/108、57/32 取自 `g_noAllFirst` / `g_noAllOther`，死亡 token 131/132 与 `g_roleDeathTok` 对齐，小怪宝 134、店小二 135/136、变脸师 205、悟道者 140、逆臣 139 等 token 全部登记；115–119 的 `collection` 按 wiki 合集补为「华灯初上」；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第十三批 10 个】补 `roles/role_120_hatter.json` 至 `role_129_acrobat.json`（帽匠、混沌、骑士、道士、鸩、女祭司、赶尸人、利维坦、守夜人、杂技演员）：动作类型按 `g_roleAct` 实取（帽匠触发型 4、混沌/道士/鸩/杂技演员次日型 2、骑士首夜 5、女祭司/守夜人每夜 1、赶尸人/利维坦被动 0），夜序 63、39、75、79/120、74/81、19、87/123 与 `g_noAllFirst` / `g_noAllOther` 对齐，死亡 token 137/143/157 取自 `g_roleDeathTok`，帽匠 209、混沌 138、骑士 141、道士 142、鸩 144/145、赶尸人 148、利维坦 149–154、守夜人 147、杂技演员 156 等 token 全部登记；121/126 的 `collection` 按 wiki 补为「华灯初上」、123/124 补为「山雨欲来」；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第十四批 10 个】补 `roles/role_130_bootlegger.json` 至 `role_139_harpy.json`（私货商人、报丧女妖、科学怪人、牙噶巴卜、奥赫、卡扎力、魔术师、瘟疫医生、炸弹人、鹰身女妖）：动作类型按 `g_roleAct` 实取（私货商人/报丧女妖/魔术师/瘟疫医生/炸弹人被动 0、科学怪人/卡扎力/鹰身女妖每夜 1、牙噶巴卜首夜 5、奥赫次日型 2），夜序 90、4、70/60、79、2/80、9、43/33 与 `g_noAllFirst` / `g_noAllOther` 对齐，死亡 token 158/159/160/213 取自 `g_roleDeathTok`，报丧女妖 208、鹰身女妖 162/163 等 token 全部登记；130 按 wiki 归为奇遇（`team=journey`、无板子），131/136/137/138/139 未在 `g_boardRole` 登记故 `boards` 为空数组；`design validate`、`role audit --all`、`role index --check` 均无错误。
+- 【角色规格 · 第十五批 4 个 · 收尾】补 `roles/role_140_organ_grinder.json`、`role_141_vizier.json`、`role_142_steward.json`、`role_147_xaan.json`（街头风琴手、维齐尔、事务官、限）：动作类型按 `g_roleAct` 实取（街头风琴手 1、维齐尔/限 0、事务官首夜 5），夜序 37/28、88、65、29/11 与 `g_noAllFirst` / `g_noAllOther` 对齐，token 164/165、166、167、168/169 全部登记；四个角色均未在 `g_boardRole` 登记，`boards` 与 `script` 为空数组；至此 `role index --check` 的「已接入角色还没有规格」警告清零（`roles/` 共 175 个正式规格，剩余差异仅为 143–146 全员追忆占位与 173/175 规则型奇遇）；`design validate`、`role audit --all`、`role index --check` 均无错误。
+
+- 【疯子 · 首夜信息顺序】首夜第 15 位改为先用 `BOTC_LunaticFakeAsk()` 问说书人「是否让疯子得知一名假疯子」，确认或取消后再由新增的 `BOTC_LunaticMinionAsk()` 弹假爪牙填写框（可填框数仍由 `BOTC_LunaticMinionMax()` 按剧本决定）；假爪牙确认或取消后统一由 `BOTC_NotifyDemonsLunatic()` 告诉所有真恶魔本局疯子是谁，假疯子弹窗被【唤醒下一个】提前收起时也直接通知。`BOTC_LunaticInfo()` 不再自己开假爪牙框，`BOTC_ManInfoOk()` 的假爪牙分支不再追问假疯子。
+- 【小怪宝恶人频道 · 只拉真实爪牙】`BOTC_LmCollect()` 改按真值行真实角色阵营判定：只收爪牙（阵营 2），恶魔、镇民、外来者一律不进，提线木偶（93）仍排除；照看者身上的 134「是恶魔（小怪宝）」按魔典原本角色重判（爪牙照看者保留，镇民 / 外来者照看者不进）；不再读开局邪恶快照 `g_startEvil`，也不看「善良(14) / 邪恶(15)」token。`g_startEvil` 现在只服务圣洁之魂的计数。
+- 【邪恶茶会（173）· 只拉真实恶魔 / 爪牙】`BOTC_EvilPartyCreate()` 成员判定从 `BOTC_SeatTrueRole()` 改为 `BOTC_SeatRealRole()`：变脸师临时改写的角色牌不算本人身份；被赏金猎人、教派领袖、莽夫、食人魔、灵言师等效果转成邪恶的镇民和外来者不进群，提线木偶仍排除。
+- 【赏金猎人 · 「邪恶」token 只在随机配板放一次】`BOTC_ConfirmDeal()` 不再调用 `BOTC_BountySetupEvil()` 补放 token 15，只有随机 / 手动配板收尾自动放一次；缺 token 时【游戏正式开始】的配板检测（`BOTC_StartCompCheck`）拦下并提示说书人手动放好，不再自动补放。
+
+### 界面与操作
+- 【添加传奇/奇遇角色按钮 · 加宽】9 个字在 240 / 255 宽里被截成省略号：`BOTC_BuildLegacyPanel` 的浮动按钮与面板从 240 加宽到 300，`BOTC_BuildSpec` 说书人工具面板上的同名按钮从 255 加宽到 300；左边缘不变，仍在 UI 坐标系内。
+- 【加载屏提示语 · 换成三条血染钟楼文案】加载屏进度条上方那句「利用编组功能，您在镜头不切换至基地的情况下便可以生产单位」是暴雪内置提示池随机抽的（`Liberty.SC2Mod/Base.SC2Data/GameData/GameUIData.xml` 的 `CGameUI id="Dflt"` 登记 60 条 `LoadingScreenHelp`）。新增 `assets/game/Base.SC2Data/GameData/GameUIData.xml` 覆盖该数组，只保留 `LoadingScreen/Help11` / `Help12` / `Help13` 三条；`assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt` 覆盖这三条为「死亡不等于出局，死人仍可发言并保留一次投票」「输入 -laugh 可以发出奶龙大笑」「欢迎来到血染钟楼，祝各位玩得开心」，每次加载仍在这三条里随机抽一条。未改 `scripts/BOTC.galaxy`；`docs/agents/workflow.md` 的加载屏说明已补 `GameUIData.xml` 的覆盖方式。
+
+### Bug 修复
+- 【混沌（121）· 攻击已死镇民误触发全体中毒】`BOTC_HunDunCheck()` 以前只看出刀后的 `BOTC_SeatDead() || g_deadPending[]`：打一名本来就死了的邻近镇民时，`BOTC_DemonStrike()` 会直接跳过这一刀，但这一格仍然满足「已死」→ 全场善良被误打上中毒（138）。现在 `BOTC_SkillConfirmCore` 在出刀前把目标是否已死读进局部变量传给 `BOTC_HunDunCheck()` 的第三参数 `wasDeadBefore`，出刀前已死直接不触发；判定同时改为只认本轮真实死亡（`BOTC_SeatDead()`），僧侣 / 士兵 / 免死 token / 镇长替死 / 僵怖首次假死都按「这一刀没造成死亡」处理。正常击杀邻近镇民的中毒与下个黄昏 `BOTC_HunDunClear()` 清理保持不变。
+- 【牙噶巴卜（133）· 死亡 token 不结算】`g_roleDeathTok[133]` 对应的 `g_deathKind[17]` / `g_deathByDemon[17]` 属于「死亡（牙噶巴卜）」这个 token 槽位的定义，原来 `BOTC_SyncDeathFromTokCore()` 在白天打上 token 时会把这两格**永久改成白天死因**并顺手做镇长替死判定：白天击杀被当成夜刀挂起，夜里再打这枚 token 时大类又和槽位定义对不上，座位只剩一枚亮着的 token，既不落账、天亮也不按夜间死亡结算。现在时段只在本次落账里用局部变量（`yrow` / `ykind` / `yby`）处理，不写回共享表，白天打上不再弹镇长替死、直接按白天死亡公布，夜间打上仍是「夜间 · 恶魔杀」并进入天亮统一公布；`BOTC_DeathBlocker()` 也改用本次落账的大类判定。
+- 【镇长替死 · 原目标残留死亡 token】`BOTC_MayorVictimAt()` 替死转移死亡后，原目标座位不再保留那一格死亡 token 和 `g_deadPending` 记账：说书人先在 token 面板点亮「死亡（牙噶巴卜）」才触发替死，原目标实际上没死，以前这枚 token 会一直留在圆桌上（下一次天亮还会被当成「挂着死亡标记但没登记」补公布成假死），现在替死时同步撤回并只给替死者本人落账。
+- 【酒鬼 / 悟道者 / 提线木偶 · 认知皮打不到镇民】`BOTC_PickCogAllowed()` 新增 `seat` 参数（0 = 全体判定），「已在场真实角色不可再当认知皮」与阵营重复检查都跳过 `seat` 自己：原来那两条循环把正在打标记的座位本身判成冲突，导致「是酒鬼」永远打不到镇民身上。`BOTC_PickCogToggle`、`BOTC_PickCogApplyPending`、`BOTC_PickModeRoleAllowed`、`BOTC_TokToggleAt` 四处调用同步传座位。
+- 【彩名 · 允许漏写闭合的嵌套写法】`BOTC_IntroSetName` 把 `BOTC_NameCloseColor`（自动补全缺失 `</c>`）从校验之后挪到 `BOTC_ValidColorName` 之前：现在玩家输入 `<c val="FF0000">红<c val="00FF00">绿` 这种漏写 `</c>` 的嵌套写法会被自动补成 `<c val="FF0000">红<c val="00FF00">绿</c></c>` 后再校验，不再被 depth != 0 拦下；校验通过后才走斜体 / 渐变处理。开头的孤儿 `</c>` 仍由 `BOTC_NameCloseColor` 自动丢弃。
+- 【牙噶巴卜（133）· 夜序跳过无说明】白天没人公开说出秘密短语时，他当晚的夜序位次不结算死亡、也不唤醒，原来不给说书人任何说明，分不清是「本来没触发」还是脚本出错。现在 `BOTC_WakeListHint()` 沿用僵怖 / 教父 / 驱魔人的夜序跳过提示通道，在说书人私聊（私聊框与私聊日志）里写明原因：「今日未公开说出关键词「短语」→ 牙噶巴卜本夜不唤醒，也不会造成死亡」；本局还没发短语、当天说过但中毒 / 醉酒、以及正常可结算三种情况各给一句对应说明。提示只读当天次数，不提前清零 `g_yaggaSay`，首夜发短语那一步不提示跳过。
+
+### 工具与文档
+- 【角色规格 · 与源码对齐】按 `g_noAllFirst` / `g_noAllOther` 修正 155 画皮（28/21）、159 掮客（次夜 6）、162 蛊雕（32/13）、171 偃师（首夜 89）、172 酿酒师（首夜 49）的夜序；171 的 `action` 改为合法值 `triggered`，157 使节频率改为 `always`，157/169 不再占用普通夜序（`night_order=null`）；168 姑获鸟、169 戏子（改）的 `jinxes` 由字符串改为 `{role,text}`；158 半仙、161 和尚、164 阴阳师的 `required_functions` 换成脚本里真实存在的函数；154 饕餮、163 典狱长的死亡 token 名称对齐 `g_tokName`。
+- 【角色规格 · 统一元数据】`roles/` 下 30 个正式规格新增 `name_en`、`script`（由 `g_boardRole` 实际登记生成）、`collection`、`ability_categories`（限定 wiki 31 类），148–150 迁移到 `schema_version=2`；新增 `detail_page=false` 语义，174 隐士、175 疯子助手、176 灯神据此把缺失的 `g_tipRoleAt/g_tipRoleN` 降级为警告。
+- 【隐士（174）· 补登规格】新增 `roles/role_174_hermit.json`，覆盖阵营、`-0~1` 外来者调整、`g_hermitBelieveRole` 认知覆盖、内部标记 179、与酒鬼/疯子互斥和第二局重置；同时删除撞号的 `role_148.example.json`，`role_dsl.example.json` 索引改为 999。
+- 【工具 · role audit】`--map` 改为可选，缺地图或 StormLib 不可用时跳过资源核对并告警；新增 `role audit --all` 批量审计 `roles/`（自动跳过 `*.example.json`）。阵营/对齐和板子归属改为按循环展开后的 `g_roleTeam` / `g_roleAlign` / `g_boardRole` 判定，1–3 号官方剧本的整段填充不再误报「未在板子中找到角色」。
+- 【工具 · role index】新增 `role index --check`，核对脚本 `g_roleName/g_roleTeam/g_boardRole`、`roles/` 规格与 `docs/wiki/BOTC角色页索引.md` 三方一致（编号、名称、阵营、板子、规格存在性），已纳入交付质量门。
+- 【工具 · design】校验器新增 `name_en/script/collection/ability_categories/detail_page` 与 `night_order=null` 支持，`jinxes` 类型错误改为可读 ERROR 不再抛异常；`role new` 默认生成 `schema_version=2` 骨架。
+- 【文档 · 事实修正】`AGENTS.md`、`architecture.md`、`game-flow.md`、`botc-board-deal` / `botc-role-change` SKILL 的板子事实统一为 `1..18`、`BOTC_BoardCount()` 返回 `18`、`g_boardRole[4864]`；主脚本快照改为 119,055 行 / 7,592,144 字节；`agents lint` 新增“脚本事实一致性”检查，旧数字回流会直接报错。
+- 【文档 · wiki 角色页索引】产出 `docs/wiki/BOTC角色页索引.md`：拆出「脚本索引 / 规格」两列，回填 173 个已接入角色、保留 61 个未接入，修正华灯初上合集归属（115–119、121、126），附板子登记与 31 类能力类别。
+- 【测试】新增 `tools/tests/test_role_index.py`（11 个用例）与规格事实/校验器用例，覆盖 wiki 对照、板子解析、规格类型守卫。
+- 【测试 · 既有失败清零】`test_tools.py` 里 5 个 `.dds` 断言改为先检测 Git LFS 指针：命中时 `skipTest` 并说明「未拉取真实素材」，真实二进制头、尺寸和像素格式校验保持不变；3 个旧 UI 断言按当前 `scripts/BOTC.galaxy` 更新——选板页 `g_seatInfoLbl` 宽度 `956`→`1000`、取名颜色校验改为 `BOTC_IsHexChar(StringSub(code, j, j))`、天使首夜取消后改为 `BOTC_LegacyPanelHide()` 且不再 `BOTC_LegacyPanelRender()`。`python -m unittest discover -s tools/tests -v` 现为 132 个用例全部通过（5 个 LFS skip）。
+- 【测试地图 · 只保留当天】新增 `tools/map_cleanup.py`：`botc.py build`（默认 `work/`，含 `--out` 指向受管目录）与 `botc.py test`（`work/test/`）每次生成测试地图后，清理同一受管目录中**日期早于今天**、且同时命中 `血染钟楼_build_` / `botc-test-` / `BOTC_sync_` 前缀加 `yyyyMMdd-HHmmss.SC2Map` 命名的旧测试地图；先打印待清理清单，再打印删除数量与失败项，当天生成的地图保留，`base/`、源码、正式地图和用户手放的文件不动，输出目录不在受管范围（`work/`、`work/test/`、`Maps\Test`）时整段跳过。`tools/quick_sync.ps1` 原来的「构建前保留 1 个 / 构建后保留 2 个」改为同一日期规则，不再删除当天早先的同步地图；`botc_config.py` 新增 `SC2_SYNC_OUTPUT_DIR`（复用 `BOTC_SYNC_OUTPUT_DIR`）。约定写入 `AGENTS.md` 第 3 节；新增 `tools/tests/test_map_cleanup.py`（9 个用例，覆盖旧地图删除、当天地图保留、非匹配文件不动、预检与删除失败上报）。
+
+## 2026-12-14
+
+### 角色与机制
+- 【自定义板 · 随机配板放宽】当当前剧本含有任意自定义角色（1000..1199）时，随机配板跳过「持续信息位 / 一次性信息位 / 死亡能力者 ≤2」整段配额调整（`hasCustomDeal` 守卫，约 400 行包在 `if (hasCustomDeal == false)` 内），只保留场数权重（<5 场发安全角色）和竞选权重。原因：配额调整依赖 `g_roleInfoClass`，自定义角色没有该数据，硬跑会越界或错误替换。酒鬼死亡能力认知卡计数（`drunkDeath`）同步只在非自定义剧本下运行。
+- 【随机不在场身份放宽】当随机 3 个 bluff 的候选池里含任意自定义角色（`g_bfA[k] >= 1001`，`hasCustomBluff`）时，跳过持续信息位 / 外来者兜底的整段分层选择，直接从洗牌后的候选池随机取 3 个。
+- 【强制入场 · 蓄水池采样放行自定义角色】蓄水池采样（决定强制入场角色顶掉谁）原来在三个阵营循环里都加了 `if (r >= 1000 && r <= 1199) continue`，导致自定义板子上同阵营都是自定义角色时找不到可顶的内置角色、强制入场永远失败。去掉该跳过逻辑，现在从同阵营所有角色（内置 + 自定义）随机顶掉一个。
+- 【酒鬼认知皮 × 强制入场冲突 · 槽位保护】数量修正执行 `tc = tc + 1`（外来者 / 爪牙转镇民）时，新镇民直接写到 `g_scrRole[tc_old]`，而那正是酒鬼认知皮槽位（`g_scrRole[tc_old..tc_old+extra-1]`）的起点，认知皮数据被覆盖丢失、后续冲突检查扫不到。修复：在 `tc = tc + 1` 之前，先把认知皮槽位整体从后往前复制后移一格，给新镇民腾出位置。冲突检查时再统一左移对齐到 `tc..tc+extra-1`。
+- 【配比提示句式统一】自定义角色的配板修正 / 强制入场私聊提示从「【配板修正】XXX：+Y 外来者 / 强制入场：YYY」改为跟男爵 / 教父同款「【配比】XXX在场 → 外来者 +Y、镇民 -N。」句式（数量修正：外来者 ±N 对应镇民 ∓N；±任意 保留原提示；强制入场：「在场 → 强制入场 YYY」，对齐巡山人落难少女风格；认知皮冲突替换 / 强制入场失败同步改前缀）。
+- 【邪恶茶会 · 第二夜不再提示】`BOTC_WakeListHint` 中邪恶茶会（173）列入夜间唤醒提示的条件加上 `g_nightNum == 1`。原因：`g_evilPartyDone` 每夜开始时被重置为 false，第二夜 `!g_evilPartyDone` 误判；茶会本身只在第一夜触发。
+- 【自定义板 · 提名放宽】当当前剧本含任意数量自定义角色（1000..1199）时：① 取消每日提名次数上限（`BOTC_NomDayMax()` 改为返回 9999，由自由提名倒计时本身控制节奏）；② 取消「剧本无无神论者不能提名说书人」限制（`BOTC_NomPick` 中 `q==1` 的拦截条件追加 `!BOTC_BoardHasCustomRole()` 守卫）。新增 `BOTC_BoardHasCustomRole()` 遍历当前板子角色池命中 1000..1199 即返回 true。
+- 【自定义板 · 放宽条件统一为「含自定义角色」】三处原先以 `g_board == 7`（自定义剧本）为条件的放宽，统一改为以 `BOTC_BoardHasCustomRole()`（当前剧本含任意数量自定义角色）为条件：① 认知偏差（酒鬼/疯子/悟道者/提线木偶）的阵营限制——含自定义角色时取消阵营限制，可打在任意角色上；② 邪恶茶会（173）/疯子助手（175）只要在剧本中添加、且剧本含任意数量自定义角色时，开局直接发送全场公告，不再做罂粟种植者 / 魔术师 / 疯子 / 小怪宝等阻挡检测（含自定义角色时也不取消建群），其他剧本仍按 `BOTC_EvilPartyBlockReason()` 检测结果决定；同时**异端分子（101）× 痢蛭（100）、异端分子×男爵/麻脸巫婆/教父/间谍/寡妇**的互斥校验：自定义剧本不再跳过，与预设剧本一致正常校验，不通过则拦下正式开始。
+- 【疯子助手（175）· 转发格式】疯子助手转发给真恶魔/真爪牙的消息，从原样复制「【信息】你得知…」改为「【信息】疯子得知「…」」，复用【信息】绿色系统行渲染但把主体换成「疯子得知」，让真恶魔/真爪牙一眼识别来源。整条合并信息仍只在 `BOTC_LunInfoFlush()` 时统一转发一次，不按每条填写单独发送。
+- 【陌客（15）· 死后能力保留】借到陌客能力的玩家死亡瞬间，若这份「获得陌客」能力当时生效（本人未中毒/醉酒/酒鬼/提线木偶），则死后保留陌客伪装；若死亡瞬间能力已失效，则不保留。新增 `g_recluseKeptFromBorrow` 快照数组（按格随人走，换座位/说书人交接时同步对调），在 `BOTC_SourceGoneCleanup` 清借用记录之前打快照；`BOTC_IsRecluseAbility` 读取快照判定死后伪装；`BOTC_ClearDeath` 复活时清快照、`BOTC_ResetGameVars` 新局重置。真身陌客不依赖快照（真身一直在场）。
+- 【陌客/间谍 · 跨夜晚重掷】每一夜开始时调用新增的 `BOTC_PairClearNightly()`，清空「观察者 × 座位」的登记缓存（g_pairTeam/g_pairAlign/g_pairSeen/g_pairImp/g_pairRole/g_pairSubImp），让陌客/间谍/半兽人失足/蛊雕蛊毒的伪装判定在新一夜重新掷骰。同一夜晚同一观察者仍沿用缓存（避免单次触发内反复读取结果不一致），跨夜晚可掷出不同结果。
+- 【提线木偶 · 嵌套防护】`BOTC_PickCogAllowed` k=3（提线木偶）与 `BOTC_MarionetteFakeRole` 兜底放宽路径，统一排除酒鬼（14）和疯子（38）作为「以为的身份」，防止产生「提线木偶→酒鬼→以为自己是镇民」的自我认知覆盖嵌套。百科「认知覆盖」不建议将自我认知覆盖角色作为另一认知覆盖的结果。
+- 【获得能力 · 晚到当夜立即补唤醒】`BOTC_AttachGrant` 末尾判断：若当前是夜晚、这份借来的能力今夜会进唤醒队列（`BOTC_GrantNightOrder(q) > 0` 且 `BOTC_BorrowedWakeAllowed`），则把 `g_wakeDone` 复位为 false，让主按钮重新变成【唤醒下一个】，主循环下一次 tick 按夜序选中并唤醒该座位。不强行立即唤醒，以尊重夜序优先级。修复此前「这一夜已判行动完毕后获得能力，当夜就丢了」的问题。
+- 【痢蛭（100）· 非首夜创造时立即选宿主】`BOTC_GrantNightOrder` 新增分支：role==100 且非首夜获得、且仍处于待选宿主状态（`BOTC_LleechHostMode`）时，夜序位次从恶魔段末尾的 56 提到 39（< 小恶魔 41），确保宿主在恶魔刀人之前选定。已选过宿主的不插队，仍按 56 位正常行动。
+- 【教授 × 僵怖假死】`BOTC_ProfessorResolve` 新增拦截：目标座位为僵怖假死（`g_zombFake[seat]`）时，即使他是镇民且广场公开红叉，也不打复活标记，私聊告知说书人「他是僵怖假死，实际仍存活，不能复活」，能力已消耗。
+- 【涡流 × 活尸】`BOTC_VortoxSync` 新增跳过：活尸（`g_liveCorpse[q]`）不受涡流干扰，不打信息错误 token 84；赶尸人进入活尸（`BOTC_CorpseWalkerDeathHook`）、画皮进入活尸（`BOTC_SkinChoose`）、活尸消失复活（`BOTC_LivingCorpseRevive`）三处均追加 `BOTC_VortoxSync()` 重新评估。
+- 【数学家 × 更换选择目标】使节（`BOTC_EnvoyAnswer`）、半仙（`BOTC_HalfImmortalApply`）、掮客（`BOTC_BrokerRedirect`）成功改选/转移目标后，统一追加 `BOTC_MalfMark(p)`，按百科「未正常生效」规则给该玩家记一格数学家异常（自带去重守卫，同一玩家多项改选只记一次）。
+- 【设置调整 · 差值累加】`BOTC_Deal` 中男爵/教父/方古/亡骨魔/饕餮/赶尸人/气球驾驶员/隐士/哨兵的配比调整，从「逐条直接改 oc/tc」改为「先累计到 ocAdj/tcAdj，最后一次性 clamp 应用」，对齐百科「先加总所有变化、再判断外来者数量区间」的顺序，避免多条调整叠加时中间状态出现负外来者被 clamp 回 0 而丢失部分调整。隐士 -1 不再因 `oc > 0` 判断才执行，统一走累计。
+- 【设置调整 · 移除回滚】`BOTC_SetSeatRole` 换身份时调用新增的 `BOTC_SettingAdjustRollbackHint(oldR, newR, seat)`：带设置调整的角色（男爵/教父/方古/亡骨魔/饕餮/赶尸人/气球驾驶员/隐士/哨兵）被换身份移除时，私聊提示说书人重新检视配比；新旧身份均带设置调整时提示确认按百科优先级重新结算。
+- 【杂耍艺人（58）· 离场清账】`BOTC_SetSeatRole` 换身份时，若旧身份是杂耍艺人或该座位借过杂耍艺人能力（`g_grantRoleBy==59`），统一清掉当天的公开猜测记账（g_juggDone/g_juggUsed/g_juggBook），避免同一座位当天再次变成杂耍艺人时错误唤醒并给出过期猜测结果。
+- 【胜负改写 · 仅限小怪宝局】`BOTC_ShowWin` 中「最后恶魔死亡 → 强制判善良胜」的改写条件追加 `g_lmOn`（小怪宝在场）守卫。此前该改写在所有局都生效，会把普通局里「最后恶魔死亡同时触发邪恶特殊胜利（如镜像双子善良恶魔被处决）」按优先级②应「特殊胜优先于常规胜」的情况错误改写成善良胜。现在只有小怪宝局的「照看人死亡」（优先级①）才强制改写。
+- 【戏法师（58）· 特殊胜优先级】`BOTC_AlsaahirSubmit` 猜中全部爪牙和恶魔时，side=0（善良胜）在 `BOTC_ShowWin` 中不会被「同时达成」改写（该改写只对 side≠0 且小怪宝局生效），因此即使同一时刻场上满足邪恶常规胜利（只剩 2 人），按百科优先级②「特殊胜优先于常规胜」，戏法师的善良特殊胜保持不变。
+
+### 界面与操作
+- 【玩家颜色 · 回滚到 SC2 原生色号】进入剧本后不再使用自定义 RGB 池（12 个颜色名 → 固定 RGB），改回 SC2 引擎原生玩家颜色表：说书人固定红（色号 1），其余玩家每局从 2..15 随机分配。删除 `BOTC_PlayerPoolColor(idx)` 整段；`BOTC_SeatColorShuffle()` 池从 `(i%12)+1`（池索引 1..12）改回 `i+2`（原生 2..15）；`BOTC_SeatColor()` 与 `BOTC_FixedSeatNameColor()` 同步改回调用 `libNtve_gf_ConvertPlayerColorToColor`，越界兜底回按物理座位原生色号。选剧本页仍按逻辑格取引擎原生色号，不受影响。
+- 【日志面板 · 拖动独立】日志面板偏移从全局变量 `g_logOffX` / `g_logOffY` 改为 `int[14] g_logOffX[p]` / `g_logOffY[p]`（按物理玩家独立）。同步修改 `BOTC_LogFloatPos(p)`、`BOTC_DlgDragDown_Func` 日志拖动按下分支、`BOTC_DlgDragMove_Func` 日志拖动移动分支。每个玩家打开日志时归位到自己上次拖动的位置；拖动时只更新自己的偏移，其他玩家不受影响。
+- 【添加传奇角色按钮 · 更名】「添加传奇角色」按钮文字改为「添加传奇/奇遇角色」（`BOTC_BuildLegacyPanel` 主按钮 + `BOTC_BuildSpec` 说书人工具面板按钮同步改）。
+- 【座位颜色 · 按格子固定 + 场次提醒物理色】① 选剧本页取色从「按物理座位 g_who 反查」改为「直接按逻辑格 p」——换说书人后格子 1 永远红色、格子 N 永远色号 N，颜色留在格子上不跟着人走；② 新增 `BOTC_FixedSeatNameColor()` 预着色函数，开局场次播报（`BOTC_AnnounceGameCounts`）改用它，按物理人 `g_who[pos]` 取 SC2 原生色在写侧用 `<c val="RRGGBB">` 预着色，使播报里的座位颜色与物理座位一致、不被渲染端替换成随机色。
+- 【换说书人 · 仅限选剧本主页】【换说书人】按钮显隐条件追加 `!g_cMgrOpen`（自定义角色编辑器打开时也隐藏）；`BOTC_SwapApply` 入口硬拦截——自定义剧本页（`g_cOpen`）或自定义角色编辑器（`g_cMgrOpen`）打开时直接提示禁止换说书人；`BOTC_CustomOpen` / `BOTC_CMgrOpen` 进入时调用 `BOTC_SwapQueueClear()`，自动关闭申请弹窗、清空全部换说书人队列。
+- 【换说书人 · 自定义数据自动跟随】`BOTC_TellerHandover` 交接完成后追加 `BOTC_CRolesLoadBank()`（自定义角色列表重读新说书人账号）与 `BOTC_CustomLoadBank(true)`（已选槽位的自定义剧本存档重读）：换说书人后自定义角色、自定义剧本槽位内容立即切换为新说书人账号下的存档；新说书人无该槽位存档时清空内存并给私聊提示，不再残留旧说书人的选择。
+- 【自定义保存剧本槽位 · 扩到 12】底部保存槽位从 6 个扩到 12 个：`g_customSlotBtn[12]`，1-6 槽位在 y=1000（原位置不动），7-12 槽位在 y=1060（1-6 底边 y=1044 下 16px）。所有 slot 校验、点击分发循环、bank section（custom7..custom12）放宽到 12，旧 1-6 存档保留。
+- 【配板修正弹窗 · 关闭按钮更名】「关闭」按钮文字改为「保存并关闭」。原逻辑本来就是关闭时自动保存（变量注释已写），文字让用户明确点这个按钮即保存。
+- 【自定义角色编辑器 · 能力文本标签省略号】`g_cMgrTipLblMain` 标签宽度从 200px 扩到 600px，修复「能力文本1（长文本可直接输入，显示时自动换行）：」被截断成省略号。
+
+### Bug 修复
+- 【自定义恶魔 · 未被发放 bluff】`BOTC_BluffSendToDemons` 寻找恶魔的循环守卫从 `r > 174` 放宽到 `r > 1199`，让自定义恶魔（1000..1199）也能被找到并接收「不在场身份」发放。
+- 【悟道者 / 提线木偶 · 认知皮与强制入场冲突】`BOTC_PickCogAllowed` 原本只 k=0（酒鬼）检查「认知皮不能是已在场真实角色」，k=2（悟道者）和 k=3（提线木偶）只检查阵营不检查重复——强制入场角色已真实在场时，说书人仍能选它当悟道者 / 提线木偶的认知皮，导致同一角色既是真实角色又是认知皮。修复：k=0/k=2/k=3 统一加「已在场真实角色不可再当认知皮」检查；自定义板（board 7）虽然跳过阵营限制，但这个重复检查不再跳过。k=1（疯子认知恶魔）不做此检查——恶魔在场与否由疯子自己的假刀流程处理。
+- 【g_seatColor 标注修正】`g_seatColor` 的 `[SEAT]` 标注改为 `[PLAYER]`（注释明确写「按格子位置记，不随换座位对调」），消除 check 报错。
+- 【彩名 · 标签原样显示】`BOTC_ValidColorName` 原本用 0 起算的索引调 Galaxy 的 `StringSub`（实际为 1 起算，与同文件 `BOTC_ChatNoColor` / `BOTC_NameCloseColor` 一致），索引错位导致校验函数实际上不匹配任何标签，非法输入（如 `<c val="rrggbb">` 占位符示例）被误判为合法、标签原样入库，SC2 引擎解析失败时标签当纯文本显示。修复：把 `BOTC_ValidColorName` 从 0 起算改成 1 起算，非法十六进制的标签现在会被拦截并提示「名字只支持 `<c val="RRGGBB">文字</c>` 颜色标签」。
+
 ## 2026-12-13
 
 ### 角色与机制
@@ -30,6 +122,17 @@
 - 【自定义角色 · 退出再进全部消失】进图时 `BOTC_CRolesLoadBank()` 原本在 `g_teller` 仍是默认值 1 时执行，读到的是玩家 1 的空 bank；而 `g_teller` 要到之后的 `BOTC_InitMode()` 才改成真实说书人座位，自定义角色却按说书人自己的账号 bank 保存，导致非 1 号位说书人退出游戏重进后角色全部丢失（重开本局因内存保留而正常）。修复：把 `BOTC_CRolesLoadBank()` 移到 `BOTC_InitMode()` 之后执行，确保读到说书人自己的 bank。
 - 【自定义恶魔 · 被误判为非恶魔导致善良胜】`BOTC_CRolesLoadBank()` 中「修复旧版类型被重置」的条件从 `team >= 0 && team <= 3` 改为 `team == 0`。旧条件会把 team=3（恶魔）的自定义角色在图标为传奇 / 奇遇图标（130 私货商人 team=5、176 灯神 team=4）时强制改成 team=4（传奇），导致 CheckWin 中 `BOTC_RoleTeam(r) == 3` 失效、自定义恶魔被当成非恶魔，场上无其他官方恶魔时天亮直接判善良胜。现在只在 team=0（旧存档被误清成镇民）时才还原为传奇，team=3 的自定义恶魔不再被误改。
 - 【强制入场角色选择面板 · 构建报错】`BOTC_CForcePickRender` 函数内在执行语句中间的 `{ }` 块里声明了局部变量 `inList` / `j`，违反 Galaxy「局部变量必须声明在函数执行语句之前」的限制，导致整个函数解析失败并连带 `BOTC_NomUI`、`BOTC_TokClearAll` 等一批函数报「已声明但未找到函数体」。已把两个变量声明挪到函数顶部修复，check 恢复通过。
+- 【自定义角色 · 配板修正私聊提醒】说书人点【随机配板】后，新增 BOTC_RsAdjReport 扫描所有被抽中（g_rsPick）的自定义角色 1000..1199，把每个自定义角色携带的「数量修正」（外来者/爪牙 ±N 或 ±任意）和「强制入场角色列表」写入说书人私聊频道（【配板修正】前缀），便于核对本次生效的修正。该前缀同步加入 BOTC_PmDealClear 清理列表，反复随机配板不堆积旧提示。
+- 【自定义角色 · 强制入场等量替换】随机配板（BOTC_RsRandom）的强制入场逻辑原本只做 `g_rsPick[fr2] = true` 硬塞，导致总数超过 g_seatN、BOTC_RsApply 数量校验失败、强制入场角色（如洗衣妇）实际发不出来。修复：从同阵营已抽中的普通角色里随机踢掉 1 个（蓄水池抽样），保持总数 g_seatN 不变；保护已抽中的自定义角色（1000..1199）不被踢掉。
+- 【自定义角色 · 外来者/爪牙修正校准】BOTC_RsRandomSyncOutsiders 原本只校准外来者 ↔ 镇民；自定义角色大概率被分到镇民类、要到最后一轮才被抽中，此时外来者和爪牙早已按旧配额抽完，数量修正来不及生效。扩展该函数同时校准爪牙 ↔ 镇民：抽取循环结束后重算 BOTC_RsQuotaUpdate，再用随机互换把实际抽中数量调整到目标配额。
+- 【军团（94）· 胜利与提醒】① 有发动能力的报丧女妖（g_bansheePower）在场时，军团局统一走普通局分支（alive ≤ 2 → 邪恶胜）；② 无发动能力报丧女妖时，场上善良玩家 ≤ 1 一次性私聊提醒说书人「善良阵营已无法获胜，可以直接宣布邪恶阵营获胜」（新增 g_legionGoodWarned 每局去重，不自动触发胜利）；③ 军团首夜互认完成后追加私聊提醒「说书人可以不向军团提供恶魔的伪装」。
+- 【僵怖（43）· 假死判定统一】假死的僵怖在绝大多数情况下算作已死亡，统一以下判定从 BOTC_SeatDead 改为 BOTC_SeatRegDead（g_zombFake 登记为死亡）：① 共用邻居查找 BOTC_EmpathNeighbor——影响共情者/厨师/诺-达鲺/异教领袖/混沌/亡骨魔/提线木偶，不再把假死僵怖当存活邻居暴露身份；② 茶艺师保护判定 BOTC_TeaLadyProtects 与 token 同步 BOTC_TeaLadySync。投票/提名/死人票/公开存活人数此前已用 BOTC_SeatRegDead 口径。
+- 【教授（30）· 目标口径】教授必须选择已公开死亡（红叉/黑叉）的玩家：目标无 BOTC_PublicDead 时提示「只能选择已经死亡的玩家：这个座位还活着，请重新选择」。蓝叉（已退出游戏）由 BOTC_ProfessorResolve 内部拦截。允许教授选择假死僵怖（白天假死已打公开红叉，BOTC_PublicDead 自然返回 true），但教授只能复活镇民、僵怖是恶魔，选中后一次性能力照常消耗且无事发生（走 !BOTC_RegIsTownsfolk 分支私聊说书人「不是镇民，没有复活」）。
+- 【选存活目标角色 · 假死僵怖自动排除】侍女（24）/巡山人（77）/半兽人（107）/画皮（155）/掮客（159）等「必须选存活」角色与月之子（36）/呆瓜（63）声称选目标，统一由 BOTC_TargetMustBeLiving + BOTC_TargetIsLiving 拦截：g_zombFake 的假死僵怖返回 false，提示「只能选择存活的玩家：这个座位已经死亡」，与普通死亡玩家提示一致，不暴露僵怖身份。
+
+### 界面与操作（补）
+- 【配板修正弹窗 · 布局修复】① 「±任意」数量按钮（x=870）与「添加修正」按钮（x=900）水平重叠 100px——把「添加修正」「清空修正」整体下移到 y=420 一行（x=330 / 560），与数量按钮行（y=360）垂直错开；② 「选择角色加入强制入场...」按钮宽 260 文字被截断为省略号——加宽到 480（x=120, w=480），「清空强制入场」右移到 x=630 避让。
+- 【强制入场角色选择弹窗 · 选人即返回 + 自动过滤】① 勾选一个新角色加入强制入场后自动关闭弹窗返回配板修正页面（已选过的角色再次点击是「移除」，仍留在弹窗内继续调整）；② 下次打开弹窗时已在强制入场列表里的角色不再显示在候选格（新增 BOTC_CForcePickVisibleRole 按过滤后可见序号返回真实角色，渲染与点击路由统一走该函数，保证「点的格 = 渲染的角色」一致）。
 
 ## 2026-12-12
 

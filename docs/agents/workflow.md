@@ -12,6 +12,7 @@
 - 可提交素材：`assets/source/` 保存原图，`assets/game/` 保存自动注入地图的运行素材。
 - 仅本地素材：`data/local_assets/`。
 - 本地化字符串 `zhCN.SC2Data/LocalizedData/GameStrings.txt`（含加载屏文字 `LoadingScreen/Title`、`LoadingScreen/TextBody`）已从二进制包导出为独立可入库文件 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt`。日后改加载屏文字或地图名、PatchNote 等本地化内容，只改这份 txt，不要在 SC2 编辑器里直接改 `base/BOTC.map` 内部的同名成员——否则下次 build 会被这份 `assets/game/` 文件覆盖回去。
+- 加载屏进度条上方的提示语不在地图的 `MapInfo` 里，来自暴雪内置提示池：`Liberty.SC2Mod/Base.SC2Data/GameData/GameUIData.xml` 的 `CGameUI id="Dflt"` 登记了 60 条 `LoadingScreenHelp`（指向 `LoadingScreen/Help00..Help59`），加载屏每次随机抽一条。地图用 `assets/game/Base.SC2Data/GameData/GameUIData.xml` 覆盖该数组（当前只保留 `Help11` / `Help12` / `Help13` 三条），再用上面那份 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt` 覆盖这三条的中文文案；调整提示池改前者，改文案改后者，两者都由 build 注入，不要改 `base/BOTC.map`。
 - 构建输出：由 `BOTC_BUILD_DIR` 指定，默认 `work/`。
 - 工具目录：仓库内的 `tools/`；完整说明见 [tools/README.md](../../tools/README.md)。
 - 脚本检查器：`tools/vendor/galaxy_checker`（galaxy-checker 0.1.0，GPL-3.0）；官方库精简集在 `tools/vendor/galaxy_libs/98370`，可用 `BOTC_GALAXY_LIBS` 覆盖。
@@ -41,6 +42,8 @@ tools/botc.cmd design validate 角色DSL.json
 tools/botc.cmd design compile 角色DSL.json --out 角色计划.md
 tools/botc.cmd role list
 tools/botc.cmd role audit 角色规格.json
+tools/botc.cmd role audit --all
+tools/botc.cmd role index --check
 tools/botc.cmd build --private-mode release
 tools/botc.cmd build --private-mode test
 ```
@@ -54,7 +57,7 @@ tools/botc.cmd build --private-mode test
 3. 确认本次只处理一个功能或一个 Bug，不顺便恢复已停用功能。
 4. 对正式脚本做最小定向修改，不整份重排或格式化。
 5. 运行 `tools/botc.cmd check`。语法、类型和语义检查由内置 galaxy-checker 完成，项目专有规则（BOM/CRLF、板子数组容量、`TriggerCreate` 回调签名、空格补齐损坏）由 `tools/galaxy_check.py` 保留；只需快速回归时可加 `--fast`。
-6. 涉及角色时，先维护角色规格，再运行 `role audit`。
+6. 涉及角色时，先维护角色规格，再运行 `role audit`；批量改动运行 `role audit --all`，并运行 `role index --check` 核对脚本索引、`roles/` 规格与 `docs/wiki/BOTC角色页索引.md` 三方一致。`role audit` 不传 `--map` 时跳过地图资源核对，构建后补一次。
 7. 默认不运行 `tools/botc.cmd build`，不自动创建测试地图；只有用户明确要求构建、实测或发布时才构建。
 8. 已按要求构建时，再检查本次构建地图：运行 `tools/botc.cmd inspect "构建出的地图.SC2Map"`，核对：
    - `MapScript.galaxy` 存在且大小合理。
@@ -93,6 +96,8 @@ tools/botc.cmd build --private-mode test
 - 基础地图不得被原地修改；每次输出新的构建地图。
 - 默认分离脚本模式：包内 `MapScript.galaxy` 只保留 `include "BOTC_CustomLogic"`，逻辑写入包内成员 `BOTC_CustomLogic.galaxy`。这样不会把新脚本与基础图中残留的旧外部成员混成两份，避免地图载入后整套脚本静默失效。
 - `tools/quick_sync.ps1`、CI 同样使用分离脚本模式；如需兼容旧流程，可显式传入 `--inline-script`。分离成员由 `scripts/BOTC.galaxy` 在构建时生成，仓库中没有独立的 `BOTC_CustomLogic.galaxy` 源文件。
+- 每次生成测试地图后自动清理当天之前的旧测试地图：`build` 清理输出所在的受管目录（默认 `work/`），`test` 清理 `work/test/`，`tools/quick_sync.ps1` 清理 `Maps\Test`（可用 `BOTC_SYNC_OUTPUT_DIR` 覆盖）。
+- 清理只认本工具的固定命名（`血染钟楼_build_` / `botc-test-` / `BOTC_sync_` 前缀加 `yyyyMMdd-HHmmss.SC2Map`）并限定在受管目录内，先打印待清理清单、再报告删除数量与失败项；当天生成的地图保留，`base/`、源码、正式地图和用户手放的文件不动。实现在 `tools/map_cleanup.py`。
 
 ### 3.2 UI 与依赖
 
@@ -165,7 +170,8 @@ rg -n -F -m 20 'BOTC_函数名' scripts\BOTC.galaxy
 - 发布前至少运行：
   - `tools/botc.cmd check`
   - `python -m unittest discover -s tools\tests -v`（或 `tools/botc.cmd selftest`）
-  - `tools/botc.cmd role audit`
+  - `tools/botc.cmd role audit --all`
+  - `tools/botc.cmd role index --check`
   - `tools/botc.cmd build`
   - `tools/botc.cmd inspect`
 - 最终构建文件名和包内地图名分开管理。

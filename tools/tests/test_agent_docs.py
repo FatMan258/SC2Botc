@@ -15,11 +15,14 @@ from agent_docs import (  # noqa: E402
     REQUIRED_DOCS,
     REQUIRED_REVIEW_AGENTS,
     REQUIRED_SKILLS,
+    CheckResult,
     agents_main,
     build_index_markdown,
+    check_script_facts,
     index_main,
     lint_project,
     parse_galaxy_text,
+    script_board_facts,
     write_code_index,
 )
 
@@ -116,6 +119,48 @@ description: {agent_name} reviewer
             if check.name == category
             for error in check.errors
         ]
+
+    def test_script_board_facts_are_parsed(self) -> None:
+        script = (
+            "int BOTC_BoardCount () {\n    return 18;\n}\n"
+            "int[4864] g_boardRole;\n"
+        )
+        self.assertEqual(script_board_facts(script), (18, 4864))
+
+    def test_fact_check_flags_stale_board_numbers(self) -> None:
+        self.make_valid_project()
+        self.write(
+            "scripts/BOTC.galaxy",
+            "int BOTC_BoardCount () {\n    return 18;\n}\n"
+            "int[4864] g_boardRole;\n",
+        )
+        self.write(
+            "AGENTS.md",
+            "# AGENTS\n\n- 板子编号已有 `1..17`；`BOTC_BoardCount()` 返回 `17`。\n",
+        )
+        result = CheckResult(name="脚本事实")
+        check_script_facts(self.root, result)
+        self.assertTrue(
+            any("1..18" in error for error in result.errors), result.errors
+        )
+        self.assertTrue(
+            any("过期事实" in error for error in result.errors), result.errors
+        )
+
+    def test_fact_check_accepts_current_board_numbers(self) -> None:
+        self.make_valid_project()
+        self.write(
+            "scripts/BOTC.galaxy",
+            "int BOTC_BoardCount () {\n    return 18;\n}\n"
+            "int[4864] g_boardRole;\n",
+        )
+        self.write(
+            "AGENTS.md",
+            "# AGENTS\n\n- 板子编号已有 `1..18`；`BOTC_BoardCount()` 返回 `18`。\n",
+        )
+        result = CheckResult(name="脚本事实")
+        check_script_facts(self.root, result)
+        self.assertEqual(result.errors, [])
 
     def test_index_uses_definition_lines_and_sections(self) -> None:
         symbols = parse_galaxy_text(SCRIPT_TEXT)

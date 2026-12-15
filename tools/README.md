@@ -91,6 +91,12 @@ galaxy-checker 的语法、类型与语义检查。需要只跑项目规则时�
 `build` 会先运行源码检查，再复制基础地图、替换自定义脚本、回读校验并输出新地图。
 公开基线已经内嵌 UI，不需要外部 UI 模块。
 
+`build` 与 `test` 生成测试地图后会自动删除同目录中早于今天的旧测试地图：只处理
+`work/`、`work/test/`（以及 `quick_sync.ps1` 的 `Maps\Test`）里按
+`血染钟楼_build_` / `botc-test-` / `BOTC_sync_` 加 `yyyyMMdd-HHmmss.SC2Map`
+命名的文件，先打印待清理清单再报告删除数量与失败项；当天地图、`base/`、源码和
+手放文件不会被删除。实现在 `tools/map_cleanup.py`。
+
 构建器会递归注入 `assets\game\` 中的仓库素材，并在存在
 `data\local_assets\` 时继续注入其中的仅本地素材；两类文件都会逐文件回读校验。
 `assets\source\` 只保存原图，不进入地图包。额外指定本地目录可使用：

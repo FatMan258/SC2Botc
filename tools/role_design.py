@@ -67,6 +67,40 @@ NIGHT_SECTIONS = {
 }
 NIGHT_RELATIONS = {"before", "after", "near"}
 TOKEN_VISIBILITIES = {"storyteller", "owner", "public", "hidden"}
+# wiki「角色信息」栏的「角色能力类型」取值（见 docs/wiki/BOTC角色页索引.md 配套的能力类别索引）。
+WIKI_ABILITY_CATEGORIES = {
+    "拜访说书人",
+    "保护",
+    "暴露角色",
+    "持续检测型能力",
+    "处决",
+    "额外死亡",
+    "疯狂",
+    "复活",
+    "更换选择目标",
+    "公开触发能力",
+    "获得能力",
+    "获取信息",
+    "互动干扰",
+    "回溯型能力",
+    "进场能力",
+    "角色变化",
+    "邻近",
+    "免死",
+    "能力效果干扰",
+    "认知覆盖",
+    "设置调整",
+    "死后能力保留",
+    "死亡触发能力",
+    "特殊胜利失败条件",
+    "提名",
+    "投票",
+    "限次能力",
+    "影响",
+    "阵营转变",
+    "中毒",
+    "醉酒",
+}
 
 
 def _issue(errors: list[str], warnings: list[str], message: str, severe: bool = True) -> None:
@@ -209,14 +243,24 @@ def validate_spec(spec: dict) -> tuple[list[str], list[str]]:
         errors.append("jinxes 必须是数组")
         jinxes = []
     for position, jinx in enumerate(jinxes, start=1):
+        if not isinstance(jinx, dict):
+            errors.append(
+                f"jinxes[{position}] 必须是 {{role, text}} 对象，"
+                f"实际为 {type(jinx).__name__}"
+            )
+            continue
         if not jinx.get("role"):
             errors.append(f"jinxes[{position}] 缺少 role")
         if not str(jinx.get("text", "")).strip():
             errors.append(f"jinxes[{position}] 缺少 text")
 
-    night_order = spec.get("night_order", {})
+    night_order = spec.get("night_order")
+    if night_order is not None and not isinstance(night_order, dict):
+        errors.append("night_order 必须是对象或 null")
+        night_order = {}
+    night_order = night_order or {}
     section = night_order.get("section")
-    if section not in NIGHT_SECTIONS:
+    if night_order and section not in NIGHT_SECTIONS:
         errors.append(
             f"night_order.section 必须是 {sorted(NIGHT_SECTIONS)}"
         )
@@ -247,6 +291,31 @@ def validate_spec(spec: dict) -> tuple[list[str], list[str]]:
             "主动夜间角色没有夜序行号或 anchor_role；"
             "需按夜间顺序表补充插入位置"
         )
+
+    name_en = spec.get("name_en")
+    if name_en is not None and (
+        not isinstance(name_en, str) or not name_en.strip()
+    ):
+        errors.append("name_en 必须是非空字符串或 null")
+    scripts = spec.get("script", [])
+    if not isinstance(scripts, list) or any(
+        not isinstance(item, str) or not item.strip() for item in scripts
+    ):
+        errors.append("script 必须是板子名组成的字符串数组（可为空数组）")
+    collection = spec.get("collection")
+    if collection is not None and (
+        not isinstance(collection, str) or not collection.strip()
+    ):
+        errors.append("collection 必须是非空字符串或 null")
+    categories = spec.get("ability_categories", [])
+    if not isinstance(categories, list):
+        errors.append("ability_categories 必须是数组")
+        categories = []
+    for position, category in enumerate(categories, start=1):
+        if category not in WIKI_ABILITY_CATEGORIES:
+            errors.append(f"ability_categories[{position}] 未知类别：{category}")
+    if "detail_page" in spec and not isinstance(spec["detail_page"], bool):
+        errors.append("detail_page 必须是 bool")
 
     test_cases = spec.get("tests", [])
     if len(test_cases) < 3:

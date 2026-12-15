@@ -13,6 +13,16 @@ TOOL_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = TOOL_ROOT.parent
 sys.path.insert(0, str(TOOL_ROOT))
 
+LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/"
+
+
+def read_asset(case: unittest.TestCase, path: Path) -> bytes:
+    """未执行 git lfs pull 时素材只是指针文件，跳过二进制断言，不放宽真实校验。"""
+    raw = path.read_bytes()
+    if raw.startswith(LFS_POINTER_PREFIX):
+        case.skipTest(f"{path.name} 是 Git LFS 指针，未拉取真实素材，跳过二进制头校验")
+    return raw
+
 from build_map import (
     collect_local_assets,
     merge_asset_payloads,
@@ -271,8 +281,9 @@ class GalaxyCheckTests(unittest.TestCase):
 class RoleSpecTests(unittest.TestCase):
     def test_default_spec_has_release_checks(self) -> None:
         spec = default_spec(148, "测试", "townsfolk", "good")
+        self.assertEqual(spec["schema_version"], 2)
         self.assertEqual(spec["index"], 148)
-        self.assertGreaterEqual(len(spec["acceptance"]), 5)
+        self.assertGreaterEqual(len(spec["tests"]), 5)
         self.assertIn("state_fields", spec["implementation"])
 
     def test_taotie_spec_and_runtime_entrypoints_match(self) -> None:
@@ -313,7 +324,7 @@ class RoleSpecTests(unittest.TestCase):
                     / "game"
                     / f"botc_{prefix}{index}.dds"
                 )
-                raw = path.read_bytes()
+                raw = read_asset(self, path)
                 self.assertEqual(raw[:4], b"DDS ")
                 self.assertEqual(struct.unpack_from("<I", raw, 84)[0], 0)
                 self.assertEqual(struct.unpack_from("<I", raw, 88)[0], 32)
@@ -322,7 +333,7 @@ class RoleSpecTests(unittest.TestCase):
     def test_execution_variants_use_standard_uncompressed_dds_headers(self) -> None:
         for name in ("botc_exec_blue.dds", "botc_exec_black.dds"):
             with self.subTest(texture=name):
-                data = (PROJECT_ROOT / "assets" / "game" / name).read_bytes()
+                data = read_asset(self, PROJECT_ROOT / "assets" / "game" / name)
                 self.assertEqual(data[:4], b"DDS ")
                 self.assertEqual(struct.unpack_from("<III", data, 8), (0x100F, 128, 128))
                 self.assertEqual(struct.unpack_from("<I", data, 20)[0], 128 * 4)
@@ -584,7 +595,7 @@ class RoleSpecTests(unittest.TestCase):
         )
         errors, _ = validate_spec(spec)
         self.assertEqual(errors, [])
-        self.assertEqual(spec["other_night_order"], 24)
+        self.assertEqual(spec["other_night_order"], 21)
 
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
@@ -596,7 +607,7 @@ class RoleSpecTests(unittest.TestCase):
             "BOTC_LivingCorpseRevive(q);",
             "wasLivingCorpse = g_liveCorpse[q];",
             "wasVisibleDead = (BOTC_PublicDead(q) || g_zombFake[q]);",
-            "g_noAllOther[155] = 24;",
+            "g_noAllOther[155] = 21;",
             "if (wasLivingCorpse || wasVisibleDead) {",
             "首次死亡能力与画皮攻击互相抵消",
         ):
@@ -662,7 +673,7 @@ class BoardCategoryTests(unittest.TestCase):
         )
 
         cover = PROJECT_ROOT / "assets" / "game" / "botc_board_cscd.dds"
-        raw = cover.read_bytes()
+        raw = read_asset(self, cover)
         self.assertEqual(raw[:4], b"DDS ")
         self.assertEqual(struct.unpack_from("<I", raw, 84)[0], 0)
         self.assertEqual(struct.unpack_from("<I", raw, 88)[0], 32)
@@ -672,7 +683,7 @@ class BoardCategoryTests(unittest.TestCase):
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
-        self.assertIn("return 17;  // 【最大板子编号】", source)
+        self.assertIn("return 18;  // 【最大板子编号】", source)
         self.assertIn('return "移花接木";', source)
         self.assertIn('return "botc_board_yhjm.dds";', source)
         self.assertIn("if (slot == 2) {\n            return 15;", source)
@@ -709,7 +720,9 @@ class BoardCategoryTests(unittest.TestCase):
         ):
             self.assertTrue(path.is_file())
             self.assertGreater(path.stat().st_size, 0)
-        raw = (PROJECT_ROOT / "assets" / "game" / "botc_board_yhjm.dds").read_bytes()
+        raw = read_asset(
+            self, PROJECT_ROOT / "assets" / "game" / "botc_board_yhjm.dds"
+        )
         self.assertEqual(raw[:4], b"DDS ")
         self.assertEqual(struct.unpack_from("<I", raw, 12)[0], size[0])
         self.assertEqual(struct.unpack_from("<I", raw, 16)[0], size[1])
@@ -927,7 +940,7 @@ class IntroNameFlowTests(unittest.TestCase):
         self.assertIn("DialogSetPosition(g_tmShowDlg, c_anchorCenter, 0, 110);", source)
         self.assertIn("BOTC_FixedCountdownStop();", source)
         self.assertIn("if (!g_boardOpen || g_boardFade < 4 || g_cOpen)", source)
-        self.assertIn("g_seatInfoLbl = BOTC_NewLabel(g_boardDlg, 900, 36, 980, 956", source)
+        self.assertIn("g_seatInfoLbl = BOTC_NewLabel(g_boardDlg, 900, 36, 980, 1000", source)
         self.assertIn('StringToText("取消")', source)
         self.assertIn("BOTC_BoardStartCancel();", source)
         self.assertIn("TimerStart(g_tIntro, 30.0, false, c_timeGame);", source)
@@ -943,7 +956,7 @@ class IntroNameFlowTests(unittest.TestCase):
         self.assertIn("BOTC_NameCharCount(visible) > 7", source)
         self.assertIn("bool BOTC_ValidColorName (string s) {", source)
         self.assertIn("BOTC_ValidColorName(name)", source)
-        self.assertIn("BOTC_IsHexChar(StringSub(code, j, j + 1))", source)
+        self.assertIn("BOTC_IsHexChar(StringSub(code, j, j))", source)
         self.assertIn("bool BOTC_NameUsesOfficialName (string s)", source)
         self.assertIn("if (BOTC_NameSame(s, g_namePool[i]))", source)
         self.assertIn("return BOTC_ChatNoColor(s);", source)
@@ -1269,8 +1282,32 @@ class MergeRegressionTests(unittest.TestCase):
         self.assertIn("首夜邪恶茶会已建立", source)
 
         wake_hint = self._function_text(source, "void BOTC_WakeListHint () {")
-        self.assertIn("if (o == BOTC_NightOrder(152) && g_legacyOn[173]", wake_hint)
+        self.assertIn(
+            "if (o == BOTC_NightOrder(152) && g_nightNum == 1 && g_legacyOn[173]",
+            wake_hint,
+        )
         self.assertIn('base = "邪恶茶会";', wake_hint)
+
+        # 【邪恶茶会 · 只拉真实恶魔 / 爪牙】成员按真值行真实角色阵营判定，
+        # 不看「善良 / 邪恶」token：转邪恶的镇民 / 外来者不进群，提线木偶排除。
+        party_create = self._function_text(source, "bool BOTC_EvilPartyCreate () {")
+        self.assertIn("BOTC_IsMarionette(q)", party_create)
+        self.assertIn("r = BOTC_SeatRealRole(q);", party_create)
+        self.assertIn("BOTC_RoleTeam(r) != 2 && BOTC_RoleTeam(r) != 3", party_create)
+        self.assertNotIn("BOTC_SeatAlign", party_create)
+        self.assertNotIn("g_startEvil", party_create)
+
+        # 【小怪宝恶人频道 · 只拉真实爪牙】恶魔、镇民、外来者都不进频道；
+        # 照看者按魔典原本角色重判（134 只是覆盖），不看开局邪恶快照。
+        channel = self._function_text(source, "void BOTC_LmCollect () {")
+        self.assertIn("r = BOTC_SeatRealRole(q);", channel)
+        self.assertIn("if (r == 112) {", channel)
+        self.assertIn("r = g_mark[(g_teller * 14) + q] - 1;", channel)
+        self.assertIn("if (BOTC_RoleTeam(r) != 2) { continue; }", channel)
+        self.assertNotIn("BOTC_SeatAlign", channel)
+        self.assertNotIn("g_startEvil", channel)
+        reminder = self._function_text(source, "void BOTC_PartyRemindSend (int s) {")
+        self.assertIn("g_member[(s * 14) + i]", reminder)
 
         text_unit_end = self._function_text(
             source, "int BOTC_TextUnitEnd (string s, int i, int n) {"
@@ -1283,6 +1320,28 @@ class MergeRegressionTests(unittest.TestCase):
         self.assertIn(two_byte_check, plain_width)
         self.assertIn("return i + 1;", text_unit_end)
         self.assertIn("i = i + 2;", plain_width)
+
+    def test_yaggababble_skip_notice_in_wake_hint(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        wake_hint = self._function_text(source, "void BOTC_WakeListHint () {")
+
+        # 牙噶巴卜（133）白天没说秘密短语时，夜序跳过必须在夜序提示里写明原因，
+        # 不能只留调试日志让说书人猜「没触发还是 bug」。
+        self.assertIn("if (!BOTC_HasAbility(q, 133)) {", wake_hint)
+        self.assertIn("今日未公开说出关键词「", wake_hint)
+        self.assertIn("牙噶巴卜本夜不唤醒", wake_hint)
+        # 首夜那一步要发秘密短语，本来就要唤醒，不得被这条跳过提示误报。
+        self.assertIn("if (g_nightNum <= g_seatFirstNight[q]) {", wake_hint)
+        # 提示只读今天的次数，不能提前清零，否则后面的 BOTC_YaggaNightReport 读不到次数。
+        self.assertIn("if (g_yaggaDay == g_dayNum) {", wake_hint)
+        self.assertNotIn("g_yaggaSay = 0;", wake_hint)
+        self.assertNotIn("g_yaggaWord = ", wake_hint)
+
+        report = self._function_text(source, "bool BOTC_YaggaNightReport (int seat) {")
+        self.assertIn("g_yaggaSay = 0;", report)
+        self.assertIn("if (BOTC_YaggaNightReport(best)) {", source)
 
     def test_half_orc_sync_requires_living_ability_and_good_target(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
@@ -1672,7 +1731,9 @@ class MergeRegressionTests(unittest.TestCase):
         self.assertIn("g_angelPickMode == 1", cancel)
         self.assertIn("g_isNight && g_nightNum == 1", cancel)
         self.assertIn("BOTC_AngelRemove(3);", cancel)
-        self.assertIn("BOTC_LegacyPanelRender();", cancel)
+        # 【2026-12-13】移除后不再把「添加传奇角色」面板弹回说书人，取消分支改为隐藏面板。
+        self.assertIn("BOTC_LegacyPanelHide();", cancel)
+        self.assertNotIn("BOTC_LegacyPanelRender();", cancel)
 
         ask_finish = source[source.index("void BOTC_AngelAskFinish () {") :]
         ask_finish = ask_finish[: ask_finish.index("\n}")]
@@ -1951,6 +2012,43 @@ class CultVoteTests(unittest.TestCase):
             'BOTC_ShowWin(side, "所有善良玩家都加入了异教领袖的教派，", "小镇从此只有一种声音。");',
             cult_end,
         )
+
+
+class HunDunPoisonRegressionTests(unittest.TestCase):
+    """混沌（121）：全体善良中毒只在「这一刀真的杀死了目标」时触发。"""
+
+    def _source(self) -> str:
+        return (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+    def test_confirm_records_pre_strike_death_before_demon_strike(self) -> None:
+        source = self._source()
+        start = source.index("void BOTC_SkillConfirmCore (int p) {")
+        end = source.index("\nvoid ", start + 10)
+        confirm = source[start:end]
+        self.assertIn("hdBefore = 0;", confirm)
+        self.assertIn("if (t >= 2 && t <= 13 && BOTC_SeatDead(t)) {", confirm)
+        self.assertIn("BOTC_DemonStrike(p, 121, t, false);", confirm)
+        self.assertIn("BOTC_HunDunCheck(p, t, hdBefore);", confirm)
+        # 出刀前的死亡状态必须先读好，再交给刀与中毒结算
+        self.assertLess(
+            confirm.index("hdBefore = 1;"),
+            confirm.index("BOTC_DemonStrike(p, 121, t, false);"),
+        )
+
+    def test_poison_check_requires_a_real_kill_this_strike(self) -> None:
+        source = self._source()
+        start = source.index(
+            "void BOTC_HunDunCheck (int demon, int target, int wasDeadBefore) {"
+        )
+        end = source.index("\nvoid ", start + 10)
+        check = source[start:end]
+        # 出刀前就已经死了 → 这一刀没杀死任何人，不得触发
+        self.assertIn("if (wasDeadBefore != 0) {", check)
+        # 只看本轮真实死亡，不再把「挂着待公布死亡」当成这一刀杀死的
+        self.assertIn("if (!BOTC_SeatDead(target)) {", check)
+        self.assertNotIn("g_deadPending[target]", check)
 
 
 if __name__ == "__main__":

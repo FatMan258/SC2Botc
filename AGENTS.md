@@ -27,14 +27,15 @@
 
 ## 2. 当前事实（会随开发变化）
 
-- 主脚本约 11.2 万行、7.2 MB；
-  2026-12-09 统计为 112,367 行、7,237,160 字节。需要精确值时重新统计。
+- 主脚本约 11.9 万行、7.6 MB；
+  2026-12-15 统计为 119,138 行、7,597,369 字节。需要精确值时重新统计。
 - 基础地图为 `base/BOTC.map`；
   当前包成员、依赖、UI 和资源以 `inspect` 的实际结果为准。
 - 角色初始化已定义到 `178`（革命者）；各系统边界不同。
   普通 Rs 随机配板范围为 `0..172 + 174`，全员追忆仍排除 `174`。
-- 板子编号已有 `1..17`；`BOTC_BoardCount()` 返回 `17`，
-  表示最大板子编号而非可选总数，入口和分页仍以实际映射为准。
+- 板子编号已有 `1..18`；`BOTC_BoardCount()` 返回 `18`，
+  表示最大板子编号而非可选总数（18 为 DLC「西西里村」，角色清单待接入），
+  入口和分页仍以实际映射为准。
 - `BOTC_DevPlayer()` 固定关闭；
   【赋予能力】和【发送特定信息】是保留的说书人工具。
 
@@ -53,12 +54,25 @@ tools/botc.cmd inspect "<构建出的地图.SC2Map>"
 tools/botc.cmd selftest
 tools/botc.cmd index
 tools/botc.cmd agents lint
+tools/botc.cmd role audit --all
+tools/botc.cmd role index --check
 ```
+
+- 角色改动必须同时通过 `role audit --all`（规格逐条对照源码）和
+  `role index --check`（脚本索引、规格、`docs/wiki/BOTC角色页索引.md` 三方一致）；
+  `role audit` 不传 `--map` 时跳过地图资源核对，构建后再补一次。
 
 - `check` 包含 Galaxy 语法、类型、语义检查和项目专有规则；
   `--fast` 只用于快速迭代，交付前仍须运行完整 `check`。
 - **默认不自动构建地图**：代码修改后不执行 `build`、不生成测试地图；
   只有用户明确要求构建、实测或发布时，才执行相应的 `build` / `inspect` / `test`。
+- **测试地图只保留当天**：`build`（`work/`）、`test`（`work/test/`）和
+  `tools/quick_sync.ps1`（`Maps\Test`）每次生成测试地图后，
+  由 `tools/map_cleanup.py` 清理同一受管目录中日期早于今天、
+  且命中 `血染钟楼_build_` / `botc-test-` / `BOTC_sync_` 前缀加
+  `yyyyMMdd-HHmmss.SC2Map` 命名的旧测试地图；目录与命名必须同时命中，
+  先打印待清理清单、再打印删除数量与失败项，当天地图保留，
+  `base/`、源码、正式地图和用户手放的文件一律不动。
 - `selftest` 运行工具单元测试；`index` 生成函数定义索引；
   `agents lint` 检查本文行数、必需文档、链接、命令和导航符号。
 - 涉及角色规格时另运行

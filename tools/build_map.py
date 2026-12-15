@@ -19,6 +19,7 @@ from botc_config import (
     require_file,
 )
 from galaxy_check import check_script
+from map_cleanup import cleanup_stale_test_maps, is_managed_map_dir
 from stormlib_mpq import MPQArchive
 
 
@@ -372,6 +373,10 @@ def main(argv: list[str] | None = None) -> int:
         local_assets=local_assets,
     )
     print(f"OK       : {built} ({built.stat().st_size} bytes)")
+    if is_managed_map_dir(built.parent):
+        cleanup_stale_test_maps(built.parent)
+    else:
+        print(f"cleanup  : {built.parent} 不是工具受管目录，跳过旧测试地图清理")
     return 0
 
 

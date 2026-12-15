@@ -36,6 +36,12 @@ SC2_ROOT = Path(
 )
 SC2_SWITCHER = SC2_ROOT / "Support64" / "SC2Switcher_x64.exe"
 SC2_TEST_DIR = PROJECT_ROOT / "work" / "test"
+SC2_SYNC_OUTPUT_DIR = Path(
+    os.environ.get(
+        "BOTC_SYNC_OUTPUT_DIR",
+        str(Path.home() / "Documents" / "StarCraft II" / "Maps" / "Test"),
+    )
+)
 GAME_LOG_DIR = (
     Path.home() / "Documents" / "StarCraft II" / "GameLogs"
 )

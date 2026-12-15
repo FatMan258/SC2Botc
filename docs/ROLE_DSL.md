@@ -39,10 +39,14 @@ tools\botc.cmd design compile roles\role_dsl.example.json --out role_plan.md
 - `target` 明确定义数量、存活、本人、重复和目标类型。
 - `effects` 只使用能力原语；无法表达时使用 `custom` 并人工审核。
 - `frequency` 驱动一次性字段和重置逻辑。
-- `night_order` 驱动自动唤醒，不把触发型角色塞进普通夜序；未确认具体行号时必须记录同类锚点。
+- `night_order` 驱动自动唤醒，不把触发型角色塞进普通夜序；未确认具体行号时必须记录同类锚点。完全不参与夜间顺序的角色填 `null`。
 - `tokens` 保存 token 名称、短名、作用、放置时机、移除时机、可见性和图标。
-- `jinxes` 保存角色相克对象及结算说明。
+- `jinxes` 保存角色相克对象及结算说明；每项必须是 `{"role": "...", "text": "..."}`，不接受字符串简写。
 - `artwork` 保存身份图、夜序图、token 图来源和成品文件名。
+- `name_en`、`script`、`collection`、`ability_categories` 是与 wiki 角色页对齐的元数据：
+  英文名、当前所在的固定剧本名数组、所属自制合集、wiki「角色能力类型」标签。
+  `ability_categories` 的取值必须落在 31 类之内（见附录 B：角色能力类别）。
+- `detail_page=false` 表示该角色还没有详情页分段，审计把缺失的 `g_tipRoleAt` / `g_tipRoleN` 降级为警告。
 - `tests` 是接入验收的一部分，不是可选文档。
 
 ## 夜间顺序规范
