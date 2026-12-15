@@ -1992,5 +1992,42 @@ class CultVoteTests(unittest.TestCase):
         )
 
 
+class HunDunPoisonRegressionTests(unittest.TestCase):
+    """混沌（121）：全体善良中毒只在「这一刀真的杀死了目标」时触发。"""
+
+    def _source(self) -> str:
+        return (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+    def test_confirm_records_pre_strike_death_before_demon_strike(self) -> None:
+        source = self._source()
+        start = source.index("void BOTC_SkillConfirmCore (int p) {")
+        end = source.index("\nvoid ", start + 10)
+        confirm = source[start:end]
+        self.assertIn("hdBefore = 0;", confirm)
+        self.assertIn("if (t >= 2 && t <= 13 && BOTC_SeatDead(t)) {", confirm)
+        self.assertIn("BOTC_DemonStrike(p, 121, t, false);", confirm)
+        self.assertIn("BOTC_HunDunCheck(p, t, hdBefore);", confirm)
+        # 出刀前的死亡状态必须先读好，再交给刀与中毒结算
+        self.assertLess(
+            confirm.index("hdBefore = 1;"),
+            confirm.index("BOTC_DemonStrike(p, 121, t, false);"),
+        )
+
+    def test_poison_check_requires_a_real_kill_this_strike(self) -> None:
+        source = self._source()
+        start = source.index(
+            "void BOTC_HunDunCheck (int demon, int target, int wasDeadBefore) {"
+        )
+        end = source.index("\nvoid ", start + 10)
+        check = source[start:end]
+        # 出刀前就已经死了 → 这一刀没杀死任何人，不得触发
+        self.assertIn("if (wasDeadBefore != 0) {", check)
+        # 只看本轮真实死亡，不再把「挂着待公布死亡」当成这一刀杀死的
+        self.assertIn("if (!BOTC_SeatDead(target)) {", check)
+        self.assertNotIn("g_deadPending[target]", check)
+
+
 if __name__ == "__main__":
     unittest.main()

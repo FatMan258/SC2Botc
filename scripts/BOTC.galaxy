@@ -3519,7 +3519,7 @@ int    BOTC_DxePickDrunk (int p, int patron);                  // 【店小二�
 void   BOTC_DxeNightOpen (int q);                              // 【店小二（115）】首夜唤醒：问是否告知当前两人 / 取消后改选一名熟客
 void   BOTC_DxeNewPatronOpen (int seat);                       // 【店小二（115）】说书人改选一名玩家作为新的熟客
 void   BOTC_DxeManualOpen (int seat, int mode);                // 【店小二（115）】假扮 / 标记缺失时手动填两名玩家
-void   BOTC_HunDunCheck (int demon, int target);               // 【混沌（121）】这一刀要不要触发「全体善良中毒」
+void   BOTC_HunDunCheck (int demon, int target, int wasDeadBefore);  // 【混沌（121）】这一刀要不要触发「全体善良中毒」
 void   BOTC_HunDunPoisonAll (int demon);                       // 【混沌（121）】给所有善良玩家打「善良中毒」
 void   BOTC_HunDunClear ();                                    // 【混沌（121）】到黄昏清掉那一份
 void   BOTC_TurncoatApply (int who);                           // 【逆臣（119）】把这个人变成邪恶阵营
@@ -76036,6 +76036,7 @@ void BOTC_SkillConfirmCore (int p) {
     int gh;                       // 【引路人·自动检测】：选中的人里是否有被邪恶能力选择 / 影响
     int mathSeat;                 // 【引路人×数学家】（INDEX 154）：引路人选中的目标中谁是数学家
     string blk;                   // 【道士（123）· 死亡保护预查】（用户 2026-12-04）
+    int hdBefore;                 // 【混沌（121）】出刀前这一格是不是已经死了（回归修复）
     BOTC_ChoiceOrigCapture(p);
     // 同意标记只对本次重入有效；即使下方因特殊分支提前返回，也不能残留到后续技能。
     demonJudgePass = g_skillPickingJudgePass;
@@ -77497,9 +77498,16 @@ if (r == 49) {
         }
     }
     // ■ 混沌（121）（用户 2026-10-16）：跟其它恶魔一样刀人；杀了「离他最近的两名镇民之一」→ 除旅行者外的全体善良中毒到下个黄昏。
+    //   【回归修复】出刀前先记下这一格死没死：已死目标在 BOTC_DemonStrike 里会被直接跳过，
+    //   只看「现在是不是死的」会把这种情况当成这一刀杀死的 → 误触发全体善良中毒。
     if (r == 121) {
-        BOTC_DemonStrike(p, 121, g_skillT1[p], false);
-        BOTC_HunDunCheck(p, g_skillT1[p]);
+        t = g_skillT1[p];
+        hdBefore = 0;
+        if (t >= 2 && t <= 13 && BOTC_SeatDead(t)) {
+            hdBefore = 1;
+        }
+        BOTC_DemonStrike(p, 121, t, false);
+        BOTC_HunDunCheck(p, t, hdBefore);
     }
     // ■ 逆臣（119）（用户 2026-10-16）：首夜选一名其他玩家 → 打「不共戴天」；谁先死于处决，另一方当晚转邪恶。
     if (r == 119) {
@@ -81016,8 +81024,11 @@ void BOTC_HunDunClear () {
     BOTC_GrimRender(g_teller);
 }
 
-// 这一刀要不要触发：目标是镇民 + 已经死了 + 他是「离混沌最近的两名镇民」之一
-void BOTC_HunDunCheck (int demon, int target) {
+// 这一刀要不要触发：目标是镇民 + **这一刀真的杀死了他** + 他是「离混沌最近的两名镇民」之一
+//   wasDeadBefore：出刀前这一格是不是已经死了（调用方 BOTC_SkillConfirmCore 在 BOTC_DemonStrike 之前读好）。
+//   【回归修复】原来只看「现在是不是死的」：打一名本来就死了的邻近镇民时，BOTC_DemonStrike 会直接跳过，
+//   这一格却仍然满足 BOTC_SeatDead → 误给全场善良打上中毒。现在「出刀前已死」直接不触发。
+void BOTC_HunDunCheck (int demon, int target, int wasDeadBefore) {
     int a;
     int b;
     if (demon < 2 || demon > 13 || target < 2 || target > 13) {
@@ -81030,8 +81041,11 @@ void BOTC_HunDunCheck (int demon, int target) {
     if (g_gameOver) {
         return;
     }
-    if (!(BOTC_SeatDead(target) || g_deadPending[target])) {
-        return;                                     // 没造成死亡（被免死 / 被拦下）→ 不触发
+    if (wasDeadBefore != 0) {
+        return;                                     // 出刀前就已经死了 → 这一刀没杀死任何人
+    }
+    if (!BOTC_SeatDead(target)) {
+        return;                                     // 没造成真实死亡（被免死 / 替死 / 假死拦下）→ 不触发
     }
     if (BOTC_SeatTeam(target) != 0) {
         return;                                     // 不是镇民 → 不触发

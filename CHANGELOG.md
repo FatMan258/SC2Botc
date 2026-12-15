@@ -30,6 +30,7 @@
 - 【添加传奇/奇遇角色按钮 · 加宽】9 个字在 240 / 255 宽里被截成省略号：`BOTC_BuildLegacyPanel` 的浮动按钮与面板从 240 加宽到 300，`BOTC_BuildSpec` 说书人工具面板上的同名按钮从 255 加宽到 300；左边缘不变，仍在 UI 坐标系内。
 
 ### Bug 修复
+- 【混沌（121）· 攻击已死镇民误触发全体中毒】`BOTC_HunDunCheck()` 以前只看出刀后的 `BOTC_SeatDead() || g_deadPending[]`：打一名本来就死了的邻近镇民时，`BOTC_DemonStrike()` 会直接跳过这一刀，但这一格仍然满足「已死」→ 全场善良被误打上中毒（138）。现在 `BOTC_SkillConfirmCore` 在出刀前把目标是否已死读进局部变量传给 `BOTC_HunDunCheck()` 的第三参数 `wasDeadBefore`，出刀前已死直接不触发；判定同时改为只认本轮真实死亡（`BOTC_SeatDead()`），僧侣 / 士兵 / 免死 token / 镇长替死 / 僵怖首次假死都按「这一刀没造成死亡」处理。正常击杀邻近镇民的中毒与下个黄昏 `BOTC_HunDunClear()` 清理保持不变。
 - 【牙噶巴卜（133）· 死亡 token 不结算】`g_roleDeathTok[133]` 对应的 `g_deathKind[17]` / `g_deathByDemon[17]` 属于「死亡（牙噶巴卜）」这个 token 槽位的定义，原来 `BOTC_SyncDeathFromTokCore()` 在白天打上 token 时会把这两格**永久改成白天死因**并顺手做镇长替死判定：白天击杀被当成夜刀挂起，夜里再打这枚 token 时大类又和槽位定义对不上，座位只剩一枚亮着的 token，既不落账、天亮也不按夜间死亡结算。现在时段只在本次落账里用局部变量（`yrow` / `ykind` / `yby`）处理，不写回共享表，白天打上不再弹镇长替死、直接按白天死亡公布，夜间打上仍是「夜间 · 恶魔杀」并进入天亮统一公布；`BOTC_DeathBlocker()` 也改用本次落账的大类判定。
 - 【镇长替死 · 原目标残留死亡 token】`BOTC_MayorVictimAt()` 替死转移死亡后，原目标座位不再保留那一格死亡 token 和 `g_deadPending` 记账：说书人先在 token 面板点亮「死亡（牙噶巴卜）」才触发替死，原目标实际上没死，以前这枚 token 会一直留在圆桌上（下一次天亮还会被当成「挂着死亡标记但没登记」补公布成假死），现在替死时同步撤回并只给替死者本人落账。
 - 【酒鬼 / 悟道者 / 提线木偶 · 认知皮打不到镇民】`BOTC_PickCogAllowed()` 新增 `seat` 参数（0 = 全体判定），「已在场真实角色不可再当认知皮」与阵营重复检查都跳过 `seat` 自己：原来那两条循环把正在打标记的座位本身判成冲突，导致「是酒鬼」永远打不到镇民身上。`BOTC_PickCogToggle`、`BOTC_PickCogApplyPending`、`BOTC_PickModeRoleAllowed`、`BOTC_TokToggleAt` 四处调用同步传座位。
