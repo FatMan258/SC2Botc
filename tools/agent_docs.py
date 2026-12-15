@@ -114,6 +114,7 @@ class CheckResult:
     name: str
     detail: str = ""
     errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -123,6 +124,10 @@ class LintReport:
     @property
     def errors(self) -> list[str]:
         return [error for check in self.checks for error in check.errors]
+
+    @property
+    def warnings(self) -> list[str]:
+        return [warning for check in self.checks for warning in check.warnings]
 
     def add(self, name: str) -> CheckResult:
         result = CheckResult(name=name)
@@ -579,6 +584,112 @@ def _check_commands(
     return checked
 
 
+SCRIPT_FACT_DOCS = (
+    "AGENTS.md",
+    "docs/agents/architecture.md",
+    "docs/agents/game-flow.md",
+    ".agents/skills/botc-board-deal/SKILL.md",
+    ".agents/skills/botc-role-change/SKILL.md",
+)
+
+# 已失效的板子事实：只写当前值，不允许这些旧数字回流。
+LEGACY_FACT_LITERALS = (
+    "g_boardRole[4608]",
+    "总长 4608",
+    "112,367",
+    "7,237,160",
+    "1..17",
+    "返回 17",
+    "返回 `17`",
+)
+
+
+def script_board_facts(script_text: str) -> tuple[int, int]:
+    """返回 (最大板子编号, g_boardRole 声明长度)。"""
+    count_match = re.search(
+        r"BOTC_BoardCount\s*\(\s*\)\s*\{\s*return\s+(\d+)\s*;", script_text
+    )
+    size_match = re.search(r"int\s*\[\s*(\d+)\s*\]\s*g_boardRole\s*;", script_text)
+    if not count_match or not size_match:
+        raise ValueError("无法从脚本解析 BOTC_BoardCount() 或 g_boardRole 声明")
+    return int(count_match.group(1)), int(size_match.group(1))
+
+
+def check_script_facts(root: Path, result: CheckResult) -> None:
+    """核对文档里写死的板子事实是否与脚本一致。"""
+    texts: dict[str, str] = {}
+    for relative in SCRIPT_FACT_DOCS:
+        path = root / relative
+        if path.is_file():
+            texts[relative] = _read_text(path)
+        else:
+            result.errors.append(f"缺少文档: {relative}")
+    if not any(
+        "BOTC_BoardCount" in text or "g_boardRole" in text
+        for text in texts.values()
+    ):
+        # 项目里没有文档声明板子事实时不强制补写。
+        return
+
+    script_path = root / "scripts" / "BOTC.galaxy"
+    if not script_path.is_file():
+        result.errors.append("找不到 Galaxy 脚本: scripts/BOTC.galaxy")
+        return
+    script_text = _read_text(script_path)
+    try:
+        board_count, role_slots = script_board_facts(script_text)
+    except ValueError as error:
+        result.errors.append(str(error))
+        return
+
+    required = {
+        "AGENTS.md": (f"1..{board_count}", f"返回 `{board_count}`"),
+        "docs/agents/architecture.md": (
+            f"1..{board_count}",
+            f"g_boardRole[{role_slots}]",
+            f"返回 {board_count}",
+        ),
+        "docs/agents/game-flow.md": (f"返回 `{board_count}`", f"| {board_count} |"),
+        ".agents/skills/botc-board-deal/SKILL.md": (
+            f"返回 {board_count}",
+            f"总长 {role_slots}",
+            f"1..{board_count}",
+        ),
+        ".agents/skills/botc-role-change/SKILL.md": (f"总长 {role_slots}",),
+    }
+    for relative in SCRIPT_FACT_DOCS:
+        text = texts.get(relative, "")
+        if not text:
+            continue
+        if "BOTC_BoardCount" not in text and "g_boardRole" not in text:
+            # 该文档没有声明板子事实，不强制补写。
+            continue
+        for needle in required.get(relative, ()):
+            if needle not in text:
+                result.errors.append(
+                    f"{relative} 未写明当前脚本事实 {needle!r}"
+                    f"（脚本为最大板 {board_count}、g_boardRole[{role_slots}]）"
+                )
+        for legacy in LEGACY_FACT_LITERALS:
+            if legacy in text:
+                result.errors.append(f"{relative} 仍包含过期事实 {legacy!r}")
+
+    agents_text = texts.get("AGENTS.md", "")
+    snapshot = re.search(r"([\d,]+) 行、([\d,]+) 字节", agents_text)
+    if snapshot:
+        actual_lines = len(script_text.splitlines())
+        actual_bytes = script_path.stat().st_size
+        doc_lines = int(snapshot.group(1).replace(",", ""))
+        doc_bytes = int(snapshot.group(2).replace(",", ""))
+        if doc_lines != actual_lines or doc_bytes != actual_bytes:
+            result.warnings.append(
+                f"AGENTS.md 统计为 {doc_lines:,} 行、{doc_bytes:,} 字节，"
+                f"当前脚本为 {actual_lines:,} 行、{actual_bytes:,} 字节；需要时重新统计"
+            )
+    else:
+        result.warnings.append("AGENTS.md 未写明主脚本行数/字节数快照")
+
+
 def lint_project(root: Path) -> LintReport:
     root = root.resolve()
     report = LintReport()
@@ -687,6 +798,11 @@ def lint_project(root: Path) -> LintReport:
     if not commands_result.errors:
         commands_result.detail = f"检查 {command_count} 处顶层命令"
 
+    facts_result = report.add("脚本事实一致性")
+    check_script_facts(root, facts_result)
+    if not facts_result.errors:
+        facts_result.detail = "板子编号、g_boardRole 容量与文档一致"
+
     return report
 
 
@@ -713,6 +829,8 @@ def agents_main(
         else:
             suffix = f"：{check.detail}" if check.detail else ""
             print(f"OK: {check.name}{suffix}")
+        for warning in check.warnings:
+            print(f"WARN: {warning}")
 
     if report.errors:
         print(f"agents lint 失败：共 {len(report.errors)} 个错误")

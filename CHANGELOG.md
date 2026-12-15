@@ -17,6 +17,17 @@
 - 【酒鬼 / 悟道者 / 提线木偶 · 认知皮打不到镇民】`BOTC_PickCogAllowed()` 新增 `seat` 参数（0 = 全体判定），「已在场真实角色不可再当认知皮」与阵营重复检查都跳过 `seat` 自己：原来那两条循环把正在打标记的座位本身判成冲突，导致「是酒鬼」永远打不到镇民身上。`BOTC_PickCogToggle`、`BOTC_PickCogApplyPending`、`BOTC_PickModeRoleAllowed`、`BOTC_TokToggleAt` 四处调用同步传座位。
 - 【彩名 · 允许漏写闭合的嵌套写法】`BOTC_IntroSetName` 把 `BOTC_NameCloseColor`（自动补全缺失 `</c>`）从校验之后挪到 `BOTC_ValidColorName` 之前：现在玩家输入 `<c val="FF0000">红<c val="00FF00">绿` 这种漏写 `</c>` 的嵌套写法会被自动补成 `<c val="FF0000">红<c val="00FF00">绿</c></c>` 后再校验，不再被 depth != 0 拦下；校验通过后才走斜体 / 渐变处理。开头的孤儿 `</c>` 仍由 `BOTC_NameCloseColor` 自动丢弃。
 
+### 工具与文档
+- 【角色规格 · 与源码对齐】按 `g_noAllFirst` / `g_noAllOther` 修正 155 画皮（28/21）、159 掮客（次夜 6）、162 蛊雕（32/13）、171 偃师（首夜 89）、172 酿酒师（首夜 49）的夜序；171 的 `action` 改为合法值 `triggered`，157 使节频率改为 `always`，157/169 不再占用普通夜序（`night_order=null`）；168 姑获鸟、169 戏子（改）的 `jinxes` 由字符串改为 `{role,text}`；158 半仙、161 和尚、164 阴阳师的 `required_functions` 换成脚本里真实存在的函数；154 饕餮、163 典狱长的死亡 token 名称对齐 `g_tokName`。
+- 【角色规格 · 统一元数据】`roles/` 下 30 个正式规格新增 `name_en`、`script`（由 `g_boardRole` 实际登记生成）、`collection`、`ability_categories`（限定 wiki 31 类），148–150 迁移到 `schema_version=2`；新增 `detail_page=false` 语义，174 隐士、175 疯子助手、176 灯神据此把缺失的 `g_tipRoleAt/g_tipRoleN` 降级为警告。
+- 【隐士（174）· 补登规格】新增 `roles/role_174_hermit.json`，覆盖阵营、`-0~1` 外来者调整、`g_hermitBelieveRole` 认知覆盖、内部标记 179、与酒鬼/疯子互斥和第二局重置；同时删除撞号的 `role_148.example.json`，`role_dsl.example.json` 索引改为 999。
+- 【工具 · role audit】`--map` 改为可选，缺地图或 StormLib 不可用时跳过资源核对并告警；新增 `role audit --all` 批量审计 `roles/`（自动跳过 `*.example.json`）。
+- 【工具 · role index】新增 `role index --check`，核对脚本 `g_roleName/g_roleTeam/g_boardRole`、`roles/` 规格与 `docs/wiki/BOTC角色页索引.md` 三方一致（编号、名称、阵营、板子、规格存在性），已纳入交付质量门。
+- 【工具 · design】校验器新增 `name_en/script/collection/ability_categories/detail_page` 与 `night_order=null` 支持，`jinxes` 类型错误改为可读 ERROR 不再抛异常；`role new` 默认生成 `schema_version=2` 骨架。
+- 【文档 · 事实修正】`AGENTS.md`、`architecture.md`、`game-flow.md`、`botc-board-deal` / `botc-role-change` SKILL 的板子事实统一为 `1..18`、`BOTC_BoardCount()` 返回 `18`、`g_boardRole[4864]`；主脚本快照改为 119,055 行 / 7,592,144 字节；`agents lint` 新增“脚本事实一致性”检查，旧数字回流会直接报错。
+- 【文档 · wiki 角色页索引】产出 `docs/wiki/BOTC角色页索引.md`：拆出「脚本索引 / 规格」两列，回填 173 个已接入角色、保留 61 个未接入，修正华灯初上合集归属（115–119、121、126），附板子登记与 31 类能力类别。
+- 【测试】新增 `tools/tests/test_role_index.py`（10 个用例）与规格事实/校验器用例，覆盖 wiki 对照、板子解析、规格类型守卫。
+
 ## 2026-12-14
 
 ### 角色与机制

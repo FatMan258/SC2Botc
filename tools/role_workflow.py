@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from botc_config import MAP_PATH, ROLE_SPEC_DIR, SCRIPT_PATH, require_file
+from botc_config import ROLE_SPEC_DIR, SCRIPT_PATH, require_file
 from stormlib_mpq import MPQArchive
 
 
@@ -31,39 +31,57 @@ ACTION_CODES = {
 
 def default_spec(index: int, name: str, team: str, alignment: str) -> dict:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "index": index,
         "name": name,
+        "name_en": None,
         "team": team,
         "alignment": alignment,
-        "ability": "",
-        "ability_fragments": [],
+        "text": "TODO",
+        "lore": "TODO",
+        "timing": "passive",
+        "frequency": "always",
         "action": "passive",
         "target_count": 0,
-        "first_night_order": None,
-        "other_night_order": None,
-        "role_tag": 0,
-        "role_keywords": "",
-        "boards": [7],
-        "tokens": [],
-        "death_token_slot": None,
-        "resources": {
+        "target": {
+            "kind": "none",
+            "count": 0,
+            "living": False,
+            "allow_self": False,
+            "allow_repeat": True,
+        },
+        "script": [],
+        "collection": None,
+        "ability_categories": [],
+        "artwork": {
+            "source": "TODO",
             "role_icon": f"botc_role{index}.dds",
             "night_icon": f"botc_night{index}.dds",
             "token_icons": [],
         },
+        "night_order": None,
+        "tokens": [],
+        "jinxes": [],
+        "effects": [
+            {
+                "kind": "custom",
+                "id": "TODO",
+                "notes": "按一句话能力拆成具体效果后再实现",
+            }
+        ],
+        "randomness": {"declared": False, "notes": ""},
         "implementation": {
             "required_functions": [],
             "required_symbols": [],
             "state_fields": [],
             "reset_points": [],
         },
-        "acceptance": [
+        "tests": [
+            "正常流程：能力按文本结算",
             "中毒和醉酒时面板可打开，按规则决定是否生效",
             "换座位后目标选择和确认仍然有效",
             "换说书人只读取新的真值行",
             "第二局不会残留状态和 token",
-            "取消、拒绝发动和无效目标不会误结算",
         ],
     }
 
@@ -134,7 +152,29 @@ def _resource_names(map_path: Path | None) -> set[str]:
         return {name.replace("/", "\\").lower() for name in archive.listfile()}
 
 
-def audit_spec(spec_path: Path, script_path: Path, map_path: Path | None) -> tuple[list[str], list[str]]:
+def _try_resource_names(
+    map_path: Path | None, warnings: list[str]
+) -> set[str]:
+    """地图缺失或 StormLib 不可用时跳过资源核对，而不是中断整次审计。"""
+    if not map_path:
+        warnings.append("未提供 --map，跳过地图资源核对")
+        return set()
+    try:
+        names = _resource_names(map_path)
+    except Exception as error:  # noqa: BLE001 - 环境差异需要降级而不是崩溃
+        warnings.append(f"无法读取地图资源（{error}），跳过资源核对")
+        return set()
+    if not names:
+        warnings.append("地图内没有可用资源清单，跳过资源核对")
+    return names
+
+
+def audit_spec(
+    spec_path: Path,
+    script_path: Path,
+    map_path: Path | None,
+    resources: set[str] | None = None,
+) -> tuple[list[str], list[str]]:
     spec_path = require_file(Path(spec_path), "角色规格")
     script_path = require_file(Path(script_path), "Galaxy 脚本")
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
@@ -194,12 +234,18 @@ def audit_spec(spec_path: Path, script_path: Path, map_path: Path | None) -> tup
         if _assignment(script, "g_noAllOther", index) != str(other_order):
             errors.append(f"g_noAllOther[{index}] 应为 {other_order}")
 
-    if f"g_tipAbility[{index}]" not in script:
-        errors.append(f"缺少 g_tipAbility[{index}]")
-    if f"g_tipRoleAt[{index}]" not in script:
-        errors.append(f"缺少 g_tipRoleAt[{index}]")
-    if f"g_tipRoleN[{index}]" not in script:
-        errors.append(f"缺少 g_tipRoleN[{index}]")
+    has_detail_page = bool(spec.get("detail_page", True))
+    tip_missing = [
+        field
+        for field in ("g_tipAbility", "g_tipRoleAt", "g_tipRoleN")
+        if f"{field}[{index}]" not in script
+    ]
+    for field in tip_missing:
+        message = f"缺少 {field}[{index}]"
+        if has_detail_page:
+            errors.append(message)
+        else:
+            warnings.append(message + "（规格声明 detail_page=false）")
     for fragment in spec.get("ability_fragments", []):
         if fragment not in script:
             errors.append(f"能力文本片段未找到：{fragment}")
@@ -241,7 +287,8 @@ def audit_spec(spec_path: Path, script_path: Path, map_path: Path | None) -> tup
         if symbol not in script:
             errors.append(f"缺少实现符号：{symbol}")
 
-    resources = _resource_names(map_path)
+    if resources is None:
+        resources = _try_resource_names(map_path, warnings)
     if resources:
         for key, value in spec.get("resources", {}).items():
             values = value if isinstance(value, list) else [value]
@@ -257,6 +304,280 @@ def audit_spec(spec_path: Path, script_path: Path, map_path: Path | None) -> tup
             errors.append(f"角色索引 {index} 已超过当前数组容量，需要同步扩展角色数组和扫描上限")
 
     return errors, warnings
+
+
+def spec_paths(spec_dir: Path) -> list[Path]:
+    """roles/ 下的正式规格；示例文件（*.example.json）不参与审计。"""
+    return sorted(
+        path
+        for path in Path(spec_dir).glob("role_*.json")
+        if ".example." not in path.name
+    )
+
+
+def audit_all(spec_dir: Path, script_path: Path, map_path: Path | None) -> int:
+    specs = spec_paths(spec_dir)
+    if not specs:
+        print(f"ERROR : 目录内没有角色规格：{spec_dir}")
+        return 1
+    resource_warnings: list[str] = []
+    resources = _try_resource_names(map_path, resource_warnings)
+    for warning in resource_warnings:
+        print(f"WARN  {warning}")
+    total_errors = 0
+    total_warnings = len(resource_warnings)
+    for path in specs:
+        errors, warnings = audit_spec(path, script_path, map_path, resources)
+        total_errors += len(errors)
+        total_warnings += len(warnings)
+        for error in errors:
+            print(f"ERROR {path.name}: {error}")
+        for warning in warnings:
+            print(f"WARN  {path.name}: {warning}")
+        if not errors:
+            print(f"OK    {path.name}")
+    print(
+        f"审计 {len(specs)} 个规格：{total_errors} 个错误，"
+        f"{total_warnings} 个警告"
+    )
+    return 1 if total_errors else 0
+
+
+WIKI_INDEX_PATH = ROLE_SPEC_DIR.parent / "docs" / "wiki" / "BOTC角色页索引.md"
+
+TEAM_LABELS = {
+    0: "镇民",
+    1: "外来者",
+    2: "爪牙",
+    3: "恶魔",
+    4: "传奇角色",
+    5: "奇遇",
+}
+
+# 脚本里有索引、但按设计不属于 wiki 角色页的角色：
+# 143..146 是全员追忆占位身份，173 邪恶茶会 / 175 疯子助手是规则型奇遇。
+WIKI_INDEX_EXEMPT = {143, 144, 145, 146, 173, 175}
+
+WIKI_INDEX_COLUMNS = (
+    "中文名",
+    "英文名",
+    "阵营",
+    "角色能力类别",
+    "脚本索引",
+    "规格",
+    "所属剧本或合集",
+)
+
+
+def _role_names(script: str) -> dict[int, str]:
+    return {
+        int(index): name
+        for index, name in re.findall(
+            r"g_roleName\s*\[\s*(\d+)\s*\]\s*=\s*\"([^\"]*)\"", script
+        )
+    }
+
+
+def _role_teams(script: str) -> dict[int, int]:
+    """按源码顺序复算 g_roleTeam：先应用 for 循环里的 i 赋值，再应用显式下标。"""
+    teams: dict[int, int] = {}
+    stack: list[tuple[int, int, int]] = []
+    depth = 0
+    for line in script.splitlines():
+        loop = re.match(r"\s*for \(i = (\d+); i <= (\d+); i \+= 1\) \{", line)
+        if loop:
+            depth += line.count("{") - line.count("}")
+            stack.append((int(loop.group(1)), int(loop.group(2)), depth - 1))
+            continue
+        inner = re.search(r"g_roleTeam\[i\]\s*=\s*(-?\d+)", line)
+        if inner and stack:
+            start, end, _ = stack[-1]
+            for index in range(start, end + 1):
+                teams[index] = int(inner.group(1))
+        explicit = re.search(r"g_roleTeam\[(\d+)\]\s*=\s*(-?\d+)", line)
+        if explicit:
+            teams[int(explicit.group(1))] = int(explicit.group(2))
+        depth += line.count("{") - line.count("}")
+        while stack and depth <= stack[-1][2]:
+            stack.pop()
+    return teams
+
+
+def _board_roles(script: str) -> dict[int, set[int]]:
+    boards: dict[int, set[int]] = {}
+    for board, _slot, role in re.findall(
+        r"g_boardRole\[\((\d+)\s*\*\s*256\)\s*\+\s*(\d+)\s*\]\s*=\s*(\d+)", script
+    ):
+        boards.setdefault(int(board), set()).add(int(role))
+    return boards
+
+
+def _board_names(script: str) -> dict[int, str]:
+    """只解析 BOTC_BoardName() 函数体，避免误读 BOTC_BoardPic() 的图片名。"""
+    match_def = re.search(r"string BOTC_BoardName \(int b\) \{", script)
+    if not match_def:
+        return {}
+    next_def = re.search(r"string BOTC_BoardPic \(int b\) \{", script)
+    end = next_def.start() if next_def and next_def.start() > match_def.end() else len(script)
+    chunk = script[match_def.end() : end]
+    names: dict[int, str] = {}
+    for match in re.finditer(
+        r"if \(b == (\d+)\) \{(?P<body>(?:[^{}]|\{[^{}]*\})*)\}", chunk
+    ):
+        label = re.search(r'return "([^"]+)"', match.group("body"))
+        if label:
+            names[int(match.group(1))] = label.group(1)
+    return names
+
+
+def parse_wiki_index(path: Path) -> list[dict[str, str]]:
+    """读取 wiki 角色页索引 Markdown 表；按表头列名取值。"""
+    rows: list[dict[str, str]] = []
+    columns: dict[str, int] | None = None
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            columns = None
+            continue
+        if not stripped.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if columns is None:
+            if "中文名" in cells:
+                columns = {name: position for position, name in enumerate(cells)}
+            continue
+        if all(set(cell) <= {"-", ":", " "} for cell in cells):
+            continue
+        row = {}
+        for name in WIKI_INDEX_COLUMNS:
+            position = columns.get(name)
+            if position is not None and position < len(cells):
+                row[name] = cells[position]
+        if row.get("中文名"):
+            rows.append(row)
+    return rows
+
+
+def check_role_index(
+    script_path: Path,
+    spec_dir: Path,
+    wiki_path: Path | None,
+) -> tuple[list[str], list[str], str]:
+    """核对脚本角色表、roles/ 规格与 wiki 角色页索引三方的编号/名称/阵营/板子。"""
+    script = require_file(Path(script_path), "Galaxy 脚本").read_text(
+        encoding="utf-8-sig"
+    )
+    names = _role_names(script)
+    teams = _role_teams(script)
+    board_roles = _board_roles(script)
+    board_names = _board_names(script)
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    specs: dict[int, dict] = {}
+    for path in spec_paths(spec_dir):
+        spec = json.loads(path.read_text(encoding="utf-8"))
+        index = int(spec.get("index", -1))
+        if index in specs:
+            errors.append(f"规格索引重复：{index}（{path.name} 与已有规格）")
+            continue
+        specs[index] = spec
+        if index not in names:
+            errors.append(f"{path.name} 的索引 {index} 在脚本中没有 g_roleName")
+            continue
+        if spec.get("name") != names[index]:
+            errors.append(
+                f"{path.name} 名称应为 {names[index]}，实际为 {spec.get('name')}"
+            )
+        team_code = TEAM_CODES.get(str(spec.get("team")))
+        if team_code is not None and teams.get(index) != team_code:
+            errors.append(
+                f"{path.name} 阵营应为 {teams.get(index)}，"
+                f"规格 {spec.get('team')} 对应 {team_code}"
+            )
+        declared = spec.get("script")
+        if isinstance(declared, list):
+            actual = sorted(
+                board_names.get(board, str(board))
+                for board in board_roles
+                if index in board_roles[board]
+            )
+            if sorted(str(item) for item in declared) != actual:
+                errors.append(
+                    f"{path.name} script 声明为 {declared}，"
+                    f"实际板子为 {actual}（脚本登记）"
+                )
+
+    wiki_count = 0
+    wiki_names: set[str] = set()
+    if wiki_path and Path(wiki_path).is_file():
+        for row in parse_wiki_index(Path(wiki_path)):
+            wiki_count += 1
+            name = row.get("中文名", "")
+            wiki_names.add(name)
+            raw_index = row.get("脚本索引", "—").strip("` ")
+            if raw_index.isdigit():
+                index = int(raw_index)
+                if names.get(index) != name:
+                    errors.append(
+                        f"wiki「{name}」标注索引 {index}，脚本该索引为 "
+                        f"{names.get(index)!r}"
+                    )
+                label = row.get("阵营", "")
+                expected_team = next(
+                    (code for code, text in TEAM_LABELS.items() if text == label),
+                    None,
+                )
+                if expected_team is not None and teams.get(index) != expected_team:
+                    errors.append(
+                        f"wiki「{name}」阵营为 {label}，"
+                        f"脚本 g_roleTeam[{index}]={teams.get(index)}"
+                    )
+                has_spec = row.get("规格", "—").strip("` ") in {"有", "是", "Y", "y"}
+                if has_spec != (index in specs):
+                    errors.append(
+                        f"wiki「{name}」规格列标注为 {row.get('规格')}，"
+                        f"实际{'有' if index in specs else '没有'}规格"
+                    )
+                collection = row.get("所属剧本或合集", "—").strip("` ")
+                spec = specs.get(index)
+                if (
+                    spec is not None
+                    and collection not in {"", "—"}
+                    and not spec.get("collection")
+                ):
+                    errors.append(
+                        f"wiki「{name}」合集为 {collection}，规格 collection 为空"
+                    )
+            else:
+                existing = next(
+                    (code for code, value in names.items() if value == name), None
+                )
+                if existing is not None:
+                    errors.append(
+                        f"wiki「{name}」标为未接入，脚本已使用索引 {existing}"
+                    )
+    elif wiki_path:
+        warnings.append(f"未找到 wiki 索引：{wiki_path}，跳过 wiki 对照")
+
+    if wiki_names:
+        for index, name in sorted(names.items()):
+            if index in WIKI_INDEX_EXEMPT:
+                continue
+            if name not in wiki_names:
+                errors.append(f"脚本角色「{name}」（{index}）未登记到 wiki 角色页索引")
+    missing_specs = [
+        index for index in names if index not in specs and index not in WIKI_INDEX_EXEMPT
+    ]
+    if missing_specs:
+        warnings.append(
+            f"{len(missing_specs)} 个已接入角色还没有 roles/ 规格，"
+            f"前几个：{missing_specs[:8]}"
+        )
+    detail = (
+        f"脚本 {len(names)} 个索引、规格 {len(specs)} 个、wiki {wiki_count} 行"
+    )
+    return errors, warnings, detail
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -279,12 +600,31 @@ def main(argv: list[str] | None = None) -> int:
     new_parser.add_argument("--force", action="store_true")
 
     audit_parser = sub.add_parser("audit", help="对照源码审计角色规格")
-    audit_parser.add_argument("spec", type=Path)
+    audit_parser.add_argument("spec", type=Path, nargs="?")
+    audit_parser.add_argument(
+        "--all", action="store_true", help="审计 roles/ 下全部正式规格"
+    )
+    audit_parser.add_argument("--specs", type=Path, default=ROLE_SPEC_DIR)
     audit_parser.add_argument("--script", type=Path, default=SCRIPT_PATH)
-    audit_parser.add_argument("--map", type=Path, default=MAP_PATH)
+    audit_parser.add_argument(
+        "--map",
+        type=Path,
+        default=None,
+        help="可选：SC2Map，用于核对地图内资源；缺省时跳过资源核对",
+    )
 
     list_parser = sub.add_parser("list", help="列出脚本中已使用的角色索引")
     list_parser.add_argument("--script", type=Path, default=SCRIPT_PATH)
+
+    index_parser = sub.add_parser(
+        "index", help="核对脚本、角色规格与 wiki 角色页索引"
+    )
+    index_parser.add_argument(
+        "--check", action="store_true", help="质量门模式：有差异时返回非零"
+    )
+    index_parser.add_argument("--script", type=Path, default=SCRIPT_PATH)
+    index_parser.add_argument("--specs", type=Path, default=ROLE_SPEC_DIR)
+    index_parser.add_argument("--wiki", type=Path, default=WIKI_INDEX_PATH)
 
     args = parser.parse_args(argv)
     if args.command == "new":
@@ -304,15 +644,35 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "list":
         return list_roles(args.script)
 
-    errors, warnings = audit_spec(args.spec, args.script, args.map)
-    for warning in warnings:
-        print(f"WARN  {warning}")
-    for error in errors:
-        print(f"ERROR {error}")
-    if errors:
-        return 1
-    print(f"OK    {args.spec}")
-    return 0
+    if args.command == "index":
+        errors, warnings, detail = check_role_index(
+            args.script, args.specs, args.wiki
+        )
+        for warning in warnings:
+            print(f"WARN  {warning}")
+        for error in errors:
+            print(f"ERROR {error}")
+        print(f"核对 {detail}：{len(errors)} 个错误，{len(warnings)} 个警告")
+        return 1 if errors else 0
+
+    if args.command == "audit":
+        if args.all:
+            return audit_all(args.specs, args.script, args.map)
+        if args.spec is None:
+            print("ERROR : 未指定规格文件；批量审计请使用 role audit --all")
+            return 2
+        errors, warnings = audit_spec(args.spec, args.script, args.map)
+        for warning in warnings:
+            print(f"WARN  {warning}")
+        for error in errors:
+            print(f"ERROR {error}")
+        if errors:
+            return 1
+        print(f"OK    {args.spec}")
+        return 0
+
+    print(f"ERROR : 未知子命令 {args.command}")
+    return 2
 
 
 if __name__ == "__main__":

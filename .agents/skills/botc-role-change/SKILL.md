@@ -54,7 +54,7 @@ rg -n -F -m 20 'BOTC_SetSeatRole' scripts\BOTC.galaxy
 - 角色规格中的阵营和对齐值必须与审计器接受的枚举一致。
 - 角色是否在当前板子使用 `BOTC_BoardHasRole()` 或 `BOTC_RoleOnBoard()`；是否实际在场不能用板子池代替。
 - 自定义板 7 的 `g_boardRole[7]`、`g_boardRoleN[7]` 与【赋予能力】必须同步。
-- 每条板子角色容量为 256，`g_boardRole` 总长 4608；不得越界或覆盖相邻板子。
+- 每条板子角色容量为 256，`g_boardRole` 总长 4864（19 个槽位），不得越界或覆盖相邻板子。
 - 143..146 是全员追忆占位身份，不进入普通角色池；实验和自定义角色按 AGENTS 规则入池。
 
 ## 能力来源与身份变化

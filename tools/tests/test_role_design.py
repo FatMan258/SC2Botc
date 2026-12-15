@@ -51,11 +51,51 @@ class RoleDesignTests(unittest.TestCase):
         errors, _ = validate_spec(spec)
         self.assertTrue(any("anchor_role" in error for error in errors))
 
+    def test_string_jinx_reports_error_instead_of_crashing(self) -> None:
+        spec = self.load_example()
+        spec["jinxes"] = ["疯子：示例相克说明"]
+        errors, _ = validate_spec(spec)
+        self.assertTrue(
+            any("jinxes[1] 必须是" in error for error in errors), errors
+        )
+
+    def test_night_order_null_is_allowed(self) -> None:
+        spec = self.load_example()
+        spec["night_order"] = None
+        errors, _ = validate_spec(spec)
+        self.assertFalse([error for error in errors if "night_order" in error])
+
+    def test_unknown_ability_category_is_error(self) -> None:
+        spec = self.load_example()
+        spec["ability_categories"] = ["不存在的类别"]
+        errors, _ = validate_spec(spec)
+        self.assertTrue(
+            any("ability_categories[1]" in error for error in errors), errors
+        )
+
+    def test_known_ability_category_is_accepted(self) -> None:
+        spec = self.load_example()
+        spec["ability_categories"] = ["获取信息", "中毒"]
+        errors, _ = validate_spec(spec)
+        self.assertFalse([error for error in errors if "ability_categories" in error])
+
+    def test_detail_page_must_be_bool(self) -> None:
+        spec = self.load_example()
+        spec["detail_page"] = "no"
+        errors, _ = validate_spec(spec)
+        self.assertTrue(any("detail_page" in error for error in errors), errors)
+
+    def test_script_field_must_be_string_array(self) -> None:
+        spec = self.load_example()
+        spec["script"] = "暗流涌动"
+        errors, _ = validate_spec(spec)
+        self.assertTrue(any("script 必须是" in error for error in errors), errors)
+
     def test_plan_contains_integration_points(self) -> None:
         plan = compile_plan(self.load_example())
         self.assertIn("BOTC_SkillOpen", plan)
         self.assertIn("BOTC_TargetIsLiving", plan)
-        self.assertIn("g_roleName[148]", plan)
+        self.assertIn("g_roleName[999]", plan)
 
     def test_prompt_requires_json_only(self) -> None:
         prompt = build_ai_prompt("每个白天，你得知一条信息。")

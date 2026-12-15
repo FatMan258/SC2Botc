@@ -271,8 +271,9 @@ class GalaxyCheckTests(unittest.TestCase):
 class RoleSpecTests(unittest.TestCase):
     def test_default_spec_has_release_checks(self) -> None:
         spec = default_spec(148, "测试", "townsfolk", "good")
+        self.assertEqual(spec["schema_version"], 2)
         self.assertEqual(spec["index"], 148)
-        self.assertGreaterEqual(len(spec["acceptance"]), 5)
+        self.assertGreaterEqual(len(spec["tests"]), 5)
         self.assertIn("state_fields", spec["implementation"])
 
     def test_taotie_spec_and_runtime_entrypoints_match(self) -> None:
@@ -584,7 +585,7 @@ class RoleSpecTests(unittest.TestCase):
         )
         errors, _ = validate_spec(spec)
         self.assertEqual(errors, [])
-        self.assertEqual(spec["other_night_order"], 24)
+        self.assertEqual(spec["other_night_order"], 21)
 
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
@@ -596,7 +597,7 @@ class RoleSpecTests(unittest.TestCase):
             "BOTC_LivingCorpseRevive(q);",
             "wasLivingCorpse = g_liveCorpse[q];",
             "wasVisibleDead = (BOTC_PublicDead(q) || g_zombFake[q]);",
-            "g_noAllOther[155] = 24;",
+            "g_noAllOther[155] = 21;",
             "if (wasLivingCorpse || wasVisibleDead) {",
             "首次死亡能力与画皮攻击互相抵消",
         ):
@@ -672,7 +673,7 @@ class BoardCategoryTests(unittest.TestCase):
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
-        self.assertIn("return 17;  // 【最大板子编号】", source)
+        self.assertIn("return 18;  // 【最大板子编号】", source)
         self.assertIn('return "移花接木";', source)
         self.assertIn('return "botc_board_yhjm.dds";', source)
         self.assertIn("if (slot == 2) {\n            return 15;", source)

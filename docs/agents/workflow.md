@@ -41,6 +41,8 @@ tools/botc.cmd design validate 角色DSL.json
 tools/botc.cmd design compile 角色DSL.json --out 角色计划.md
 tools/botc.cmd role list
 tools/botc.cmd role audit 角色规格.json
+tools/botc.cmd role audit --all
+tools/botc.cmd role index --check
 tools/botc.cmd build --private-mode release
 tools/botc.cmd build --private-mode test
 ```
@@ -54,7 +56,7 @@ tools/botc.cmd build --private-mode test
 3. 确认本次只处理一个功能或一个 Bug，不顺便恢复已停用功能。
 4. 对正式脚本做最小定向修改，不整份重排或格式化。
 5. 运行 `tools/botc.cmd check`。语法、类型和语义检查由内置 galaxy-checker 完成，项目专有规则（BOM/CRLF、板子数组容量、`TriggerCreate` 回调签名、空格补齐损坏）由 `tools/galaxy_check.py` 保留；只需快速回归时可加 `--fast`。
-6. 涉及角色时，先维护角色规格，再运行 `role audit`。
+6. 涉及角色时，先维护角色规格，再运行 `role audit`；批量改动运行 `role audit --all`，并运行 `role index --check` 核对脚本索引、`roles/` 规格与 `docs/wiki/BOTC角色页索引.md` 三方一致。`role audit` 不传 `--map` 时跳过地图资源核对，构建后补一次。
 7. 默认不运行 `tools/botc.cmd build`，不自动创建测试地图；只有用户明确要求构建、实测或发布时才构建。
 8. 已按要求构建时，再检查本次构建地图：运行 `tools/botc.cmd inspect "构建出的地图.SC2Map"`，核对：
    - `MapScript.galaxy` 存在且大小合理。
@@ -165,7 +167,8 @@ rg -n -F -m 20 'BOTC_函数名' scripts\BOTC.galaxy
 - 发布前至少运行：
   - `tools/botc.cmd check`
   - `python -m unittest discover -s tools\tests -v`（或 `tools/botc.cmd selftest`）
-  - `tools/botc.cmd role audit`
+  - `tools/botc.cmd role audit --all`
+  - `tools/botc.cmd role index --check`
   - `tools/botc.cmd build`
   - `tools/botc.cmd inspect`
 - 最终构建文件名和包内地图名分开管理。
