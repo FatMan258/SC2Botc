@@ -28,6 +28,7 @@
 
 ### 界面与操作
 - 【添加传奇/奇遇角色按钮 · 加宽】9 个字在 240 / 255 宽里被截成省略号：`BOTC_BuildLegacyPanel` 的浮动按钮与面板从 240 加宽到 300，`BOTC_BuildSpec` 说书人工具面板上的同名按钮从 255 加宽到 300；左边缘不变，仍在 UI 坐标系内。
+- 【加载屏提示语 · 换成三条血染钟楼文案】加载屏进度条上方那句「利用编组功能，您在镜头不切换至基地的情况下便可以生产单位」是暴雪内置提示池随机抽的（`Liberty.SC2Mod/Base.SC2Data/GameData/GameUIData.xml` 的 `CGameUI id="Dflt"` 登记 60 条 `LoadingScreenHelp`）。新增 `assets/game/Base.SC2Data/GameData/GameUIData.xml` 覆盖该数组，只保留 `LoadingScreen/Help11` / `Help12` / `Help13` 三条；`assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt` 覆盖这三条为「死亡不等于出局，死人仍可发言并保留一次投票」「输入 -laugh 可以发出奶龙大笑」「欢迎来到血染钟楼，祝各位玩得开心」，每次加载仍在这三条里随机抽一条。未改 `scripts/BOTC.galaxy`；`docs/agents/workflow.md` 的加载屏说明已补 `GameUIData.xml` 的覆盖方式。
 
 ### Bug 修复
 - 【混沌（121）· 攻击已死镇民误触发全体中毒】`BOTC_HunDunCheck()` 以前只看出刀后的 `BOTC_SeatDead() || g_deadPending[]`：打一名本来就死了的邻近镇民时，`BOTC_DemonStrike()` 会直接跳过这一刀，但这一格仍然满足「已死」→ 全场善良被误打上中毒（138）。现在 `BOTC_SkillConfirmCore` 在出刀前把目标是否已死读进局部变量传给 `BOTC_HunDunCheck()` 的第三参数 `wasDeadBefore`，出刀前已死直接不触发；判定同时改为只认本轮真实死亡（`BOTC_SeatDead()`），僧侣 / 士兵 / 免死 token / 镇长替死 / 僵怖首次假死都按「这一刀没造成死亡」处理。正常击杀邻近镇民的中毒与下个黄昏 `BOTC_HunDunClear()` 清理保持不变。
