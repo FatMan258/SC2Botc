@@ -1321,6 +1321,28 @@ class MergeRegressionTests(unittest.TestCase):
         self.assertIn("return i + 1;", text_unit_end)
         self.assertIn("i = i + 2;", plain_width)
 
+    def test_yaggababble_skip_notice_in_wake_hint(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        wake_hint = self._function_text(source, "void BOTC_WakeListHint () {")
+
+        # 牙噶巴卜（133）白天没说秘密短语时，夜序跳过必须在夜序提示里写明原因，
+        # 不能只留调试日志让说书人猜「没触发还是 bug」。
+        self.assertIn("if (!BOTC_HasAbility(q, 133)) {", wake_hint)
+        self.assertIn("今日未公开说出关键词「", wake_hint)
+        self.assertIn("牙噶巴卜本夜不唤醒", wake_hint)
+        # 首夜那一步要发秘密短语，本来就要唤醒，不得被这条跳过提示误报。
+        self.assertIn("if (g_nightNum <= g_seatFirstNight[q]) {", wake_hint)
+        # 提示只读今天的次数，不能提前清零，否则后面的 BOTC_YaggaNightReport 读不到次数。
+        self.assertIn("if (g_yaggaDay == g_dayNum) {", wake_hint)
+        self.assertNotIn("g_yaggaSay = 0;", wake_hint)
+        self.assertNotIn("g_yaggaWord = ", wake_hint)
+
+        report = self._function_text(source, "bool BOTC_YaggaNightReport (int seat) {")
+        self.assertIn("g_yaggaSay = 0;", report)
+        self.assertIn("if (BOTC_YaggaNightReport(best)) {", source)
+
     def test_half_orc_sync_requires_living_ability_and_good_target(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
