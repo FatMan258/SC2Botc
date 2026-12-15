@@ -16,7 +16,7 @@
 ## 状态汇总
 
 - 脚本已定义索引：`179` 个（`0..178`，含 143–146 占位与 173/175 规则型奇遇）。
-- 已有角色规格：`81` 个。
+- 已有角色规格：`91` 个。
 - wiki 已登记且已接入：`173` 个。
 - wiki 已登记但未接入：`61` 个。
 
@@ -53,16 +53,16 @@
 | 钟表匠 | Clockmaker | 镇民 | — | 47 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%92%9F%E8%A1%A8%E5%8C%A0 |
 | 筑梦师 | Dreamer | 镇民 | — | 48 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%AD%91%E6%A2%A6%E5%B8%88 |
 | 舞蛇人 | Snake Charmer | 镇民 | — | 49 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%88%9E%E8%9B%87%E4%BA%BA |
-| 数学家 | Mathematician | 镇民 | — | 50 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%95%B0%E5%AD%A6%E5%AE%B6 |
-| 卖花女孩 | Flowergirl | 镇民 | — | 51 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%8D%96%E8%8A%B1%E5%A5%B3%E5%AD%A9 |
-| 城镇公告员 | Town Crier | 镇民 | — | 52 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%9F%8E%E9%95%87%E5%85%AC%E5%91%8A%E5%91%98 |
-| 神谕者 | Oracle | 镇民 | — | 53 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%A5%9E%E8%B0%95%E8%80%85 |
-| 博学者 | Savant | 镇民 | — | 54 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%8D%9A%E5%AD%A6%E8%80%85 |
-| 女裁缝 | Seamstress | 镇民 | — | 55 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A5%B3%E8%A3%81%E7%BC%9D |
-| 哲学家 | Philosopher | 镇民 | — | 56 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%93%B2%E5%AD%A6%E5%AE%B6 |
-| 艺术家 | Artist | 镇民 | — | 57 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%89%BA%E6%9C%AF%E5%AE%B6 |
-| 杂耍艺人 | Juggler | 镇民 | — | 58 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9D%82%E8%80%8D%E8%89%BA%E4%BA%BA |
-| 贤者 | Sage | 镇民 | — | 59 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%B4%A4%E8%80%85 |
+| 数学家 | Mathematician | 镇民 | — | 50 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%95%B0%E5%AD%A6%E5%AE%B6 |
+| 卖花女孩 | Flowergirl | 镇民 | — | 51 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%8D%96%E8%8A%B1%E5%A5%B3%E5%AD%A9 |
+| 城镇公告员 | Town Crier | 镇民 | — | 52 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%9F%8E%E9%95%87%E5%85%AC%E5%91%8A%E5%91%98 |
+| 神谕者 | Oracle | 镇民 | — | 53 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%A5%9E%E8%B0%95%E8%80%85 |
+| 博学者 | Savant | 镇民 | — | 54 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%8D%9A%E5%AD%A6%E8%80%85 |
+| 女裁缝 | Seamstress | 镇民 | — | 55 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%A5%B3%E8%A3%81%E7%BC%9D |
+| 哲学家 | Philosopher | 镇民 | — | 56 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%93%B2%E5%AD%A6%E5%AE%B6 |
+| 艺术家 | Artist | 镇民 | — | 57 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%89%BA%E6%9C%AF%E5%AE%B6 |
+| 杂耍艺人 | Juggler | 镇民 | — | 58 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9D%82%E8%80%8D%E8%89%BA%E4%BA%BA |
+| 贤者 | Sage | 镇民 | — | 59 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%B4%A4%E8%80%85 |
 | 半兽人 | Lycanthrope | 镇民 | — | 107 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%8D%8A%E5%85%BD%E4%BA%BA |
 | 报丧女妖 | Banshee | 镇民 | — | 131 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%8A%A5%E4%B8%A7%E5%A5%B3%E5%A6%96 |
 | 唱诗男孩 | Choirboy | 镇民 | — | 108 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%94%B1%E8%AF%97%E7%94%B7%E5%AD%A9 |
