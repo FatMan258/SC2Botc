@@ -16,7 +16,7 @@
 ## 状态汇总
 
 - 脚本已定义索引：`179` 个（`0..178`，含 143–146 占位与 173/175 规则型奇遇）。
-- 已有角色规格：`61` 个。
+- 已有角色规格：`71` 个。
 - wiki 已登记且已接入：`173` 个。
 - wiki 已登记但未接入：`61` 个。
 
@@ -45,11 +45,11 @@
 | 赌徒 | Gambler | 镇民 | — | 27 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%B5%8C%E5%BE%92 |
 | 造谣者 | Gossip | 镇民 | — | 28 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%80%A0%E8%B0%A3%E8%80%85 |
 | 侍臣 | Courtier | 镇民 | — | 29 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BE%8D%E8%87%A3 |
-| 教授 | Professor | 镇民 | — | 30 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%95%99%E6%8E%88 |
-| 吟游诗人 | Minstrel | 镇民 | — | 31 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%90%9F%E6%B8%B8%E8%AF%97%E4%BA%BA |
-| 茶艺师 | Tea Lady | 镇民 | — | 32 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%8C%B6%E8%89%BA%E5%B8%88 |
-| 和平主义者 | Pacifist | 镇民 | — | 33 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%92%8C%E5%B9%B3%E4%B8%BB%E4%B9%89%E8%80%85 |
-| 弄臣 | Fool | 镇民 | — | 34 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%BC%84%E8%87%A3 |
+| 教授 | Professor | 镇民 | — | 30 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%95%99%E6%8E%88 |
+| 吟游诗人 | Minstrel | 镇民 | — | 31 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%90%9F%E6%B8%B8%E8%AF%97%E4%BA%BA |
+| 茶艺师 | Tea Lady | 镇民 | — | 32 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%8C%B6%E8%89%BA%E5%B8%88 |
+| 和平主义者 | Pacifist | 镇民 | — | 33 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%92%8C%E5%B9%B3%E4%B8%BB%E4%B9%89%E8%80%85 |
+| 弄臣 | Fool | 镇民 | — | 34 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%BC%84%E8%87%A3 |
 | 钟表匠 | Clockmaker | 镇民 | — | 47 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%92%9F%E8%A1%A8%E5%8C%A0 |
 | 筑梦师 | Dreamer | 镇民 | — | 48 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%AD%91%E6%A2%A6%E5%B8%88 |
 | 舞蛇人 | Snake Charmer | 镇民 | — | 49 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%88%9E%E8%9B%87%E4%BA%BA |
@@ -129,10 +129,10 @@
 | 酒鬼 | Drunk | 外来者 | — | 14 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%85%92%E9%AC%BC |
 | 陌客 | Recluse | 外来者 | — | 15 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%99%8C%E5%AE%A2 |
 | 圣徒 | Saint | 外来者 | — | 16 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%9C%A3%E5%BE%92 |
-| 修补匠 | Tinker | 外来者 | — | 35 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BF%AE%E8%A1%A5%E5%8C%A0 |
-| 月之子 | Moonchild | 外来者 | — | 36 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9C%88%E4%B9%8B%E5%AD%90 |
-| 莽夫 | Goon | 外来者 | — | 37 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%8E%BD%E5%A4%AB |
-| 疯子 | Lunatic | 外来者 | — | 38 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%96%AF%E5%AD%90 |
+| 修补匠 | Tinker | 外来者 | — | 35 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%BF%AE%E8%A1%A5%E5%8C%A0 |
+| 月之子 | Moonchild | 外来者 | — | 36 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9C%88%E4%B9%8B%E5%AD%90 |
+| 莽夫 | Goon | 外来者 | — | 37 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E8%8E%BD%E5%A4%AB |
+| 疯子 | Lunatic | 外来者 | — | 38 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%96%AF%E5%AD%90 |
 | 畸形秀演员 | Mutant | 外来者 | — | 60 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%95%B8%E5%BD%A2%E7%A7%80%E6%BC%94%E5%91%98 |
 | 心上人 | Sweetheart | 外来者 | — | 61 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%BF%83%E4%B8%8A%E4%BA%BA |
 | 理发师 | Barber | 外来者 | — | 62 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%90%86%E5%8F%91%E5%B8%88 |
@@ -164,7 +164,7 @@
 | 间谍 | Spy | 爪牙 | — | 18 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%97%B4%E8%B0%8D |
 | 红唇女郎 | Scarlet Woman | 爪牙 | — | 19 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%BA%A2%E5%94%87%E5%A5%B3%E9%83%8E |
 | 男爵 | Baron | 爪牙 | — | 20 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E7%94%B7%E7%88%B5 |
-| 教父 | Godfather | 爪牙 | — | 39 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%95%99%E7%88%B6 |
+| 教父 | Godfather | 爪牙 | — | 39 | 有 | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E6%95%99%E7%88%B6 |
 | 魔鬼代言人 | Devil's Advocate | 爪牙 | — | 40 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E9%AD%94%E9%AC%BC%E4%BB%A3%E8%A8%80%E4%BA%BA |
 | 刺客 | Assassin | 爪牙 | — | 41 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E5%88%BA%E5%AE%A2 |
 | 主谋 | Mastermind | 爪牙 | — | 42 | — | — | https://clocktower-wiki.gstonegames.com/index.php?title=%E4%B8%BB%E8%B0%8B |
