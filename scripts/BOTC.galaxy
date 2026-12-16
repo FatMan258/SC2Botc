@@ -6325,7 +6325,10 @@ string BOTC_NightIconName (int idx) {
 //   颜色跟界面上的阵营色一致（善良天蓝 / 爪牙橙 / 恶魔红 / 传奇金）。
 string BOTC_RoleHtml (int r) {
     string col;
-    if (r < 0 || r > 173) {
+    // 【自定义角色放行】（用户 2026-12-16）：旧守卫 r>173 会把自定义角色截成空串，
+    //   私聊 / 频道里的角色名直接消失。角色 ID 区间重构后自定义角色是 301..500，
+    //   这里放行 0..173 + 自定义 301..500 + 原创 DLC 501..1000（174..300 的非角色槽位仍返回空串）。
+    if (r < 0 || (r > 173 && r < c_roleCustomMin) || r > c_roleIdMax) {
         return "";
     }
     if (g_roleTeam[r] == 2) {
@@ -15930,7 +15933,9 @@ bool BOTC_Click_Func (bool testConds, bool runActions) {
 //   指令：-t（弹身份网格点一个身份）／ -t off（关掉、清空）
 //==================================================================================================
 void BOTC_TestSelfRole (int r) {
-    if ((r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-16）：身份网格已经能选自定义角色，旧守卫会把选中自定义角色
+    //   当成「关掉」。放行 0..174 + 自定义 301..500 + 原创 DLC 501..1000。
+    if (r < 0 || (r > 174 && r < c_roleCustomMin) || r > c_roleIdMax) {
         // 关掉
         g_testSelfOn = false;
         g_mark[(g_teller * 14) + 1] = 0;
@@ -15971,7 +15976,9 @@ void BOTC_TestSelfRole (int r) {
             // 【洗脑师（66）/ 麻脸巫婆（67）】：两个都是玩家自己填 ----
             //   他们照常点【使用技能】选目标、再自己从身份网格里选身份，这里只把技能按钮露出来。
             DialogSetVisible(g_skillBtnDlg[1], PlayerGroupSingle(g_teller), false);
-            if ((g_roleTargets[r] > 0 || r == 18 || r == 151) && !(r == 119 && g_nightNum >= 2)) { DialogSetVisible(g_skillBtnDlg[1], PlayerGroupSingle(g_teller), true); }   // 逆臣：只有首夜；熊孩子虽然是角色网格，也必须有测试按钮
+            // 【自定义角色越界保护】（用户 2026-12-16）：g_roleTargets 已扩到 1001 格，但目标数数据只定义在
+            //   0..178 内置角色上；先判范围再读，自定义 / DLC 角色没有内置技能按钮。
+            if (((r >= 0 && r <= 178 && g_roleTargets[r] > 0) || r == 18 || r == 151) && !(r == 119 && g_nightNum >= 2)) { DialogSetVisible(g_skillBtnDlg[1], PlayerGroupSingle(g_teller), true); }   // 逆臣：只有首夜；熊孩子虽然是角色网格，也必须有测试按钮
         }
     }
     DialogSetVisible(g_skillDlg[1], PlayerGroupSingle(g_teller), false);
@@ -42443,7 +42450,9 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
         //   占位，不是真正的其他夜行动，不能按 NoOtherOf <= 0 把它排除在外；换来的灵言师当晚也算首夜，
         //   补一次唤醒并发放新关键词（原灵言师的旧关键词已由 BOTC_MezeOwnerGone 作废）。
         //   已经用掉能力（token 104）的座位换回灵言师时不再发词。
-        if (roleIdx >= 0 && roleIdx <= 172 && BOTC_NoFirstOf(roleIdx) > 0
+        // 【自定义角色放行】（用户 2026-12-16）：中途变成自定义角色时，同样按它的首夜位次补一次唤醒；
+        //   BOTC_NoFirstOf / BOTC_NoOtherOf 已经按 BOTC_RoleIdValid 支持 0..1000。
+        if (BOTC_RoleIdValid(roleIdx) && BOTC_NoFirstOf(roleIdx) > 0
                 && (BOTC_NoOtherOf(roleIdx) <= 0
                     || (roleIdx == 85 && !g_tokOn[(((g_teller * 14) + seat) * 256) + 104]))) {
             g_seatFirstNight[seat] = g_nightNum;
@@ -46052,7 +46061,9 @@ void BOTC_MarkDeadPlainCore (int q) {
     //   红唇女郎 / 传位接位就会错误地变成小恶魔。这里按实际死掉的这一格补记。
     if (!g_leftMark) {
         hook = BOTC_SeatTrueRole(q);
-        if (hook >= 0 && hook <= 172 && BOTC_RoleTeam(hook) == 3) {
+        // 【自定义恶魔放行】（用户 2026-12-16）：自定义 301..500 与原创 DLC 501..1000 的恶魔也要记进
+        //   g_demonKind，否则红唇女郎 / 传位会把接位的人改成默认的小恶魔。
+        if (BOTC_RoleIdValid(hook) && BOTC_RoleTeam(hook) == 3) {
             g_demonKind = hook;
         }
     }
@@ -46346,7 +46357,8 @@ void BOTC_MarkDeathRowTokCore (int q, int row, int tok, bool pierce, bool forceA
     BOTC_PoppyDeathMark(q);
     // 【记下死掉的是哪只恶魔】（用户 2026-09-21）：红唇女郎 / 传位接位的人变成同一只恶魔
     r2 = BOTC_SeatTrueRole(q);
-    if (r2 >= 0 && r2 <= 172 && BOTC_RoleTeam(r2) == 3) {
+    // 【自定义恶魔放行】（用户 2026-12-16）：同上一处，自定义 / DLC 恶魔死亡时必须记录真实角色 ID。
+    if (BOTC_RoleIdValid(r2) && BOTC_RoleTeam(r2) == 3) {
         g_demonKind = r2;
     }
     // 【通用规则】他离场 → 他带来的 token 与配套记录一起收掉（用户 2026-09-20）
@@ -47428,7 +47440,8 @@ bool BOTC_DemonGoneCheck () {
     //   红唇女郎接位就会错误变成小恶魔。这里按实际死掉的那一格补记。
     if (demonSeat >= 2) {
         r = BOTC_SeatTrueRole(demonSeat);
-        if (r >= 0 && r <= 172 && BOTC_RoleTeam(r) == 3) {
+        // 【自定义恶魔放行】（用户 2026-12-16）：同 BOTC_MarkDeadPlainCore，自定义 / DLC 恶魔也要补记。
+        if (BOTC_RoleIdValid(r) && BOTC_RoleTeam(r) == 3) {
             g_demonKind = r;
         }
     }
@@ -49195,7 +49208,9 @@ bool BOTC_RoleInPlay (int idx) {
 //   只给「能力在就该记 token / 该触发被动」的场合用；身份登记（不在场名单、伪装池）仍用 BOTC_RoleInPlay。
 bool BOTC_RoleEffInPlay (int r) {
     int q;
-    if ((r < 0 || r > 174)) {
+    // 【自定义角色放行】（用户 2026-12-16）：旧守卫 r>174 让自定义角色永远「不在场」，
+    //   被动 token / 持续效果检查全部漏掉。BOTC_HasAbility 与 BOTC_RoleInPlay 本身支持 0..1000。
+    if (!BOTC_RoleIdValid(r)) {
         return false;
     }
     if (BOTC_RoleInPlay(r)) {
@@ -49245,7 +49260,9 @@ bool BOTC_RoleCogSeenInPlay (int idx) {
     int i;
     int q;
     int r;
-    if (idx < 0 || idx > 173) {
+    // 【自定义角色放行】（用户 2026-12-16）：旧守卫 idx>173 让自定义角色永远不算「认知覆盖在场」，
+    //   自定义剧本里可能把别人以为的同一身份再当不在场身份发出去。现在放行 0..1000。
+    if (!BOTC_RoleIdValid(idx)) {
         return false;
     }
     BOTC_BuildSeatList();
@@ -52908,7 +52925,8 @@ int BOTC_NightOrderOf (int q) {
             //   （那样会比恶魔信息 / 提线木偶还早，很容易看出自己是假恶魔）。
             if (g_nightNum <= 1) {
                 role = BOTC_BelievedRole(q);
-                if (role >= 0 && role <= 172 && BOTC_RoleTeam(role) == 3) {
+                // 【自定义恶魔放行】（用户 2026-12-16）：疯子自认的自定义 / DLC 恶魔也要按它的首夜位次提前唤醒。
+                if (BOTC_RoleIdValid(role) && BOTC_RoleTeam(role) == 3) {
                     if (BOTC_NoFirstOf(role) > 1) {
                         return BOTC_NoFirstOf(role) - 1;
                     }
@@ -79224,7 +79242,9 @@ void BOTC_ChangeRoleMsg (int q, int role) {
     int newRole;
     int prevRole;
     int prevA;
-    if (q < 2 || q > 13 || (role < 0 || role > 174)) {
+    // 【自定义角色放行】（用户 2026-12-16）：旧守卫 role>174 会把自定义角色（301..500）的身份转变
+    //   整段吞掉，红唇女郎继承自定义恶魔后当事人收不到任何通知。现在与身份表同口径放行 0..1000。
+    if (q < 2 || q > 13 || !BOTC_RoleIdValid(role)) {
         return;
     }
     // 【阵营没变就省略】（用户 2026-10-21）：比较改身份前 / 后的有效阵营。
@@ -81497,7 +81517,8 @@ void BOTC_TestHag (int role) {
         }
         for (i = 0; i < g_boardRoleN[b]; i += 1) {
             r = g_boardRole[(b * 256) + i];
-            if (r >= 0 && r <= 172 && BOTC_RoleTeam(r) == 3) {
+            // 【自定义恶魔放行】（用户 2026-12-16）：默认「板子上的第一只恶魔」也要能选中自定义 / DLC 恶魔。
+            if (BOTC_RoleIdValid(r) && BOTC_RoleTeam(r) == 3) {
                 pick = r;
                 break;
             }
@@ -82339,7 +82360,10 @@ void BOTC_PromoteTo (int q) {
         return;
     }
     // 【变成同一只恶魔】（用户 2026-09-21）：以前固定改成小恶魔，现在看死掉的是哪一只
-    if (g_demonKind < 21 || g_demonKind > 172 || BOTC_RoleTeam(g_demonKind) != 3) {
+    // 【自定义恶魔放行】（用户 2026-12-16）：旧上限 172 会把自定义 / DLC 恶魔判成非法、
+    //   回退成小恶魔（21）。改为按角色 ID 与 BOTC_RoleTeam 判定：玩家真值里记录的恶魔角色原样继承。
+    if (!BOTC_RoleIdValid(g_demonKind) || BOTC_RoleTeam(g_demonKind) != 3) {
+        // 兜底只在「没有记录到合法恶魔」时生效：默认小恶魔（21）。
         g_demonKind = 21;
     }
     BOTC_SetSeatRole(g_teller, q, g_demonKind);
@@ -105334,7 +105358,10 @@ int BOTC_CustomBankApply (bank bk, string sec, bool bak) {
     // 【暴风捕手保护的角色】（用户 2026-10-10）：老存档没有这个键 → 保持默认（异教领袖）
     if (BankKeyExists(bk, sec, "storm")) {
         r = BankValueGetAsInt(bk, sec, "storm");
-        if (r >= 0 && r <= 172) {
+        // 【自定义角色放行】（用户 2026-12-16）：BOTC_SpecStormPick 已经允许选自定义角色，
+        //   读档守卫还停在 172，导致自定义保护对象存得进、读不回；旧存档的 1000..1199 一并迁移到 301..500。
+        r = BOTC_RoleIdFromLegacy(r);
+        if (BOTC_RoleIdValid(r)) {
             g_cStormRole = r;
         }
     }
@@ -106089,7 +106116,7 @@ bool BOTC_CustomValidateReady () {
     }
     // ② 暴风捕手保护的角色不在剧本里
     if (g_csel[113]) {
-        if (g_cStormRole >= 0 && g_cStormRole <= 172) {
+        if (BOTC_RoleIdValid(g_cStormRole)) {
             if (!g_csel[g_cStormRole]) {
                 if (StringLength(missing) > 0) {
                     missing = missing + "、";
@@ -106180,7 +106207,7 @@ void BOTC_CustomStart () {
     }
     g_boardLegacyN[7] = lg;
     // 【自定义剧本 → 本局用他自己选的暴风捕手保护对象】（用户 2026-10-10）
-    if (g_cStormRole < 0 || g_cStormRole > 172) {
+    if (!BOTC_RoleIdValid(g_cStormRole)) {
         g_cStormRole = 106;
     }
     g_stormRole = g_cStormRole;

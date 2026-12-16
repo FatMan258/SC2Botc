@@ -25,6 +25,13 @@
 - 【剧本角色池 · 区间校验】新增 `BOTC_RoleAllowedOnBoard(b, r)`：官方剧本 1–50 只用 `0..300`，自定义剧本 7 可用 `0..500`，DLC 51–150 只用 `0..300` + `501..1000`（禁止 `301..500`）；`BOTC_CustomStart()` 组板时按此过滤，`BOTC_BoardPoolAudit()` 在 `BOTC_BoardStartGo()` 发牌前逐板逐角色审计，越界即私聊说书人并拒绝开局。补 `tools/tests/test_role_id_ranges.py`：三区间放行 / 拒绝矩阵、旧 `1000..1199` Bank 与自定义剧本迁移、数组容量、板池数据逐条核对、审计接线。
 
 
+- 【红唇女郎 · 继承自定义恶魔】自定义剧本里恶魔为自定义角色（`301..500`）或原创 DLC 角色（`501..1000`）时，死亡后红唇女郎（19）接刀会被错误改写成小恶魔（21）。原因是三处死亡记录点（`BOTC_MarkDeadPlainCore()`、`BOTC_MarkDeathRowTokCore()`、`BOTC_DemonGoneCheck()`）用 `hook/r2/r <= 172` 过滤，自定义恶魔记不进 `g_demonKind`；`BOTC_PromoteTo()` 又用 `g_demonKind > 172` 判非法并回退 `21`。现在三处统一改为 `BOTC_RoleIdValid() && BOTC_RoleTeam() == 3`（覆盖 `0..1000`），接位者继承死亡恶魔的真实角色 ID（阵营、行动类型、目标数、夜序、专属 token 一并跟随）；只有真正没记录到合法恶魔时才回退小恶魔。`BOTC_ScarletPromote()` 本身没有写死角色，接刀仍走 `BOTC_PromoteTo(sw)`。
+- 【身份转变通知 · 自定义角色】`BOTC_ChangeRoleMsg()` 旧守卫 `role > 174` 会让自定义角色的身份转变整段静默（红唇继承、传位、说书人改身份都不通知当事人），改为按 `BOTC_RoleIdValid()` 放行 `0..1000`。
+- 【角色名渲染 · 自定义角色】`BOTC_RoleHtml()` 旧守卫 `r > 173` 直接返回空串，自定义角色在私聊 / 频道的彩色角色名消失；`BOTC_RoleEffInPlay()`、`BOTC_RoleCogSeenInPlay()` 也把自定义角色永久判成「不在场」，导致被动 token 与认知覆盖检查漏判。两处通用入口改按 `BOTC_RoleIdValid()` 放行，`BOTC_RoleHtml()` 保留 `174..300` 非角色槽位返回空串。
+- 【夜序 · 疯子自认自定义恶魔】`BOTC_NightOrderOf()` 里疯子按「自认恶魔」提前唤醒的分支只认 `<= 172`，自认自定义恶魔时不再提前；`BOTC_SetSeatRole()` 中途把玩家变成自定义角色时也不会补首夜唤醒。两处改为 `BOTC_RoleIdValid()`。
+- 【测试工具 · 自定义角色】`BOTC_TestSelfRole()`（说书人那一格试身份）和 `BOTC_TestHag()`（默认取板子第一只恶魔）不再把自定义角色当成非法值；`g_roleTargets` 读取前保留 `<= 178` 判断（目标数数据只定义在内置角色上）。
+- 【暴风捕手保护对象 · 自定义角色读档】`BOTC_SpecStormPick()` 早已允许选自定义角色，但 `BOTC_CustomBankApply()` 读 `storm` 键、`BOTC_CustomValidateReady()` 校验和开局同步仍用 `<= 172`，自定义保护角色存得进、读不回。三处改为 `BOTC_RoleIdValid()`，旧存档的 `1000..1199` 走 `BOTC_RoleIdFromLegacy()` 迁移到 `301..500`。
+- 【核对结论】角色 ID 区间重构后玩家自定义角色是 `301..500`（200 个槽位），原创 DLC 角色是 `501..1000`，角色索引表统一 1001 长；自定义剧本 Bank 最多读入 `128` 个。`g_roleKey` / `g_nightOrderFirst` / `g_nightOrder`（`176`）、`g_tip*`（`179`）仍只覆盖内置角色，读取前必须判范围。逐表上限见 [docs/agents/role-index.md](docs/agents/role-index.md)。
 
 ## 2026-12-15
 

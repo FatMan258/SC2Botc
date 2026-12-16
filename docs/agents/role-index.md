@@ -90,4 +90,32 @@
 - Rs 普通角色已单独明确为 `0..172 + 174`，使用 `BOTC_RsStandardRole()`；这不是全项目统一上限，也不改变全员追忆的 `0..172` 初始化与 `i >= 151` 跳过规则。
 - `173` 以上的奇遇、实验和传奇身份是否参与某个循环，必须按业务规则决定；不要机械放大所有循环，也不要把所有特殊身份塞进发牌池或夜序。
 
+### 自定义角色放行核对（2026-12-16）
+
+玩家自定义角色固定 `301..500`（200 个槽位），原创 DLC 角色 `501..1000`，角色索引表统一 `1001` 长。自定义剧本 Bank 另有读取上限：`BOTC_CustomBankApply()` 里 `n > 172` 时改成 `128`，所以一局最多读入 128 个自定义角色。
+
+按表长分档：
+
+| 表 | 声明长度 | 真实下标上限 | `301..500` 自定义 | `501..1000` DLC |
+| --- | --- | --- | --- | --- |
+| `g_roleName` `g_roleTeam` `g_roleAlign` `g_roleTag` `g_roleAct` `g_roleTargets` `g_roleInfoClass` `g_roleDeathTok` `g_scrUsed` `g_legacyOn` `g_noAllFirst` `g_noAllOther` `g_csel` `g_cRole*` `g_cAdjCount` `g_cForceCount` | `1001` | `0..1000` | 覆盖 | 覆盖 |
+| `g_cAdjTeam` / `g_cAdjDelta` | `6006`（`1001 × 6`） | `0..6005` | 覆盖 | 覆盖 |
+| `g_cForce` | `8008`（`1001 × 8`） | `0..8007` | 覆盖 | 覆盖 |
+| `g_tipP1At` … `g_tipRoleN`、`g_tipAbilityCDone` | `179` | `0..178` | 不覆盖（读前必须判 `<= 178`） | 不覆盖 |
+| `g_roleKey` `g_nightOrderFirst` `g_nightOrder` | `176` | `0..175` | 不覆盖（读前必须判 `<= 175`） | 不覆盖 |
+| `g_roleAbilCat` | `5301`（`171 × 31`） | `0..170` | 不覆盖 | 不覆盖 |
+| `g_boardRole` | `38656`（`151 × 256`） | 板 `1..150`、每板 256 槽 | 覆盖（自定义板 7 最多同步 128 个） | 覆盖（DLC 板 51..150） |
+
+本轮直接修掉的检测缺口：
+
+- `BOTC_RoleHtml()`：旧守卫 `r > 173` 直接返回空串，自定义角色在私聊 / 频道的彩色角色名消失；改为放行 `0..173 + 301..1000`（`174..300` 非角色槽位仍返回空串）。
+- `BOTC_RoleEffInPlay()`、`BOTC_RoleCogSeenInPlay()`：旧守卫 `> 174` / `> 173` 让自定义角色永远「不在场」，被动 token 与认知覆盖检查漏判；改用 `BOTC_RoleIdValid()`。
+- `BOTC_ChangeRoleMsg()`：旧守卫 `role > 174` 吞掉自定义角色的身份转变通知（红唇女郎继承自定义恶魔时当事人收不到提示）；改用 `BOTC_RoleIdValid()`。
+- `BOTC_NoFirstOf()` / `BOTC_NoOtherOf()` 的疯子自认恶魔分支、`BOTC_SetSeatRole()` 的中途换身份首夜补唤醒：都按 `BOTC_RoleIdValid()` 放行。
+- `g_demonKind` 三个死亡记录点（`BOTC_MarkDeadPlainCore()` / `BOTC_MarkDeathRowTokCore()` / `BOTC_DemonGoneCheck()`）与 `BOTC_PromoteTo()`：统一用 `BOTC_RoleIdValid() && BOTC_RoleTeam() == 3`，红唇女郎 / 传位原样继承 `301..500`、`501..1000` 的恶魔。
+- `BOTC_TestSelfRole()`（说书人那一格试身份）与 `BOTC_TestHag()`（测试工具默认取板子第一只恶魔）不再把自定义角色当成非法值；`g_roleTargets` 读取前仍判 `<= 178`（目标数数据只定义在内置角色上）。
+- 暴风捕手保护对象：`BOTC_SpecStormPick()` 已经能选自定义角色，`BOTC_CustomBankApply()` 读 `storm` 键（旧 `1000..1199` → `301..500` 一并迁移）、`BOTC_CustomValidateReady()` 校验和开局同步三处改用 `BOTC_RoleIdValid()`，避免存得进、读不回。
+
+仍按内置边界保留、不机械放大的位置（结论是「设计限制」而不是漏判）：`g_roleKey` 名词解释只扫内置角色；`g_roleInfoClass` 的分类配板 / 假信息池只扫内置角色；`BOTC_TellerCastCan()`【使用技能】不能临时扮演自定义角色；`g_tip*` 帮助面板的角色细分只覆盖 `0..178`。
+
 新增索引时必须以 `g_roleName` 等实际表长、对应扫描上限和角色规格为准，同步全部相关表、循环、板子/卡池、夜序、图标、文本、重置和回归项。
