@@ -60122,6 +60122,41 @@ void BOTC_MalfNote (int seat, string why) {
 //   · 新角色是自由问答（像博学者 / 艺术家）或答案核不了（像杂耍艺人）→ **什么都不用加**，
 //     返回 -1 就是「不自动记」，留给说书人自己判定（数学家的框里已经写了那行提示）。
 //   · 效果类角色（要选人的）也不用加：走唤醒时那条「中毒/酒鬼还用了能力 = 记一格」的通用规则。
+
+// 【活尸 token】（用户 2026-12-17）：赶尸人（126）的 148 / 画皮（155）的 192 都是「真实死亡、
+//   广场只显示存活」的活尸标记；信息判定要按「他是死人」处理。
+bool BOTC_LiveCorpseTokOn (int q) {
+    if (q < 2 || q > 13) {
+        return false;
+    }
+    if (BOTC_ProtectTokOn(q, 148)) {
+        return true;
+    }
+    return BOTC_ProtectTokOn(q, 192);
+}
+
+// 【侍女（24）】单个目标算不算「因自身能力被唤醒」（用户 2026-12-17）：
+//   身上带「活尸」token 的目标不可能因为自身能力被唤醒 —— 无论当夜有没有实际唤醒过他，
+//   都不计入。其余按原口径：当晚被唤醒过算 1；没被唤醒但持有数学家（50）/ 引路人（156）
+//   能力，仍按相克规则算 1。
+int BOTC_MaidWokeOne (int q) {
+    int n;
+    n = 0;
+    if (BOTC_LiveCorpseTokOn(q)) {
+        return 0;
+    }
+    if (g_wokeTonight[q]) {
+        n = n + 1;
+    }
+    if (q >= 2 && !g_wokeTonight[q] && BOTC_HasAbility(q, 50) && !BOTC_SeatDead(q)) {
+        n = n + 1;
+    }
+    if (q >= 2 && !g_wokeTonight[q] && BOTC_HasAbility(q, 156) && !BOTC_SeatDead(q)) {
+        n = n + 1;
+    }
+    return n;
+}
+
 // 填数字那几位的「正确答案」（真身口径）；返回 -1 = 这个角色没有能自动核对的答案
 int BOTC_TrueNumAns (int role, int seat) {
     int i;
@@ -60157,29 +60192,8 @@ int BOTC_TrueNumAns (int role, int seat) {
         }
     }
     if (role == 24) {
-        // 侍女：选中的两人里当晚被唤醒的人数
-        n = 0;
-        if (g_wokeTonight[g_skillT1[seat]]) {
-            n = n + 1;
-        }
-        if (g_wokeTonight[g_skillT2[seat]]) {
-            n = n + 1;
-        }
-        // 【相克规则：侍女 × 数学家】（用户 2026-09-21）：侍女排在数学家前面醒来时，
-        //   只要选中的是「活着的数学家」，也要算他今晚会被唤醒（数学家每夜都会被唤醒）。
-        if (g_skillT1[seat] >= 2 && !g_wokeTonight[g_skillT1[seat]] && BOTC_HasAbility(g_skillT1[seat], 50) && !BOTC_SeatDead(g_skillT1[seat])) {
-            n = n + 1;
-        }
-        if (g_skillT2[seat] >= 2 && !g_wokeTonight[g_skillT2[seat]] && BOTC_HasAbility(g_skillT2[seat], 50) && !BOTC_SeatDead(g_skillT2[seat])) {
-            n = n + 1;
-        }
-        // 【相克：侍女 × 引路人】：引路人每晚都会醒来；即使侍女先行动，也要计入。
-        if (g_skillT1[seat] >= 2 && !g_wokeTonight[g_skillT1[seat]] && BOTC_HasAbility(g_skillT1[seat], 156) && !BOTC_SeatDead(g_skillT1[seat])) {
-            n = n + 1;
-        }
-        if (g_skillT2[seat] >= 2 && !g_wokeTonight[g_skillT2[seat]] && BOTC_HasAbility(g_skillT2[seat], 156) && !BOTC_SeatDead(g_skillT2[seat])) {
-            n = n + 1;
-        }
+        // 侍女：选中的两人里当晚因自身能力被唤醒的人数（活尸目标一律不计，见 BOTC_MaidWokeOne）
+        n = BOTC_MaidWokeOne(g_skillT1[seat]) + BOTC_MaidWokeOne(g_skillT2[seat]);
     }
     if (role == 47) {
         n = BOTC_ClockmakerDist();
@@ -60189,16 +60203,19 @@ int BOTC_TrueNumAns (int role, int seat) {
         n = BOTC_MalfCount(seat);
     }
     if (role == 53) {
-        // 神谕者：死去的邪恶玩家数（真身）
+        // 神谕者：死去的邪恶玩家数（真身 + 真实阵营）
+        // 【活尸】（用户 2026-12-17）：带活尸 token 的座位是真实死亡、只对外显示存活，
+        //   BOTC_SeatDead() 在来源有效时会返回假，这里必须单独补判，否则会漏算。
+        //   阵营按真实阵营算：邪恶活尸计入、善良活尸不计入。
         n = 0;
         for (i = 2; i <= 13; i += 1) {
             if (!g_seatOn[i]) {
                 continue;
             }
-            if (!BOTC_SeatDead(i)) {
+            if (!BOTC_SeatDead(i) && !BOTC_LiveCorpseTokOn(i)) {
                 continue;
             }
-            if (BOTC_RoleTeam(BOTC_SeatTrueRole(i)) >= 2) {
+            if (BOTC_SeatAlign(i) == 1) {
                 n = n + 1;
             }
         }

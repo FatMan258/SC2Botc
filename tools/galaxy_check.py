@@ -686,6 +686,33 @@ LONG_TERM_GUARD_RULES = (
         r"g_mayorAskTok\s*\]\s*=\s*false",
         r"BOTC_MayorClear\s*\(\s*\)",
     ),
+    # 【侍女（24）× 活尸】（2026-12-17）：活尸（赶尸人 148 / 画皮 192）是真实死亡、只对外显示存活，
+    #   不可能因自身能力被唤醒。这个判断必须是函数开头的提前返回，晚于 g_wokeTonight[q]
+    #   就会在「当夜被唤醒过」时把活尸算进侍女的信息。
+    (
+        "BOTC_MaidWokeOne",
+        r"if\s*\(\s*BOTC_LiveCorpseTokOn\s*\(\s*q\s*\)\s*\)\s*\{\s*return\s+0\s*;",
+        r"g_wokeTonight\s*\[\s*q\s*\]",
+    ),
+    # 活尸 token 有两枚：赶尸人 148 与画皮 192；漏一枚就会在另一条来源上复发。
+    (
+        "BOTC_LiveCorpseTokOn",
+        r"BOTC_ProtectTokOn\s*\(\s*q\s*,\s*148\s*\)",
+        r"BOTC_ProtectTokOn\s*\(\s*q\s*,\s*192\s*\)",
+    ),
+    # 侍女的答案必须两名目标都走 BOTC_MaidWokeOne，不能退回直接读 g_wokeTonight。
+    (
+        "BOTC_TrueNumAns",
+        r"BOTC_MaidWokeOne\s*\(\s*g_skillT1\s*\[\s*seat\s*\]\s*\)",
+        r"BOTC_MaidWokeOne\s*\(\s*g_skillT2\s*\[\s*seat\s*\]\s*\)",
+    ),
+    # 【神谕者（53）× 活尸】（2026-12-17）：BOTC_SeatDead() 对来源有效的活尸返回假，
+    #   神谕者的死亡人数必须补判活尸 token；邪恶人数按真实阵营（BOTC_SeatAlign）统计。
+    (
+        "BOTC_TrueNumAns",
+        r"!BOTC_SeatDead\s*\(\s*i\s*\)\s*&&\s*!BOTC_LiveCorpseTokOn\s*\(\s*i\s*\)",
+        r"BOTC_SeatAlign\s*\(\s*i\s*\)\s*==\s*1",
+    ),
 )
 
 
