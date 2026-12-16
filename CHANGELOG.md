@@ -2,6 +2,17 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-16
+
+### 角色与机制
+- 【红唇女郎 · 继承自定义恶魔】自定义剧本里恶魔为自定义角色（`1000..1199`）时，死亡后红唇女郎（19）接刀会被错误改写成小恶魔（21）。原因是三处死亡记录点（`BOTC_MarkDeadPlainCore()`、`BOTC_MarkDeathRowTokCore()`、`BOTC_DemonGoneCheck()`）用 `hook/r2/r <= 172` 过滤，自定义恶魔记不进 `g_demonKind`；`BOTC_PromoteTo()` 又用 `g_demonKind > 172` 判非法并回退 `21`。现在统一改为 `0..174 + 1000..1199`，接位者继承死亡恶魔的真实角色 ID（阵营、行动类型、目标数、夜序、专属 token 一并跟随）；只有真正没记录到合法恶魔时才回退小恶魔。`BOTC_ScarletPromote()` 本身没有写死角色，接刀仍走 `BOTC_PromoteTo(sw)`。
+- 【身份转变通知 · 自定义角色】`BOTC_ChangeRoleMsg()` 旧守卫 `role > 174` 会让自定义角色的身份转变整段静默（红唇继承、传位、说书人改身份都不通知当事人），改为放行 `1000..1199`。
+- 【角色名渲染 · 自定义角色】`BOTC_RoleHtml()` 旧守卫 `r > 173` 直接返回空串，自定义角色在私聊 / 频道的彩色角色名消失；`BOTC_RoleEffInPlay()`、`BOTC_RoleCogSeenInPlay()` 也把自定义角色永久判成「不在场」，导致被动 token 与认知覆盖检查漏判。三处统一放行 `0..174 + 1000..1199`。
+- 【夜序 · 疯子自认自定义恶魔】`BOTC_NightOrderOf()` 里疯子按「自认恶魔」提前唤醒的分支只认 `<= 172`，自认自定义恶魔时不再提前；`BOTC_SetSeatRole()` 中途把玩家变成自定义角色时也不会补首夜唤醒。两处补上 `1000..1199`。
+- 【测试工具 · 自定义角色】`BOTC_TestSelfRole()`（说书人那一格试身份）和 `BOTC_TestHag()`（默认取板子第一只恶魔）不再把自定义角色当成非法值；`g_roleTargets` 读取前补 `<= 178` 越界保护。
+- 【暴风捕手保护对象 · 自定义角色读档】`BOTC_SpecStormPick()` 早已允许选 `1000..1199`，但 `BOTC_CustomBankApply()` 读 `storm` 键、`BOTC_CustomValidateReady()` 校验和开局同步仍用 `<= 172`，自定义保护角色存得进、读不回。三处改为 `<= 1199`。
+- 【核对结论】自定义角色真实支持上限是 `1000..1199`（每张 `1200` 长表 200 个槽位），自定义剧本 Bank 最多读入 `128` 个；用户预期的 `1000..1999` 需要把全部角色表、`g_boardRole`、Bank 键、编辑器分页和工具链一起扩容，本轮不扩。`g_roleTargets` / `g_roleAct`（`179`）与 `g_roleKey` / `g_roleInfoClass` / `g_roleDeathTok` / `g_nightOrder*`（`176`）仍只覆盖内置角色，读取前必须判范围。逐表上限见 [docs/agents/role-index.md](docs/agents/role-index.md)。
+
 ## 2026-12-15
 
 ### 角色与机制
