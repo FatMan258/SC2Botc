@@ -386,6 +386,7 @@ int         g_nomFreeSec;
 bool        g_nomFreeOn;
 int         g_nomSelfLockSec; // 提名阶段开局禁止自提名的剩余秒数；独立计时，不受他人提名 / 自由倒计时暂停影响
 int         g_nomDayCount;    // 今天已成功发起的提名总次数（报丧女妖的第二次提名也计数）
+bool        g_nomFullSaid;    // 今天的「提名次数已用完」公聊提醒已经发过（每天 / 新局由 BOTC_NomReset 清回）
 timer       g_tNomFree;
 trigger     g_tNomFreeTrig;
 timer       g_tNomSelf;
@@ -5067,6 +5068,7 @@ void   BOTC_NomReset ();
 void   BOTC_NomTally ();
 int    BOTC_AliveCount ();
 int    BOTC_NomDayMax ();
+void   BOTC_NomFullNotice ();        // 【今日提名次数用完】公聊提醒，一天只发一次
 bool   BOTC_BoardHasCustomRole ();   // 【自定义剧本放宽提名】（用户 2026-12-14）：当前剧本是否含 301..500 自定义角色
 string BOTC_CdImg (int sec);
 void   BOTC_CdRender ();
@@ -114740,6 +114742,20 @@ int BOTC_NomDayMax () {
     return n;
 }
 
+// 【今日提名次数用完 · 公聊提醒】（用户 2026-12-17）：每日提名次数耗尽的那一刻（或之后的再次判定）
+//   向全体玩家播一条公聊系统信息。g_nomFullSaid 保证同一天只发一次；跨天 / 入夜 / 新局由
+//   BOTC_NomReset() 清回，所以次日再次用完还能再发。
+void BOTC_NomFullNotice () {
+    if (g_nomFullSaid) {
+        return;
+    }
+    if (g_nomDayCount < BOTC_NomDayMax()) {
+        return;
+    }
+    g_nomFullSaid = true;
+    BOTC_PubAnnounce("【提名阶段】今日提名次数已用完，不能再发起提名。");
+}
+
 // 【当前剧本是否含自定义角色】（用户 2026-12-14）：遍历当前板子角色池，命中 301..500 即返回 true。
 bool BOTC_BoardHasCustomRole () {
     int b;
@@ -114848,6 +114864,7 @@ void BOTC_NomOpen () {
         g_nomFreeOn = false;
         g_nomFreeSec = 0;
         libNtve_gf_StopTimer(g_tNomFree);
+        BOTC_NomFullNotice();          // 【今日提名次数用完】公聊提醒（同一天重复进环节也只发一次）
         BOTC_NoticeKeep(g_teller, "【玩家自行提名已达上限】玩家不能再自行发起提名；说书人仍可使用【强制玩家发起提名】。若不再强制提名，请立即处决待处决玩家；若没有待处决玩家，请进入黑夜。");
     }
     else {
@@ -115047,6 +115064,7 @@ void BOTC_NomWant (int p) {
         return;
     }
     if (g_nomDayCount >= BOTC_NomDayMax()) {
+        BOTC_NomFullNotice();
         BOTC_Notice(BOTC_SeatPid(p), "今日提名总次数已达上限，不能再发起提名。");
         return;
     }
@@ -115092,6 +115110,7 @@ void BOTC_NomPick (int p, int q, bool force) {
         g_nomPickBy = 0;
         g_nomPickSec[p] = 0;
         BOTC_PhaseSet(1);
+        BOTC_NomFullNotice();
         BOTC_Notice(BOTC_SeatPid(p), "今日提名总次数已达上限，不能再发起提名。");
         return;
     }
@@ -115139,6 +115158,7 @@ void BOTC_NomPick (int p, int q, bool force) {
         g_nomFreeOn = false;
         g_nomFreeSec = 0;
         libNtve_gf_StopTimer(g_tNomFree);
+        BOTC_NomFullNotice();          // 【今日提名次数用完】次数用尽的这一刻向全员公聊提醒一次
         BOTC_NoticeKeep(g_teller, "【玩家自行提名已达上限】公聊倒计时已停止，玩家不能再自行发起提名；说书人仍可强制发起。本次提名结束后，若不再强制提名，请立即处决待处决玩家；若没有待处决玩家，请进入黑夜。");
     }
     // 【梦殒春宵】城镇公告员（52）：爪牙发起提名 → 在他身上打「爪牙已提名」（用户 2026-09-21）
@@ -115508,6 +115528,7 @@ void BOTC_NomReset () {
     g_nomFreeSec = 0;
     g_nomSelfLockSec = 0;
     g_nomDayCount = 0;
+    g_nomFullSaid = false;         // 【今日提名次数用完】提醒标记：跨天 / 入夜 / 新局清回，次日用完还能再发
     libNtve_gf_StopTimer(g_tNomFree);
     libNtve_gf_StopTimer(g_tNomSelf);
     if (g_phase != 0) {
