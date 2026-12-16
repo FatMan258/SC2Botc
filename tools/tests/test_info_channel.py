@@ -113,5 +113,33 @@ class InfoChannelTests(unittest.TestCase):
             self.assertTrue(src_tag in self.text, src_tag)
 
 
+class SoloTestModeTests(unittest.TestCase):
+    """局内单人测试模式（2026-12-16）：P0 情报镜像与 P1 代理面板的静态守卫。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = SCRIPT.read_bytes().decode("utf-8-sig")
+
+    def test_fake_seat_info_funneled_through_sink(self) -> None:
+        self.assertIn("void BOTC_TestSeatSink (int seat, string body) {", self.text)
+        self.assertIn("void BOTC_InfoSeat (int seat, string s) {", self.text)
+        send = _function_body(self.text, "BOTC_InfoSend")
+        self.assertIn("BOTC_TestSeatSink(seat, body);", send)
+        # 只有 InfoSend / InfoSeat 两个真实发送点还保留 BOTC_PmInfo(g_who[...])
+        self.assertEqual(self.text.count("BOTC_PmInfo(g_who["), 2)
+
+    def test_test_mode_only_available_with_fake_seats(self) -> None:
+        avail = _function_body(self.text, "BOTC_TestSoloAvailable")
+        self.assertIn("return g_fakeSeatsOn;", avail)
+        self.assertIn("g_specTestBtn = BOTC_NewButton", self.text)
+        render = _function_body(self.text, "BOTC_TestSoloRender")
+        self.assertIn("BOTC_TestSoloAvailable()", render)
+
+    def test_proxy_seat_reused_by_picker_and_cleared(self) -> None:
+        picker = _function_body(self.text, "BOTC_SkillPickerForPlayer")
+        self.assertIn("g_proxySeat", picker)
+        self.assertGreaterEqual(self.text.count("g_proxySeat = 0;"), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
