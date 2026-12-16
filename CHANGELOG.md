@@ -2,6 +2,30 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-16
+
+### 界面与操作
+- 【玩家情报统一入口】新增 `BOTC_InfoSend()` 与正文模板 `BOTC_InfoRoleLine()` / `BOTC_InfoSeatLine()` / `BOTC_InfoSeatRoleLine()` / `BOTC_InfoSeatPairLine()` / `BOTC_InfoSeatNumPairLine()` / `BOTC_InfoNumLine()` / `BOTC_InfoRoleChangeLine()` / `BOTC_InfoAlignLine()` / `BOTC_SeatNum()`：玩家私聊正文只在模板里拼，标签、`「」`、字幕与说书人回执统一在入口处理。原 179 处 `BOTC_PmInfo` 调用点按类别收敛，玩家可见文案保持原样（除下文标点 / 空格统一）。
+- 【阵营转变 · 唯一模板】原 12 处逐字节相同的「你的阵营转变为邪恶 / 善良」硬编码和 2 处 `BOTC_AlignName` 拼接，统一改走 `BOTC_TellAlignChange()`；说书人回执仍保留各角色前缀（狐媚娘、莽夫、食人魔、赏金猎人、异教领袖、逆臣、政客等）。
+- 【身份转变 · 三处收口】偃师交换身份从手拼「你的身份转变为：X」改为 `BOTC_InfoRoleChangeLine()`，与 `BOTC_ChangeRoleMsg()` 口径一致（多出的「为」去掉）；麻脸巫婆不再复制同一句字面量，改走同一模板并补说书人回执；舞蛇人告知从「A 变成了善良的 X（永久中毒）」改为「A 变成了善良的 X」，不再把「永久中毒」写进玩家文本（说书人回执仍保留）。
+- 【座位与身份 · 句式收敛】「你得知 A 是 B」类信息共 12 处（暴风捕手、祖母、守夜人、镜像双子、蛊雕、假疯子、假国王、恶魔 / 疯子信息等）统一为 `你得知<座位>是<角色>。`，去掉中间多余空格并把蛊雕的「A 的角色是：B」并入同一句式；「你得知<座位>。」7 处统一补句末句号；店小二两处手算 `g_lab + g_nameNumShift` 改为 `BOTC_SeatNum()`；贵族三人名单补句末句号。
+- 【数字信息 · 模板化】厨师 / 共情者 / 侍女 / 钟表匠 / 数学家 / 神谕者 / 杂耍艺人的「你得知 N」由 7 份重复字面量改为 `BOTC_InfoNumLine()`（含气球驾驶员兜底一处），说书人回执仍沿用原有聚合回执。
+- 【灵言师 · 并入阵营转变模板】`BOTC_MezeResolve()` 的「【信息】你得知自己已转为邪恶。」改为调用 `BOTC_TellAlignChange()`，玩家看到的标签由「【信息】」变为「【结果】」，正文统一为「你的阵营转变为邪恶。」，与狐媚娘、莽夫等 14 处口径一致。
+- 【说书人回执 · 补齐】寡妇伪造魔典、食人族获得能力、落难少女在场、天使三项追责、狂热者投票限制、麻脸巫婆改造、蛊雕飞行等原本只有玩家消息、说书人私聊无记录的调用点，统一补一条带角色前缀的回执；发给说书人本人的消息、自身选择回显（「你选择了 X」）与聚合回执（数字 / 疯子信息）按原样保留，不重复记录。`33 处`中 15 处本来就是把提示发给说书人（含 `-grim` 调试）、8 处由聚合回执覆盖（数字 / 恶魔信息 / 疯子信息）、2 处为自身选择回显、1 处原本就有回执，实际补齐的是 7 处玩家情报；另有 2 处（麻脸巫婆、蛊雕）随新模板自带回执。
+
+### 角色与机制
+- 【板号规则 · 终版三区间】板号改为 `1–50` 官方剧本、`51–100` 半原创角色 DLC、`101–150` 完全原创角色 DLC，三个区间连续，最大板号 `150`；18 为历史遗留号已废弃。`BOTC_BoardValid()` = 区间内且不等于 18，`BOTC_BoardMax()` = 150，分类用 `BOTC_BoardIsOfficial()` / `BOTC_BoardIsHalfDlc()` / `BOTC_BoardIsFullDlc()` / `BOTC_BoardIsDlc()`，删除 `BOTC_BoardCount()` 与中间的槽位映射、拆表方案。所有依赖板号的路径改按 `BOTC_BoardValid()` 判断：12 条「当前板子角色池」路径（`BOTC_NightOrderRender`、`BOTC_KeyInPlay`、`BOTC_FakeRandomMarks`、`BOTC_GridPlan` / `BOTC_GridBuildCat`、`BOTC_RsRandomSyncOutsiders`、`BOTC_ManInfoDreamer`、`BOTC_TestHag`、`BOTC_HasCustomRoleOnBoard` / `BOTC_BoardHasCustomRole`、`BOTC_BoardHasRole`、`BOTC_BluffRoll`）与 `BOTC_LegacyApply` 统一改判 `!BOTC_BoardValid(b)`；`g_board < 1`（未选板）仍按 1 号板兜底，原版板行为不变。原三处「给所有内置剧本挂 173 / 177 / 178」的 `i <= 18` 循环合并为 `BOTC_BoardLegacyAddAll()`，按 1–150 覆盖（跳过自定义 7 与废弃的 18）。
+- 【角色表 · 单表容量避 65536】曾试过按板号直接索引到 `[76800]`，超过 Galaxy 单数组 65536 上限（2026-11-26 同款事故：超限数组被 16 位截断，`BOTC_Init` 报数组越界、所有自定义按钮不出现）。终版三区间连续，恢复单表直接按板号索引：`g_boardRole[38656]`（151 板 × 256）、`g_boardRoleN[151]`、`g_boardLegacy[1208]`（151 × 8）、`g_boardLegacyN[151]`，全部 < 65536；拆表与槽位辅助函数均已删除。
+- 【101 号板 · 迁移与兼容】「西西里街」由旧 18 → 临时 200 → 终版 101：`g_boardRoleN[101] = 0` / `g_boardLegacyN[101] = 0` 占位接管，18 与 200 两处旧号不再有任何数据；`BOTC_BoardName` / `BOTC_BoardPlayerDiff` / `BOTC_BoardTellerDiff` / `BOTC_BoardPic` / `BOTC_BoardAtSlot`（DLC 页 slot 0）全部改到 101。兼容：`BOTC_BoardRemapLegacy()` 把旧 18 与旧 200 都映射到 101，接在 `BOTC_BoardSelect` / `BOTC_BoardPick` / `BOTC_BoardStartGo` / `BOTC_TestBoardAt` 入口（当前 Bank 未持久化板号，因此只对旧存档 / 旧参数生效）。闸门：`BOTC_ClickDo` 与 `-board` 命令用 `BOTC_BoardIsDlc()` 拦截并提示，`BOTC_BoardSelect` / `BOTC_BoardPick` 不放行 DLC 板，角色清单接入后按同一处放开。
+- 【西西里街 · 板名与封面】剧本名由「西西里村」改为「西西里街」，同步脚本注释、选板页显示与专题文档；封面由占位改为用户提供的 256×256 图标，按既有规格转成 `assets/game/botc_board_xili.dds`（512×512 DXT5、单 mip、262272 字节，与 `botc_board_qsx` 等现有封面一致），原图存 `assets/source/board_200_xili.png`，由 build 递归注入。
+- 【检查规则 · 单数组 65536 上限】`find_array_capacity_errors()` 新增「数组声明长度 >= 65536 直接报错」（含 `int[N] name` 与 `name type[N]` 两种声明），把这类只能靠实机发现的问题提前到 `check` 阶段；补两个单测（65536 报错、65535 通过）。
+- 【角色 ID 区间 · 三段划分】内置角色（官方 + 华灯初上 + 山雨欲来，含旅行者 / 传奇 / 奇遇）保持 `0–300`（0 基，0=洗衣妇…178=革命者不重排）；玩家自定义角色由 `1000..1199` 改为 `301–500`；原创 DLC 角色使用 `501–1000`。新增常量 `c_roleBuiltinMin/Max`、`c_roleCustomMin/Max`、`c_roleDlcMin/Max`、`c_roleIdMax` 与判定函数 `BOTC_RoleIsBuiltin()` / `BOTC_RoleIsCustom()` / `BOTC_RoleIsDlc()` / `BOTC_RoleIdValid()` / `BOTC_RoleIdFromLegacy()`；全脚本约 200 处 `role > 174 && role < 1000 || role > 1199`、`1000..1199` 判定统一改走这些 helper，行为语义保持（175..178 传奇 / 奇遇仍不进普通能力面板）。
+- 【角色 ID · 旧存档迁移】自定义角色 Bank 键名由「槽位号 0..199」改为「角色 ID」，`BOTC_CRolesLoadBank()` 新键优先、旧键兜底（`n0..n199` → 角色 `301..500`），读完即删旧键并在末尾重存，原有自定义角色与图标 / 能力文本 / 配板修正一条不丢；自定义剧本 `custom{1..12}` 的 `r{i}` 与强制入场角色 ID 也走 `BOTC_RoleIdFromLegacy()` 迁移。空槽同时清理新键与旧键，避免幽灵角色复活。
+- 【角色 ID · 数组扩容】角色索引相关数组统一扩到 1001（`g_roleName`、`g_roleTeam`、`g_roleAlign`、`g_roleTag`、`g_roleAct`、`g_roleTargets`、`g_roleInfoClass`、`g_roleDeathTok`、`g_legacyOn`、`g_csel`、`g_cRole*`、`g_noAllFirst` / `g_noAllOther`、`g_rsPick`、`g_bfA` / `g_bfB`、`g_scrUsed` 等），二维展开表 `g_cAdjTeam` / `g_cAdjDelta` = 6006、`g_cForce` = 8008，全部 < 65536；夜序清零跳过自定义区间 `301..500`（由 Bank 读入），只清 `0..300` 与 `501..1000`。
+- 【剧本角色池 · 区间校验】新增 `BOTC_RoleAllowedOnBoard(b, r)`：官方剧本 1–50 只用 `0..300`，自定义剧本 7 可用 `0..500`，DLC 51–150 只用 `0..300` + `501..1000`（禁止 `301..500`）；`BOTC_CustomStart()` 组板时按此过滤，`BOTC_BoardPoolAudit()` 在 `BOTC_BoardStartGo()` 发牌前逐板逐角色审计，越界即私聊说书人并拒绝开局。补 `tools/tests/test_role_id_ranges.py`：三区间放行 / 拒绝矩阵、旧 `1000..1199` Bank 与自定义剧本迁移、数组容量、板池数据逐条核对、审计接线。
+
+
+
 ## 2026-12-15
 
 ### 角色与机制

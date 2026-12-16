@@ -264,6 +264,20 @@ class GalaxyCheckTests(unittest.TestCase):
         self.assertIn("g_jinxA[3]", errors[0])
         self.assertIn("g_jinxB[2]", errors[0])
 
+    def test_rejects_array_reaching_galaxy_limit(self) -> None:
+        source = (
+            "int g_jinxCount;\n"
+            "int[65536] g_jinxA;\n"
+        )
+        errors = find_array_capacity_errors(source)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("g_jinxA[65536]", errors[0])
+        self.assertIn("65536", errors[0])
+
+    def test_accepts_array_below_galaxy_limit(self) -> None:
+        source = "int[65535] g_jinxA;\n"
+        self.assertEqual(find_array_capacity_errors(source), [])
+
     def test_rejects_count_larger_than_array_capacity(self) -> None:
         source = (
             "int g_jinxCount;\n"
@@ -685,14 +699,14 @@ class BoardCategoryTests(unittest.TestCase):
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
-        self.assertIn("return 18;  // 【最大板子编号】", source)
+        self.assertIn("int BOTC_BoardMax () {", source)
         self.assertIn('return "移花接木";', source)
         self.assertIn('return "botc_board_yhjm.dds";', source)
         self.assertIn("if (slot == 2) {\n            return 15;", source)
         # 华灯初上分类：移花接木、各怀鬼胎、牵丝戏依次位于第 3、4、5 格
         self.assertIn("if (slot == 3) {\n            return 16;", source)
         self.assertIn("if (slot == 4) {\n            return 17;", source)
-        self.assertIn("g_boardSel > 17", source)
+        self.assertIn("if (!BOTC_BoardValid(g_boardSel)) {", source)
         # 【2026-11-22】入殓师 × 痢蛭：改成天亮统一公布
         self.assertIn("BOTC_MarkDeathRowTok(q, BOTC_DeathRowOf(1, 0), -1, false);", source)
         # 【2026-11-22】悟道者「以为的外来者」只能来自本剧本
@@ -752,7 +766,8 @@ class BoardCategoryTests(unittest.TestCase):
 
         selectable = body("bool BOTC_RsSelectableRole (int r)")
         self.assertIn("BOTC_RsStandardRole(r)", selectable)
-        self.assertIn("r >= 1000 && r <= 1199", selectable)
+        # 角色 ID 区间（2026-12-16）：自定义角色 301..500，统一走 BOTC_RoleIsCustom
+        self.assertIn("BOTC_RoleIsCustom(r)", selectable)
 
         picked = body("int BOTC_RsPickedCount (int team)")
         sync = body("void BOTC_RsRandomSyncOutsiders ()")
@@ -760,14 +775,14 @@ class BoardCategoryTests(unittest.TestCase):
         self.assertGreaterEqual(sync.count("BOTC_RsSelectableRole(r)"), 4)
 
         open_body = body("void BOTC_RsOpen (int p)")
-        self.assertIn("for (r = 0; r < 1200; r += 1)", open_body)
+        self.assertIn("for (r = 0; r <= c_roleIdMax; r += 1)", open_body)
         self.assertIn("BOTC_RsSelectableRole(r)", open_body)
 
         random_body = body("void BOTC_RsRandom (int p)")
         self.assertIn("if (!BOTC_RsSelectableRole(r))", random_body)
 
         apply_body = body("void BOTC_RsApply (int p)")
-        self.assertIn("for (r = 0; r < 1200; r += 1)", apply_body)
+        self.assertIn("for (r = 0; r <= c_roleIdMax; r += 1)", apply_body)
         self.assertIn("BOTC_RsSelectableRole(r) && g_rsPick[r]", apply_body)
 
         # 全员追忆仍由 i >= 151 的政策排除 174，不能随 Rs 一起放宽。
@@ -1241,7 +1256,7 @@ class MergeRegressionTests(unittest.TestCase):
             encoding="utf-8-sig"
         )
         for marker in (
-            "string[1200] g_roleName;",
+            "string[1001] g_roleName;",
             'g_roleName[167] = "梼杌";',
             'g_roleName[173] = "邪恶茶会";',
             "g_roleTeam[173] = 5;",

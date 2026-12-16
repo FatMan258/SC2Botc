@@ -486,6 +486,21 @@ def find_array_capacity_errors(
         for match in ARRAY_DECL.finditer(clean)
     }
     errors: list[str] = []
+    # 【单数组 65536 上限】（用户 2026-12-16）：Galaxy 运行时按 16 位截断超过 65536 的数组，
+    #   初始化清空时直接报「数组索引越界」，整个 BOTC_Init 中断、所有自定义按钮不出现。
+    for pattern in (ARRAY_DECL, REVERSED_ARRAY_DECL):
+        for match in pattern.finditer(clean):
+            if pattern is ARRAY_DECL:
+                capacity, name = int(match.group(1)), match.group(2)
+            else:
+                capacity, name = int(match.group(3)), match.group(2)
+            if capacity >= 65536:
+                line = text.count("\n", 0, match.start()) + 1
+                errors.append(
+                    f"{name}[{capacity}] 达到或超过 Galaxy 单数组上限 65536"
+                    f"（第 {line} 行）：运行时会被截断，初始化报数组越界"
+                )
+
     for names in ARRAY_CAPACITY_GROUPS:
         present = [(name, arrays[name]) for name in names if name in arrays]
         capacities = {capacity for _, capacity in present}

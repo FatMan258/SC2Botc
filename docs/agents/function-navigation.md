@@ -7,6 +7,7 @@
 - 点击分发：`BOTC_Click_Func()` / `BOTC_ClickDo()`。
 - 聊天分发：`BOTC_Chat_Func()` / `BOTC_ChatDo()`。
 - 系统信息格式：`BOTC_SysNormalize()` / `BOTC_SysNormalizeCat()` / `BOTC_SysSubText()` / `BOTC_PubAnnounce()` / `BOTC_PmStore()` / `BOTC_Notice()`。
+- 玩家情报：`BOTC_InfoSend()`（统一发送 + 可选说书人回执）、`BOTC_InfoRoleLine()`、`BOTC_InfoSeatLine()`、`BOTC_InfoSeatRoleLine()`、`BOTC_InfoNumLine()`、`BOTC_TellAlignChange()`、`BOTC_ChangeRoleMsg()`。
 - UI 创建：各界面的 Build 前缀函数，例如 `BOTC_BuildSeatList()`。
 - 座位：`BOTC_PosOf()`、`BOTC_BuildSeatList()`、`BOTC_AfterSeatChange()`。
 - 中途退出 / 说书人退出：`BOTC_LeftCheck()`、`BOTC_TellerLeftHandover()`、`BOTC_ClearLeftSeats()`。
