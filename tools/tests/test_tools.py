@@ -2025,6 +2025,62 @@ class SetupCompositionTests(unittest.TestCase):
         self.assertIn("maxOc = n - mn - demonN;", check)
         self.assertIn("if (!outOk && g_ocTab[n] == 0)", check)
 
+    def test_cognitive_token_placement_checked_only_at_game_start(self) -> None:
+        """四类认知偏差 token 的放置检测只在【游戏正式开始】触发，配板阶段不拦截。"""
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+        def function_body(signature: str) -> str:
+            start = source.index(signature)
+            brace = source.index("{", start)
+            depth = 0
+            for index in range(brace, len(source)):
+                if source[index] == "{":
+                    depth += 1
+                elif source[index] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return source[start : index + 1]
+            raise AssertionError(f"未找到函数结尾：{signature}")
+
+        helper = function_body("string BOTC_CogTokenPlaceErr () {")
+        for token in (8, 49, 118, 140):
+            with self.subTest(token=token):
+                self.assertIn(f") * 256) + {token}])", helper)
+        for message in (
+            "「是酒鬼」标记有 ",
+            "「是提线木偶」标记有 ",
+            "「是疯子」标记有 ",
+            "「是悟道者」标记有 ",
+            "「是酒鬼」的认知身份必须是镇民（",
+            "「是提线木偶」的认知身份必须是镇民或外来者（",
+            "「是疯子」的认知身份必须是恶魔（",
+            "「是悟道者」的认知身份必须是外来者（",
+        ):
+            with self.subTest(message=message):
+                self.assertIn(message, helper)
+
+        comp_start = source.index("bool BOTC_StartCompCheck () {")
+        comp_end = source.index("void BOTC_GameStart () {", comp_start)
+        comp_check = source[comp_start:comp_end]
+        # 唯一触发点：正式开始检测里调用一次，旧的内联实现不能残留
+        self.assertEqual(comp_check.count("BOTC_CogTokenPlaceErr();"), 1)
+        self.assertIn("err = err + BOTC_CogTokenPlaceErr();", comp_check)
+        self.assertNotIn('"「是酒鬼」标记有 "', comp_check)
+
+        # 随机配板 / 手动配板 / 确认发放都不能再触发这一点检测
+        for signature in (
+            "void BOTC_Deal () {",
+            "void BOTC_RsApply (int p) {",
+            "void BOTC_RsRandom (int p) {",
+            "void BOTC_ConfirmDeal () {",
+        ):
+            with self.subTest(deal_path=signature):
+                body = function_body(signature)
+                self.assertNotIn("BOTC_StartCompCheck", body)
+                self.assertNotIn("+ BOTC_CogTokenPlaceErr();", body)
+
     def test_base_zero_roll_is_shared_by_direct_and_manual_random(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
