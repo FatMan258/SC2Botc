@@ -47,6 +47,7 @@
 - P0 只读镜像：假座位本该收到的玩家情报统一经 `BOTC_InfoSend()` / `BOTC_InfoSeat()` 进入 `BOTC_TestSeatSink()`，以【测试·座位N】前缀写进说书人私聊（N 为魔典逻辑格 2..13）。写入的是说书人自己的 `g_pmLog`，赛后复盘 / 日志里同样可见；镜像不改任何游戏数据。
 - P1 代理面板：`g_proxySeat` 记录说书人当前代理的假座位；`BOTC_SeatGroup()` 把该格的面板 / 按钮发给说书人，`BOTC_SeatPid()` 把该格的提示转给说书人，`BOTC_SkillPickerForPlayer()` 在点魔典目标时识别代理格，确认后仍按该座位结算。
 - 代理格在收回唤醒、天亮 `BOTC_SkillRetractAll()` 和新一局 `BOTC_ResetGameVars()` 时清空；关闭测试模式也会清空。
+- 限制：间谍（18）/ 寡妇（75）的「看真魔典 / 伪造魔典」展示面板（`BOTC_SpyPeekShow()` 里的 `g_grimDlg`）仍按 `PlayerGroupSingle(g_who[格])` 显示，未纳入代理。代理假座位时，说书人能看到【选真 / 假魔典】与随之而来的【是否抄录】弹窗（后者走 `BOTC_SeatGroup()`），但看不到随后摊开的魔典画面；代理面板目前只覆盖技能面板、目标点击与提示收件人。
 - 测试入口不复用 `BOTC_DevPlayer`：与正式玩家权限判断分开。
 
 ## 3. 私聊请求、审批与房间
