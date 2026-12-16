@@ -12,6 +12,7 @@ TOOL_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOL_ROOT))
 
 from agent_docs import (  # noqa: E402
+    BOARD_RULE_TEXT,
     REQUIRED_DOCS,
     REQUIRED_REVIEW_AGENTS,
     REQUIRED_SKILLS,
@@ -122,26 +123,26 @@ description: {agent_name} reviewer
 
     def test_script_board_facts_are_parsed(self) -> None:
         script = (
-            "int BOTC_BoardCount () {\n    return 18;\n}\n"
-            "int[4864] g_boardRole;\n"
+            "int BOTC_BoardMax () {\n    return 299;\n}\n"
+            "int[76800] g_boardRole;\n"
         )
-        self.assertEqual(script_board_facts(script), (18, 4864))
+        self.assertEqual(script_board_facts(script), (299, 76800))
 
     def test_fact_check_flags_stale_board_numbers(self) -> None:
         self.make_valid_project()
         self.write(
             "scripts/BOTC.galaxy",
-            "int BOTC_BoardCount () {\n    return 18;\n}\n"
-            "int[4864] g_boardRole;\n",
+            "int BOTC_BoardMax () {\n    return 299;\n}\n"
+            "int[76800] g_boardRole;\n",
         )
         self.write(
             "AGENTS.md",
-            "# AGENTS\n\n- 板子编号已有 `1..17`；`BOTC_BoardCount()` 返回 `17`。\n",
+            "# AGENTS\n\n- 板号已有 `1..18`；`g_boardRole` 按板号索引；最大板号 299。\n",
         )
         result = CheckResult(name="脚本事实")
         check_script_facts(self.root, result)
         self.assertTrue(
-            any("1..18" in error for error in result.errors), result.errors
+            any(BOARD_RULE_TEXT in error for error in result.errors), result.errors
         )
         self.assertTrue(
             any("过期事实" in error for error in result.errors), result.errors
@@ -151,12 +152,12 @@ description: {agent_name} reviewer
         self.make_valid_project()
         self.write(
             "scripts/BOTC.galaxy",
-            "int BOTC_BoardCount () {\n    return 18;\n}\n"
-            "int[4864] g_boardRole;\n",
+            "int BOTC_BoardMax () {\n    return 299;\n}\n"
+            "int[76800] g_boardRole;\n",
         )
         self.write(
             "AGENTS.md",
-            "# AGENTS\n\n- 板子编号已有 `1..18`；`BOTC_BoardCount()` 返回 `18`。\n",
+            "# AGENTS\n\n- 板号规则 `1–17 / 100–199 / 200–299`；最大板号 299。\n",
         )
         result = CheckResult(name="脚本事实")
         check_script_facts(self.root, result)

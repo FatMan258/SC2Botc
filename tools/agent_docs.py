@@ -596,23 +596,41 @@ SCRIPT_FACT_DOCS = (
 LEGACY_FACT_LITERALS = (
     "g_boardRole[4608]",
     "总长 4608",
+    "g_boardRole[4864]",
+    "总长 4864",
+    "g_boardRole[76800]",
+    "g_boardRole[55808]",
+    "g_boardRoleOff",
+    "g_boardRoleDlc",
     "112,367",
     "7,237,160",
     "1..17",
+    "1..18",
     "返回 17",
     "返回 `17`",
+    "返回 18",
+    "返回 `18`",
+    "BOTC_BoardCount",
+    "西西里村",
 )
+
+# 板号不再连续：文档必须写清这三段区间。
+BOARD_RULE_TEXT = "1–50 / 51–100 / 101–150"
+
+# 角色 ID 区间（2026-12-16）：0–300 内置 / 301–500 玩家自定义 / 501–1000 原创 DLC。
+ROLE_RULE_LITERALS = ("0–300", "301–500", "501–1000")
+ROLE_RULE_DOCS = ("AGENTS.md", "docs/agents/role-index.md")
 
 
 def script_board_facts(script_text: str) -> tuple[int, int]:
-    """返回 (最大板子编号, g_boardRole 声明长度)。"""
-    count_match = re.search(
-        r"BOTC_BoardCount\s*\(\s*\)\s*\{\s*return\s+(\d+)\s*;", script_text
+    """返回 (最大板号, g_boardRole 声明长度)。"""
+    max_match = re.search(
+        r"BOTC_BoardMax\s*\(\s*\)\s*\{\s*return\s+(\d+)\s*;", script_text
     )
     size_match = re.search(r"int\s*\[\s*(\d+)\s*\]\s*g_boardRole\s*;", script_text)
-    if not count_match or not size_match:
-        raise ValueError("无法从脚本解析 BOTC_BoardCount() 或 g_boardRole 声明")
-    return int(count_match.group(1)), int(size_match.group(1))
+    if not max_match or not size_match:
+        raise ValueError("无法从脚本解析 BOTC_BoardMax() 或 g_boardRole 声明")
+    return int(max_match.group(1)), int(size_match.group(1))
 
 
 def check_script_facts(root: Path, result: CheckResult) -> None:
@@ -625,7 +643,7 @@ def check_script_facts(root: Path, result: CheckResult) -> None:
         else:
             result.errors.append(f"缺少文档: {relative}")
     if not any(
-        "BOTC_BoardCount" in text or "g_boardRole" in text
+        "BOTC_BoardMax" in text or "g_boardRole" in text
         for text in texts.values()
     ):
         # 项目里没有文档声明板子事实时不强制补写。
@@ -643,17 +661,17 @@ def check_script_facts(root: Path, result: CheckResult) -> None:
         return
 
     required = {
-        "AGENTS.md": (f"1..{board_count}", f"返回 `{board_count}`"),
+        "AGENTS.md": (BOARD_RULE_TEXT, f"最大板号 {board_count}"),
         "docs/agents/architecture.md": (
-            f"1..{board_count}",
+            BOARD_RULE_TEXT,
             f"g_boardRole[{role_slots}]",
-            f"返回 {board_count}",
+            f"最大板号 {board_count}",
         ),
-        "docs/agents/game-flow.md": (f"返回 `{board_count}`", f"| {board_count} |"),
+        "docs/agents/game-flow.md": (BOARD_RULE_TEXT, "BOTC_BoardValid"),
         ".agents/skills/botc-board-deal/SKILL.md": (
-            f"返回 {board_count}",
             f"总长 {role_slots}",
-            f"1..{board_count}",
+            BOARD_RULE_TEXT,
+            "BOTC_BoardValid",
         ),
         ".agents/skills/botc-role-change/SKILL.md": (f"总长 {role_slots}",),
     }
@@ -661,7 +679,7 @@ def check_script_facts(root: Path, result: CheckResult) -> None:
         text = texts.get(relative, "")
         if not text:
             continue
-        if "BOTC_BoardCount" not in text and "g_boardRole" not in text:
+        if "BOTC_BoardMax" not in text and "g_boardRole" not in text:
             # 该文档没有声明板子事实，不强制补写。
             continue
         for needle in required.get(relative, ()):
@@ -673,6 +691,19 @@ def check_script_facts(root: Path, result: CheckResult) -> None:
         for legacy in LEGACY_FACT_LITERALS:
             if legacy in text:
                 result.errors.append(f"{relative} 仍包含过期事实 {legacy!r}")
+
+    for relative in ROLE_RULE_DOCS:
+        role_doc = root / relative
+        if not role_doc.is_file():
+            result.errors.append(f"缺少文档: {relative}")
+            continue
+        text = _read_text(role_doc)
+        for needle in ROLE_RULE_LITERALS:
+            if needle not in text:
+                result.errors.append(
+                    f"{relative} 未写明角色 ID 区间 {needle!r}"
+                    "（内置 0–300 / 玩家自定义 301–500 / 原创 DLC 501–1000）"
+                )
 
     agents_text = texts.get("AGENTS.md", "")
     snapshot = re.search(r"([\d,]+) 行、([\d,]+) 字节", agents_text)

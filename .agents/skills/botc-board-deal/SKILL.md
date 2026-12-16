@@ -20,7 +20,7 @@ description: BOTC 板子配置、自定义角色池、全员追忆、配板发�
 先读 [AGENTS.md](../../../AGENTS.md)、`docs/agents/game-flow.md` 和 `docs/agents/roles.md`；角色字段与索引规则见 [ROLE_DSL.md](../../../docs/ROLE_DSL.md)。
 
 ```powershell
-rg -n -F -m 20 'BOTC_BoardCount' scripts\BOTC.galaxy
+rg -n -F -m 20 'BOTC_BoardMax' scripts\BOTC.galaxy
 rg -n -F -m 20 'BOTC_CustomSyncBoardRoles' scripts\BOTC.galaxy
 rg -n -F -m 20 'BOTC_Deal' scripts\BOTC.galaxy
 rg -n -F -m 20 'BOTC_RsApply' scripts\BOTC.galaxy
@@ -30,10 +30,10 @@ rg -n -F -m 20 'BOTC_RsApply' scripts\BOTC.galaxy
 
 ## 板子索引与容量
 
-- `BOTC_BoardCount()` 返回 18，表示最大板子编号，不是可选板子总数；界面入口和分页仍以 `BOTC_BoardAtSlot()` 等实际映射为准。
+- 板号规则 `1–50 / 51–100 / 101–150`（官方 / 半原创 DLC / 完全原创 DLC），最大板号 150；18 已废弃，判合法用 `BOTC_BoardValid()`，界面入口和分页仍以 `BOTC_BoardAtSlot()` 等实际映射为准。
 - 板子 7 是自定义板；当前角色池和已保存配置可能不同，修改时区分内存状态与 bank 持久化。
-- 板子 13 是全员追忆，板子 15 是移花接木，板子 16 是各怀鬼胎，板子 17 是牵丝戏，板子 18 是 DLC 西西里村（角色清单待接入）；其他索引以现有初始化表为准。
-- `g_boardRole[板 * 256 + 位置]` 保存角色，`g_boardRoleN[板]` 保存数量；总长 4864，最多 19 个板。
+- 板子 13 是全员追忆，板子 15 是移花接木，板子 16 是各怀鬼胎，板子 17 是牵丝戏，板子 101 是 DLC「西西里街」（角色清单待接入）；18 已废弃（旧 18 / 旧 200 都映射到 101），其他索引以现有初始化表为准。
+- `g_boardRole[板号 * 256 + 位置]` 保存角色，`g_boardRoleN[板号]` 保存数量；总长 38656，最多 151 个板号（`0..150`），直接按板号索引，不需要槽位换算。
 - 自定义角色可见性由 `BOTC_CustomRoleVisible()` 决定，`BOTC_CustomSyncBoardRoles()` 负责同步。
 - `BOTC_CustomSyncBoardRoles()` 调用后面定义的函数时，保留文件前部前置声明。
 - `BOTC_RoleOnBoard()` 表示角色被选入当前板子；`BOTC_BoardHasRole()` 的具体语义按现有调用核对。
@@ -88,7 +88,7 @@ rg -n -F -m 20 'BOTC_RsApply' scripts\BOTC.galaxy
 
 ## 必测回归
 
-- [ ] 现有 1..18 号板子入口均可打开，官方剧本、民间剧本、华灯初上、DLC 剧本的分类顺序、返回和选中状态正确。
+- [ ] 现有 1–17 与 101 号板子入口均可打开，官方剧本、民间剧本、华灯初上、DLC 剧本的分类顺序、返回和选中状态正确。
 - [ ] 自定义池保存、读取、清空和重进地图后仍一致，旧 bank 不会导致越界。
 - [ ] 5 至 12 人及不同退出情况下，配板阵营数量和实际发牌数正确。
 - [ ] 相同随机设置不会因重复确认发出两套身份或留下半初始化状态。

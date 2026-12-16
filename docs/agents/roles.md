@@ -126,4 +126,12 @@
 - 能力总表写简明玩法文本；详情页按「角色能力 / 角色简介 / 规则细节」组织。
 - 中文长文本按完整字符断行，禁止按 UTF-8 字节截断。
 - 座位名继续使用 `BOTC_NameStr()`，不要手拼颜色和战网名。
+- 玩家情报统一走 `BOTC_InfoSend(格, 正文, 来源前缀)`：正文由
+  `BOTC_InfoRoleLine()` / `BOTC_InfoSeatLine()` / `BOTC_InfoSeatRoleLine()` /
+  `BOTC_InfoSeatPairLine()` / `BOTC_InfoNumLine()` / `BOTC_InfoRoleChangeLine()` /
+  `BOTC_InfoAlignLine()` 产出，不在调用点手拼；`来源前缀` 非空时由它补一条说书人回执，
+  非空值保留各角色前缀（如 `麻脸巫婆`、`蛊雕`），已有回执的调用点传空串。
+- 只报编号的能力用 `BOTC_SeatNum()` 取「几号」，不要手算 `g_lab + g_nameNumShift`。
+- 阵营转变只走 `BOTC_TellAlignChange()`；身份转变只走 `BOTC_ChangeRoleMsg()`。
+- 玩家文本不得出现中毒、醉酒等内部状态（如「（永久中毒）」），这些只写进说书人回执。
 - HTML 颜色使用 Galaxy 支持的 `<c val="RRGGBB">...</c>`。
