@@ -853,7 +853,7 @@ class LegionRecognitionTests(unittest.TestCase):
         function = source[start:end]
 
         self.assertIn("BOTC_SeatAlign(q) != 0", function)
-        self.assertIn("BOTC_PmInfo(g_who[q], msg);", function)
+        self.assertIn("BOTC_InfoSeat(q, msg);", function)
         self.assertIn("BOTC_SeatTrueRole(q) != 94", function)
         self.assertIn(", 19);", function)
         self.assertIn("g_lgPend = true;", function)
@@ -1655,11 +1655,11 @@ class MergeRegressionTests(unittest.TestCase):
         gudiao_open = source[gudiao_start:gudiao_end]
         self.assertIn("g_limitedAsk[p] = true;", gudiao_open)
         self.assertIn(
-            'libNtve_gf_SetDialogItemText(g_skillTitle[p], StringToText("是否发动技能（改变方向）"), PlayerGroupSingle(g_who[p]));',
+            'libNtve_gf_SetDialogItemText(g_skillTitle[p], StringToText("是否发动技能（改变方向）"), BOTC_SeatGroup(p));',
             gudiao_open,
         )
         self.assertIn(
-            "DialogSetVisible(g_skillDlg[p], PlayerGroupSingle(g_who[p]), true);",
+            "DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), true);",
             gudiao_open,
         )
         self.assertIn("BOTC_GudiaoAnswer(p, true);", source)
@@ -2483,7 +2483,7 @@ class LleechSelfHostConfirmTests(unittest.TestCase):
         self.assertIn("g_lleechAskP = p;", ask)
         self.assertIn("DialogSetVisible(g_lleechAskDlg, PlayerGroupSingle(g_teller), true);", ask)
         self.assertIn("g_skillPicking[p] = false;", ask)
-        self.assertIn("DialogSetVisible(g_skillDlg[p], PlayerGroupSingle(g_who[p]), false);", ask)
+        self.assertIn("DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);", ask)
 
     def test_lunatic_believing_lleech_shares_gate(self) -> None:
         source = self._source()
