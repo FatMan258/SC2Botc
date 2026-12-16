@@ -1463,6 +1463,119 @@ class MergeRegressionTests(unittest.TestCase):
             source,
         )
 
+    def test_restored_night_order_skips_first_night_slot(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        restored = source[
+            source.index("int BOTC_RestoredOrderOf (int r) {") :
+            source.index("int BOTC_NightOrderOf (int q) {")
+        ]
+        night_order = self._function_text(source, "int BOTC_NightOrderOf (int q) {")
+        body = restored[: restored.index("return -1;")]
+        info_start = body.index("// ② 首夜信息位")
+        minion_start = body.index("// ③ 爪牙主动功能")
+        other_block = body[:info_start]
+        info_block = body[info_start:minion_start]
+        minion_block = body[minion_start:]
+
+        # ① 每夜行动类（原点名 12 人 + A 组 28 人 + 小怪宝 / 利维坦 + C 组特殊占位）：
+        #   复活后按各自其他夜晚位次唤醒，不再插回首夜位次。
+        for r in (
+            4, 5, 13, 48, 72, 116, 18, 24, 50, 56, 23,
+            17, 29, 38, 40, 44, 49, 55, 65, 66, 77, 78, 96,
+            100, 102, 103, 104, 105, 125, 128, 135, 139, 140, 151, 156,
+            159, 162, 163, 172, 112, 127, 85, 133, 153,
+        ):
+            self.assertIn(f"r == {r}", other_block)
+        self.assertIn("return BOTC_NoOtherOf(r);", other_block)
+
+        # ② 首夜信息位 / 功能位（含 B 组信息类与食人魔 / 修行者 / 店小二）：仍视为首夜，改用信息锚点。
+        for r in (0, 1, 2, 3, 22, 47, 76, 91, 122, 142, 164, 165, 148, 114, 115):
+            self.assertIn(f"r == {r}", info_block)
+        self.assertIn("return g_infoPhaseAnchorOther;", info_block)
+
+        # ③ 镜像双子 / 寡妇 / 提线木偶 / 落难少女：改用自定义爪牙主动能力锚点。
+        for r in (64, 75, 82, 93):
+            self.assertIn(f"r == {r}", minion_block)
+        self.assertIn("return g_minionActAnchorOther;", minion_block)
+        self.assertNotIn("r == 82", other_block)
+
+        # 落难少女：军团 94 不再收到通知；每晚在第 30 位检查，全部已知则不占位。
+        renotify = source[
+            source.index("int BOTC_DamselUntoldMinions () {") :
+            source.index("void BOTC_BuildHd (int p) {")
+        ]
+        damsel_target = source[
+            source.index("bool BOTC_DamselTellTarget (int q) {") :
+            source.index("void BOTC_DamselDealInfo () {")
+        ]
+        self.assertIn("BOTC_SeatTrueRole(q) == 94", damsel_target)
+        self.assertIn("BOTC_DamselTellTarget(i)", renotify)
+        self.assertIn("if (g_damselTold[g_who[i]]) {", renotify)
+        self.assertIn("BOTC_DamselDealInfo();", renotify)
+        self.assertIn("BOTC_DamselRenotifyStep(stepOrd)", source)
+        renotify_step = renotify[renotify.index("bool BOTC_DamselRenotifyStep"):]
+        self.assertNotIn("g_seatFirstNight", renotify_step)
+
+        # 书生：第 70 位（猜中后的死亡结算）保持原样，第 30 位只做「新恶魔得知书生在场」的独立补发。
+        pedant_block = source[source.index("if (g_pedantInfoNight != g_nightNum) {"):]
+        pedant_block = pedant_block[: pedant_block.index("// 【首夜邪恶情报安全收口】")]
+        self.assertIn("pedantOrd = BOTC_NightOrder(152);", pedant_block)
+        self.assertNotIn("pedantOrd = g_minionActAnchorOther;", pedant_block)
+        self.assertIn("BOTC_PedantDealInfo();", pedant_block)
+        pedant_step = source[
+            source.index("bool BOTC_PedantTellStep (int beforeOrd) {") :
+            source.index("void BOTC_FakePedantAsk () {")
+        ]
+        self.assertIn("g_minionActAnchorOther", pedant_step)
+        self.assertIn("BOTC_PedantUntoldDemons()", pedant_step)
+        self.assertIn("g_pedantKnown[i] = true;", pedant_step)
+        self.assertIn("BOTC_PedantTellStep(stepOrd)", source)
+        # 夜里中途新出现的恶魔不再即时补发：BOTC_PedantSyncState 只管状态，不发信息。
+        pedant_sync = source[
+            source.index("void BOTC_PedantSyncState () {") :
+            source.index("void BOTC_SeatStateSync () {")
+        ]
+        self.assertNotIn("BOTC_PedantDealInfo", pedant_sync)
+
+        # 落难少女：中途变成爪牙也不再即时补发（BOTC_DamselTellSeat 已删除），统一等第 30 位。
+        self.assertNotIn("BOTC_DamselTellSeat", source)
+
+        # 国王：g_kingKnown 记「恶魔被告知过的真国王座位」，与疯子假信息线完全解耦；不在场保持静默。
+        self.assertIn("int[14]     g_kingKnown;", source)
+        self.assertNotIn("g_kingFakeSeat", source)
+        self.assertIn("t = g_kingKnown[x];", source)
+        king_announce = source[
+            source.index("void BOTC_KingAnnounce () {") :
+            source.index("bool BOTC_KingTellStep (int beforeOrd) {")
+        ]
+        self.assertIn("g_kingKnown[i] = seat;", king_announce)
+        king_step = source[
+            source.index("bool BOTC_KingTellStep (int beforeOrd) {") :
+            source.index("void BOTC_FakePedantAsk")
+        ]
+        self.assertIn("BOTC_AbilityWorks(ks, 104)", king_step)
+        self.assertIn("if (ks < 2 || ks > 13) {", king_step)
+        self.assertNotIn("want = -1", king_step)
+        self.assertNotIn("场上没有国王", king_step)
+        self.assertNotIn("g_kingFakeSeat", king_step)
+        self.assertIn("BOTC_KingTellStep(stepOrd)", source)
+
+        # 堤丰之首不进复活归类，而是在夜序入口统一排除（首夜、其他夜晚都不唤醒）。
+        self.assertNotIn("r == 111", restored)
+        y111 = night_order.index("if (r == 111) {")
+        self.assertLess(y111, night_order.index("if (g_nightNum <= g_seatFirstNight[q]"))
+
+        # 只有重新进场（g_seatFirstNight > 1）才改；真正的首夜仍用首夜表。
+        gate = night_order.index("if (g_seatFirstNight[q] > 1) {")
+        self.assertIn("ord = BOTC_RestoredOrderOf(r);", night_order)
+        self.assertLess(gate, night_order.index("return BOTC_NoFirstOf(r);"))
+        # 后天获得祖母的既有分支排在复活归类之前。
+        self.assertLess(
+            night_order.index("g_nanaGainNight[q] == g_nightNum"), gate
+        )
+
     def test_juggler_claim_draft_survives_phase_cleanup(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"

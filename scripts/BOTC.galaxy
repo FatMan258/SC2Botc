@@ -1522,6 +1522,8 @@ bool[14]    g_pedantGuessUsed;   // 每人每局一次：猜书生（只负责�
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_pedantKnown;       // 每个座位是否已得知「书生在场」（跨夜保留，换座位随玩家迁移）
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_kingKnown;         // 每个恶魔座位被告知过的真国王座位（0=从没同步过；>0=真国王座位）。首夜第 18 位与第 30 位共用
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_pedantGainState;   // 0=无书生能力；1=死亡时获得（无效）；2=存活时获得（之后死亡仍有效）
 bool        g_pedantChanceUsed;  // 本局所有真恶魔 / 所有书生共享的猜测机会是否已消耗（只随新一局重置）
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
@@ -4399,7 +4401,10 @@ void   BOTC_FirstNightMarkerSetup ();       // 【首夜标记放置阶段】开
 void   BOTC_OtherNightMarkerSetup ();       // 【其他夜晚标记放置阶段】每晚黄昏先清上一夜只活到本黄昏的旧标记
 void   BOTC_DamselDealInfo ();
 bool   BOTC_DamselMinionLike (int q);
-void   BOTC_DamselTellSeat (int seat);
+bool   BOTC_DamselTellTarget (int q);       // 【落难少女】通知对象：排除军团 94 / 提线木偶
+int    BOTC_DamselUntoldMinions ();         // 【落难少女】还没得知「落难少女在场」的爪牙数量
+void   BOTC_DamselRenotify ();
+bool   BOTC_DamselRenotifyStep (int beforeOrd);
 bool   BOTC_InfoErrorOn (int q);
 void   BOTC_RascalOpen (int p);
 void   BOTC_RascalPick (int p, int role);
@@ -4410,6 +4415,7 @@ void   BOTC_PedantResolve (int p, int target);
 void   BOTC_PedantDawnClear ();
 int    BOTC_PedantWakeSeat ();
 bool   BOTC_PedantInPlay ();
+int    BOTC_PedantUntoldDemons ();
 void   BOTC_PedantDealInfo ();
 void   BOTC_PedantSyncState ();
 void   BOTC_LunPedantOpen (int p);              // 【疯子 × 书生】假行动面板
@@ -21230,6 +21236,7 @@ void BOTC_KingAnnounce () {
         if (BOTC_SeatDead(i)) { continue; }
         if (BOTC_SeatTeam(i) != 3) { continue; }
         BOTC_DemonInfoAdd(i, BOTC_NameStr(seat) + "是国王");
+        g_kingKnown[i] = seat;
         n = n + 1;
     }
     BOTC_Notice(g_teller, "【国王】国王是 " + BOTC_NameStr(seat) + "，已处理 " + IntToString(n) + " 名恶魔的国王信息。");
@@ -21237,6 +21244,66 @@ void BOTC_KingAnnounce () {
     if (lu >= 2) {
         BOTC_ManInfoOpenSeats(lu, "【国王·假信息】可输入一个座位告诉疯子「该玩家是国王」；【确认】= 告诉，【取消】= 不告诉", 21);
     }
+}
+
+// 【国王 · 恶魔侧的「真国王」同步】（用户 2026-12-16）：只认真国王的实际状态，与疯子那条假信息线完全解耦。
+//   g_kingKnown 记的是「恶魔被告知过的真国王座位」：>0 = 座位号，0 = 从没同步过。
+//   真国王出现 / 换座位（记录不同）时给还没同步的恶魔补发并更新记录；
+//   国王不在场时保持静默（不发信息、不写任何记录），这样之后真国王出现还能补发。
+//   国王在场但能力不正常（死亡 / 中毒醉酒）同样不发，记录不动。全部恶魔都已同步则不占这一位。
+bool BOTC_KingTellStep (int beforeOrd) {
+    int ks;
+    int i;
+    int n;
+    int ord;
+    if (!g_started) {
+        return false;
+    }
+    ord = g_minionActAnchorOther;
+    if (ord <= 0) {
+        return false;
+    }
+    if (beforeOrd > 0 && (ord * 10) > beforeOrd) {
+        return false;
+    }
+    ks = BOTC_SeatOfRole(104);
+    if (ks < 2 || ks > 13) {
+        return false;
+    }
+    if (BOTC_SeatDead(ks) || !BOTC_AbilityWorks(ks, 104)) {
+        return false;
+    }
+    n = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i] || BOTC_SeatDead(i)) {
+            continue;
+        }
+        if (BOTC_SeatTeam(i) != 3) {
+            continue;
+        }
+        if (g_kingKnown[i] == ks) {
+            continue;
+        }
+        n = n + 1;
+    }
+    if (n <= 0) {
+        return false;
+    }
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i] || BOTC_SeatDead(i)) {
+            continue;
+        }
+        if (BOTC_SeatTeam(i) != 3) {
+            continue;
+        }
+        if (g_kingKnown[i] == ks) {
+            continue;
+        }
+        g_kingKnown[i] = ks;
+        BOTC_DemonInfoAdd(i, BOTC_NameStr(ks) + "是国王");
+    }
+    BOTC_PmStore(g_teller, "【国王】已在第 " + IntToString(ord) + " 位补发「谁是国王」给 " + IntToString(n) + " 名还没同步的恶魔。");
+    return true;
 }
 
 // 【唱诗男孩（108）】（用户 2026-10-10）：恶魔夜里杀死了国王 → 让他进入「可以唤醒」状态（信息由说书人手动发）
@@ -22013,7 +22080,7 @@ void BOTC_GameStartGo () {
     // 【书生（152）】（用户 2026-12-13 修复）：开局真身书生的 g_pedantGainState 初始为 0，
     //   BOTC_PedantInPlay() 要求状态 == 2 才返回 true。若不在这里补一次同步，首夜走到第 20 位
     //   书生信息位次时 BOTC_PedantInPlay() 返回 false，恶魔永远收不到「书生在场」。
-    //   同步只设置状态，不会立即发信息（首夜 g_nightCursorOrd < 20 时 BOTC_PedantSyncState 内部不补发）。
+    //   同步只设置状态，不会发信息（信息统一在第 20 / 30 位按 g_pedantKnown 补发）。
     BOTC_PedantSyncState();
     // 【复盘】（用户 2026-11-11）：开局真实身份 / 认知偏差 / 阵营快照（必须在首个夜晚结算前拍下来）
     BOTC_LeviathanSpecialSync();
@@ -22319,6 +22386,7 @@ void BOTC_ResetGameVars () {
     g_pedantChanceUsed = false;
     for (i = 0; i <= 13; i += 1) {
         g_pedantKnown[i] = false;
+        g_kingKnown[i] = 0;
         g_pedantGainState[i] = 0;
         g_pedantAfterWakeNight[i] = 0;
     }
@@ -22870,6 +22938,7 @@ void BOTC_ResetGameVars () {
         g_pedantTokenSource[i] = 0;
         g_pedantTokenArmed[i] = false;
         g_pedantKnown[i] = false;
+        g_kingKnown[i] = 0;
         g_pedantGainState[i] = 0;
         g_pedantAfterWakeNight[i] = 0;
         g_tokOn[(((g_teller * 14) + i) * 256) + 171] = false;
@@ -42071,13 +42140,6 @@ void BOTC_PedantSyncState () {
             }
         }
     }
-    // 夜间中途出现有效书生或新恶魔时立即补发；白天产生的变化由当夜书生位次补发。
-    // 首夜第 20 位之前先留给正常书生步骤统一处理，避免提前弹窗并把恶魔合批提前发出。
-    if (g_started && g_isNight && BOTC_PedantInPlay()) {
-        if (g_nightNum != 1 || g_pedantInfoNight == g_nightNum || g_nightCursorOrd >= 20) {
-            BOTC_PedantDealInfo();
-        }
-    }
 }
 
 void BOTC_SeatStateSync () {
@@ -42471,11 +42533,7 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
         BOTC_DamselDealInfo();
         BOTC_PmStore(g_teller, "【落难少女】" + BOTC_NameStr(seat) + " 成为落难少女 → 已通知所有爪牙「落难少女在场」。");
     }
-    // 【中途变成爪牙 → 补发告知】（用户 2026-11-16）：理发师交换 / 沙巴洛斯复活等造成的
-    //   「之前不是爪牙、之后是爪牙」必须被告知「落难少女在场」（百科「理发师」「沙巴洛斯」）。
-    if (g_started && ob == g_teller && seat >= 2 && seat <= 13 && oldR != roleIdx) {
-        BOTC_DamselTellSeat(seat);
-    }
+    // 【中途变成爪牙】（用户 2026-12-16 改）：不再立刻补发，统一等当晚第 30 位由 BOTC_DamselRenotifyStep 补。
     // 【利维坦（127）】游戏中途成为利维坦：不在这里公开，只按当前天数打 token；进入下一个白天再播报。
     if (ob == g_teller && g_started && seat >= 2 && seat <= 13) {
         if (oldR == 127 && roleIdx != 127) {
@@ -52976,6 +53034,42 @@ int BOTC_NightOrder (int r) {
     return BOTC_NoOtherOf(r);
 }
 
+// 【复活后的夜序归类】（用户 2026-12-16）：重新进场（复活 / 重算首夜，g_seatFirstNight > 1）的角色
+//   不再一律插回首夜位次：
+//   · 能力是「每个夜晚 / 每个夜晚*」的角色 → 用他自己的其他夜晚位次；
+//   · 只有首夜能力的信息位（洗衣妇 / 图书管理员 / 调查员 / 厨师 / 祖母等）→ 当晚仍视为首夜（信息照发），
+//     唤醒位置改用自定义角色「信息类 · 其他夜」锚点（共情者之前），与自定义信息位角色同段；
+//   · 寡妇 / 提线木偶 → 改用自定义爪牙主动能力锚点（女巫之后、洗脑师之前）。
+//   返回 -1 = 不归这里管，保持原首夜位次；>= 0 = 今晚的夜序位次（0 = 今晚不唤醒）。
+int BOTC_RestoredOrderOf (int r) {
+    // ① 每夜行动类：直接按自己的其他夜晚位次唤醒。
+    //   含 C 组灵言师 / 牙噶巴卜 / 狐媚娘 —— 他们的其他夜是特殊占位，当晚仍按首夜能力处理
+    //   （BOTC_ActingIsFirstNight 保持为真）。
+    if (r == 4 || r == 5 || r == 13 || r == 48 || r == 72 || r == 116
+            || r == 18 || r == 24 || r == 50 || r == 56 || r == 23
+            || r == 17 || r == 29 || r == 38 || r == 40 || r == 44 || r == 49
+            || r == 55 || r == 65 || r == 66 || r == 77 || r == 78 || r == 96
+            || r == 100 || r == 102 || r == 103 || r == 104 || r == 105 || r == 125
+            || r == 128 || r == 135 || r == 139 || r == 140 || r == 151 || r == 156
+            || r == 159 || r == 162 || r == 163 || r == 172
+            || r == 112 || r == 127
+            || r == 85 || r == 133 || r == 153) {
+        return BOTC_NoOtherOf(r);
+    }
+    // ② 首夜信息位 / 首夜功能位：能力仍是「首个夜晚」，只把唤醒位置挪到信息类其他夜锚点。
+    if (r == 0 || r == 1 || r == 2 || r == 3 || r == 22
+            || r == 47 || r == 76 || r == 91 || r == 122 || r == 142 || r == 164 || r == 165
+            || r == 148 || r == 114 || r == 115) {
+        return g_infoPhaseAnchorOther;
+    }
+    // ③ 爪牙主动功能：与自定义爪牙主动能力共用同一个锚点（女巫之后、洗脑师之前）。
+    //   镜像双子（64）复活后重新配对；落难少女（82）复活后在这一位补发「落难少女在场」。
+    if (r == 64 || r == 75 || r == 82 || r == 93) {
+        return g_minionActAnchorOther;
+    }
+    return -1;
+}
+
 // 这个座位**今晚**的夜间顺序：
 //   如果今晚正好是他的「首夜」（g_seatFirstNight，复活之后会往后挪），就按首夜顺序算；
 //   否则按平常的夜间顺序。首夜信息位（洗衣妇 / 图管 / 调查员 / 厨师 / 祖母...）平常只有第 1 夜有顺序，
@@ -52983,6 +53077,7 @@ int BOTC_NightOrder (int r) {
 int BOTC_NightOrderOf (int q) {
     int r;
     int role;
+    int ord;
     if (q < 2 || q > 13) {
         return 0;
     }
@@ -53062,10 +53157,22 @@ int BOTC_NightOrderOf (int q) {
     if (!BOTC_RoleIdValid(r)) {
         return 0;
     }
+    // 【堤丰之首（111）· 不进夜序唤醒】（用户 2026-12-16）：首夜和其他夜晚都不排自动唤醒，
+    //   入夜提示与【唤醒下一个】都不再列出他；需要动作时由说书人手动唤醒。
+    if (r == 111) {
+        return 0;
+    }
     if (g_nightNum <= g_seatFirstNight[q] && BOTC_NoFirstOf(r) > 0) {
         // 变脸师、哲学家等在第二夜以后变成祖母时，不能再用首夜的恶魔前位次。
         if (r == 22 && g_seatFirstNight[q] > 1 && g_nanaGainNight[q] == g_nightNum) {
             return BOTC_NoOtherOf(r);
+        }
+        // 【复活后的夜序归类】（用户 2026-12-16）：重新进场才改；游戏真正的首夜（g_seatFirstNight == 1）仍用首夜表。
+        if (g_seatFirstNight[q] > 1) {
+            ord = BOTC_RestoredOrderOf(r);
+            if (ord >= 0) {
+                return ord;
+            }
         }
         return BOTC_NoFirstOf(r);
     }
@@ -53379,6 +53486,22 @@ void BOTC_WakeListHint () {
             BOTC_WakeHintSend("【牙噶巴卜】" + IntToString(q - 1) + " " + BOTC_SeatRoleStr(q) + "：今日说出 " + IntToString(ygSay) + " 次 → 到他的夜序位次时请你选择死亡目标。", 1);
         }
     }
+    // 【落难少女（82）· 每晚检查】（用户 2026-12-16）：第 30 位补发「落难少女在场」，
+    //   只发给还没得知的爪牙（军团 / 提线木偶不发）；全部已知则不占这个位次。
+    if (g_nightNum > 1 && BOTC_DamselUntoldMinions() > 0) {
+        for (i = 0; i < g_seatN; i += 1) {
+            q = g_seatList[i];
+            if (!g_seatOn[q] || BOTC_SeatDead(q) || !BOTC_HasAbility(q, 82)) {
+                continue;
+            }
+            BOTC_WakeHintSend("【落难少女】第 " + IntToString(g_minionActAnchorOther) + " 位：还有 " + IntToString(BOTC_DamselUntoldMinions()) + " 名爪牙没得知「落难少女在场」，当晚补发，已知的不重复。", 1);
+            break;
+        }
+    }
+    // 【书生（152）· 每晚第 30 位补发】（用户 2026-12-16）：他的第 70 位（恶魔猜中后的额外死亡选择）不变。
+    if (g_nightNum > 1 && BOTC_PedantInPlay() && BOTC_PedantUntoldDemons() > 0) {
+        BOTC_WakeHintSend("【书生】第 " + IntToString(g_minionActAnchorOther) + " 位：还有 " + IntToString(BOTC_PedantUntoldDemons()) + " 名恶魔没得知「书生在场」，当晚补发；他自己的第 " + IntToString(BOTC_NightOrder(152)) + " 位照旧处理猜中后的死亡选择。", 1);
+    }
     // 驱魔人（25）点名的那一位：今晚不会被唤醒，单独提醒一行（只写私聊记录，不再弹字幕）
     if (g_exoBlock >= 2 && g_exoNight == g_nightNum) {
         BOTC_WakeHintSend("【驱魔人】" + IntToString(g_exoBlock - 1) + " " + BOTC_SeatRoleStr(g_exoBlock) + " 今晚被点名，不会因其自身能力被唤醒。", 1);
@@ -53415,6 +53538,10 @@ void BOTC_WakeListHint () {
         }
         // 已经有专门说明的，不要重复：非唤醒节点走上面那一段，僵怖 / 教父 / 驱魔人各有一行。
         if (BOTC_IsNonWakeNode(r) || r == 43 || r == 39) {
+            continue;
+        }
+        // 【落难少女（82）】每晚第 30 位由上面那条专门说明覆盖，不再写「今夜不唤醒」。
+        if (r == 82 && g_seatFirstNight[q] > 1 && g_nightNum <= g_seatFirstNight[q]) {
             continue;
         }
         if (g_exoBlock >= 2 && q == g_exoBlock && g_exoNight == g_nightNum) {
@@ -55817,30 +55944,22 @@ bool BOTC_DamselMinionLike (int q) {
     return (tr == 94);
 }
 
-// 【中途变成爪牙 → 补发「落难少女在场」】（用户 2026-11-16）：理发师交换 / 沙巴洛斯复活等
-//   造成的「之前不是爪牙、之后是爪牙」必须被告知一次；已经被告知过的人不重复打扰。
-void BOTC_DamselTellSeat (int seat) {
-    if (seat < 2 || seat > 13) {
-        return;
+// 【落难少女（82）· 通知对象】（用户 2026-12-16）：军团（94）不再收到「落难少女在场」，
+//   提线木偶同样不通知；其余按爪牙处理的座位才发送。
+bool BOTC_DamselTellTarget (int q) {
+    if (q < 2 || q > 13) {
+        return false;
     }
-    if (!g_started || !g_seatOn[seat]) {
-        return;
+    if (!g_seatOn[q]) {
+        return false;
     }
-    if (!BOTC_DamselMinionLike(seat)) {
-        return;
+    if (!BOTC_DamselMinionLike(q) || BOTC_IsMarionette(q)) {
+        return false;
     }
-    if (BOTC_IsMarionette(seat)) {
-        return;
+    if (BOTC_SeatTrueRole(q) == 94) {
+        return false;
     }
-    if (g_damselTold[g_who[seat]]) {
-        return;
-    }
-    if (BOTC_DamselSeat() < 2) {
-        return;
-    }
-    g_damselTold[g_who[seat]] = true;
-    BOTC_PmInfo(g_who[seat], "【信息】你得知落难少女在场。");
-    BOTC_PmStore(g_teller, "【落难少女】" + BOTC_NameStr(seat) + " 成为爪牙 → 已告知「落难少女在场」。");
+    return true;
 }
 
 // 【开局前阵营 token · 记账】（用户 2026-12-16）
@@ -56004,7 +56123,7 @@ void BOTC_DamselDealInfo () {
             continue;
         }
         // 【军团按爪牙处理】（用户 2026-11-16）：军团同样得知落难少女在场。
-        if (BOTC_DamselMinionLike(i) && !BOTC_IsMarionette(i)) {
+        if (BOTC_DamselTellTarget(i)) {
             if (!g_damselTold[g_who[i]]) {
                 BOTC_PmInfo(g_who[i], "【信息】你得知落难少女在场。");
                 BOTC_PmStore(g_teller, "【落难少女】已告诉 " + BOTC_NameStr(i) + "：落难少女在场。");
@@ -56013,6 +56132,73 @@ void BOTC_DamselDealInfo () {
         }
     }
     BOTC_DamselPoisonSync();
+}
+
+// 【落难少女（82）· 复活后的重新告知】（用户 2026-12-16）：复活后的新首夜排到爪牙主动能力锚点（30），
+//   但不唤醒她本人：只给「还没得知落难少女在场」的爪牙补发一次系统通知。
+//   是否已经告知过由 g_damselTold（按物理玩家记）判定，所以重复唤醒 / 重复执行不会重复通知。
+int BOTC_DamselUntoldMinions () {
+    int i;
+    int n;
+    n = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!BOTC_DamselTellTarget(i)) {
+            continue;
+        }
+        if (g_damselTold[g_who[i]]) {
+            continue;
+        }
+        n = n + 1;
+    }
+    return n;
+}
+
+// 真的发通知：BOTC_DamselDealInfo 内部按 g_damselTold 去重，已告知过的爪牙不会重复收到。
+void BOTC_DamselRenotify () {
+    int n;
+    n = BOTC_DamselUntoldMinions();
+    if (n <= 0) {
+        return;
+    }
+    BOTC_DamselDealInfo();
+    BOTC_PmStore(g_teller, "【落难少女】已补发 " + IntToString(n) + " 名还没得知的爪牙：落难少女在场。");
+}
+
+// 自动唤醒流程用：每晚到爪牙主动能力锚点（30）检查一次——只要场上还有没得知的爪牙就当晚补发，
+//   全部已知则不占这个位次、不打开任何面板。
+bool BOTC_DamselRenotifyStep (int beforeOrd) {
+    int i;
+    int n;
+    int ord;
+    if (!g_started) {
+        return false;
+    }
+    ord = g_minionActAnchorOther;
+    if (ord <= 0) {
+        return false;
+    }
+    if (beforeOrd > 0 && (ord * 10) > beforeOrd) {
+        return false;
+    }
+    // 场上要有活着的落难少女能力者（复活 / 换身份后同样算）。
+    n = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i] || BOTC_SeatDead(i)) {
+            continue;
+        }
+        if (!BOTC_HasAbility(i, 82)) {
+            continue;
+        }
+        n = n + 1;
+    }
+    if (n <= 0) {
+        return false;
+    }
+    if (BOTC_DamselUntoldMinions() <= 0) {
+        return false;                 // 全部已知晓：不占这一位
+    }
+    BOTC_DamselRenotify();
+    return true;
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -59913,6 +60099,56 @@ void BOTC_PedantDealInfo () {
         g_pedantKnown[lu] = true;
         BOTC_ManInfoOpenSeats(lu, "【书生】要不要也告诉疯子「书生在场」？【确认】= 告诉，【取消】= 不告诉", 16);
     }
+}
+
+// 【书生 · 还没得知「书生在场」的恶魔数】（用户 2026-12-16）：第 30 位补发与入夜提示共用。
+int BOTC_PedantUntoldDemons () {
+    int i;
+    int n;
+    n = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i] || !BOTC_IsDemonSeat(i) || g_pedantKnown[i]) {
+            continue;
+        }
+        n = n + 1;
+    }
+    return n;
+}
+
+// 【书生 · 每晚第 30 位补发「书生在场」】（用户 2026-12-16）：只给「还没得知书生在场」的恶魔补发，
+//   用 g_pedantKnown 去重；夜里中途新出现的恶魔也不再即时补发，统一等本夜第 30 位（已过则次日）。
+//   他自己的第 70 位照旧保留（恶魔猜中书生后的额外死亡选择 / 疯子询问都在那条路径上）。
+//   全部恶魔都已得知则不占这一位。
+bool BOTC_PedantTellStep (int beforeOrd) {
+    int i;
+    int n;
+    int ord;
+    if (!g_started) {
+        return false;
+    }
+    ord = g_minionActAnchorOther;
+    if (ord <= 0) {
+        return false;
+    }
+    if (beforeOrd > 0 && (ord * 10) > beforeOrd) {
+        return false;
+    }
+    if (!BOTC_PedantInPlay()) {
+        return false;
+    }
+    n = BOTC_PedantUntoldDemons();
+    if (n <= 0) {
+        return false;
+    }
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i] || !BOTC_IsDemonSeat(i) || g_pedantKnown[i]) {
+            continue;
+        }
+        g_pedantKnown[i] = true;
+        BOTC_DemonInfoAdd(i, "书生在场");
+    }
+    BOTC_PmStore(g_teller, "【书生】已在第 " + IntToString(ord) + " 位补发「书生在场」给 " + IntToString(n) + " 名还没得知的恶魔。");
+    return true;
 }
 
 // 【剧本里有书生但不在场 + 场上有疯子】（用户 2026-11-08）：只问要不要把「书生在场」告诉疯子，不发真恶魔。
@@ -71729,8 +71965,8 @@ void BOTC_AutoWakeNext () {
             }
         }
     }
-    // 【书生（152）】每夜检查尚未得知的恶魔；白天中途获得能力的变化在这里补发，
-    // 夜间中途变化由 BOTC_PedantSyncState 立即补发。g_pedantKnown 保证同一座位不重复得知。
+    // 【书生（152）】每夜在自己的位次（首夜 20 / 其它夜 70）检查尚未得知的恶魔；
+    // 夜里中途新出现的恶魔不再即时补发，统一等第 30 位。g_pedantKnown 保证同一座位不重复得知。
     if (g_pedantInfoNight != g_nightNum) {
         pedantOrd = BOTC_NightOrder(152);
         if (pedantOrd > 0 && (best < 2 || (pedantOrd * 10) <= bestOrd)) {
@@ -71809,6 +72045,20 @@ void BOTC_AutoWakeNext () {
     // 非唤醒夜序节点：到点提示说书人打死亡 token；农夫到点才弹选人面板。
     // 军团求死 +5 与正常军团刀人 +6 也在其中统一排序。
     if (BOTC_NonWakeOrderStep(stepOrd)) {
+        BOTC_WakeRender();
+        return;
+    }
+    // 【落难少女（82）/ 国王（104）/ 书生（152）· 每晚第 30 位】（用户 2026-12-16）：三个补发步骤共用
+    //   爪牙主动能力锚点（30），排在所有更早的非唤醒节点与特殊结算之后；没有待补发对象时不占位。
+    if (BOTC_DamselRenotifyStep(stepOrd)) {
+        BOTC_WakeRender();
+        return;
+    }
+    if (BOTC_KingTellStep(stepOrd)) {
+        BOTC_WakeRender();
+        return;
+    }
+    if (BOTC_PedantTellStep(stepOrd)) {
         BOTC_WakeRender();
         return;
     }
@@ -72452,6 +72702,11 @@ void BOTC_WakeApply (int q, bool manual) {
     if (!manual && r == 65 && BOTC_HasAbility(q, 65) && !BOTC_WitchCanAct(q)) {
         BOTC_Notice(g_teller, "女巫只剩 3 名存活玩家，能力已失效，不再唤醒她。");
         return;
+    }
+    // 【落难少女（82）· 每晚检查】（用户 2026-12-16）：唤醒她只补发「落难少女在场」，
+    //   已经得知过的爪牙由 g_damselTold 去重；她本人不需要任何面板操作。
+    if (r == 82) {
+        BOTC_DamselRenotify();
     }
 
     // 【解谜大师（109）】死亡后失去猜测能力；手动强制唤醒也不能绕过。
@@ -87540,6 +87795,7 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     // ===== int 型按格状态（换座位时随人对调）=====
     t = g_dwRole[x]; g_dwRole[x] = g_dwRole[y]; g_dwRole[y] = t;
     t = g_seatFirstNight[x]; g_seatFirstNight[x] = g_seatFirstNight[y]; g_seatFirstNight[y] = t;
+    t = g_kingKnown[x]; g_kingKnown[x] = g_kingKnown[y]; g_kingKnown[y] = t;
     t = g_nanaGainNight[x]; g_nanaGainNight[x] = g_nanaGainNight[y]; g_nanaGainNight[y] = t;
     t = g_skillT1[x];        g_skillT1[x] = g_skillT1[y];      g_skillT1[y] = t;
     t = g_skillT2[x];        g_skillT2[x] = g_skillT2[y];      g_skillT2[y] = t;
@@ -109248,6 +109504,7 @@ void BOTC_Deal () {
         g_pedantTokenSource[i] = 0;
         g_pedantTokenArmed[i] = false;
         g_pedantKnown[i] = false;
+        g_kingKnown[i] = 0;
         g_pedantGainState[i] = 0;
         g_pedantAfterWakeNight[i] = 0;
         g_tokOn[(((g_teller * 14) + i) * 256) + 171] = false;
