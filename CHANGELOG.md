@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-17
+
+### Bug 修复
+- 【侍女（24）× 活尸】侍女选中的目标身上带「活尸」token（赶尸人 126 的 148 / 画皮 155 的 192）时，不再把这名玩家算作「因自身能力被唤醒」：新增 `BOTC_LiveCorpseTokOn()` 判这两枚 token，新增 `BOTC_MaidWokeOne()` 在读取 `g_wokeTonight[q]` 之前先对活尸提前返回 0；`BOTC_TrueNumAns()` 的侍女分支改为两名目标都走该函数，数学家（50）/ 引路人（156）的相克补偿同样被活尸排除。无论当夜有没有实际唤醒过他（手动唤醒、自动轮到他、或根本没醒），侍女应得的数字都不含这名活尸。`find_guard_order_regression_errors()` 新增三条长期防回归规则，`tools/tests/test_regression_checks.py` 补 `MaidLiveCorpseRegressionTests`。
+
 ## 2026-12-16
 
 ### 界面与操作

@@ -1849,8 +1849,8 @@ class MergeRegressionTests(unittest.TestCase):
             encoding="utf-8-sig"
         )
         for marker in (
-            "BOTC_HasAbility(g_skillT1[seat], 156)",
-            "BOTC_HasAbility(g_skillT2[seat], 156)",
+            "n = BOTC_MaidWokeOne(g_skillT1[seat]) + BOTC_MaidWokeOne(g_skillT2[seat]);",
+            "BOTC_HasAbility(q, 156)",
             'if (BOTC_HasAbility(t, 86)) {',
             "BOTC_WudTryTrigger(q, src);",
             "role == 163 && BOTC_BoardHasRole(163)",
