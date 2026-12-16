@@ -123,6 +123,10 @@
 - 自由提名倒计时归零后，`g_nomFreeOn` 立即置假并刷新 `BOTC_NomUI()`；普通玩家不能再发起提名，
   `BOTC_NomWant()` 会兜底拦截，但说书人强制提名直接走 `BOTC_ForceNomOpen()` / `BOTC_NomPick(..., true)`，
   不受该限制。每日提名上限公告不再附“说书人可强制发起，不受上限限制”。
+- 当日提名次数用尽时（`g_nomDayCount >= BOTC_NomDayMax()`），由 `BOTC_NomFullNotice()` 向全体玩家
+  公聊播报「【提名阶段】今日提名次数已用完，不能再发起提名。」，通道与其它阶段公告一致走
+  `BOTC_PubAnnounce()`。标记 `g_nomFullSaid` 保证同一天重复点击 / 重复判定只发一次；
+  `BOTC_NomReset()` 跨天、入夜和新局把它与 `g_nomDayCount` 一起清回，次日再次用尽可以再发一条。
 - 私聊可见性开关按说书人账号写入 bank 的 `opts` 章节（键 `pmv`），重新加载地图或
   换说书人后由 `BOTC_PmVisSync()` 自动恢复，不得每局重置成「开启」；没有保存过设置的
   说书人默认「关闭」，即私聊频道默认不可见。

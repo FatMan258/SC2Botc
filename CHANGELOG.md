@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-17
+
+### 界面与操作
+- 【提名次数用完 · 公聊提醒】当日提名次数用尽（`g_nomDayCount >= BOTC_NomDayMax()`）时，新增 `BOTC_NomFullNotice()` 向全体玩家公聊播报「【提名阶段】今日提名次数已用完，不能再发起提名。」，走与其它阶段公告相同的 `BOTC_PubAnnounce()`（公聊 + 字幕 + 公告日志）。触发点是最后一次成功提名的计数处（`BOTC_NomPick()`），并在 `BOTC_NomWant()` / `BOTC_NomPick()` 的上限兜底和再次进入提名环节（`BOTC_NomOpen()`）时复用同一判定；`g_nomFullSaid` 保证同一天重复点击、重复判定只发一次，`BOTC_NomReset()` 跨天 / 入夜 / 新局与 `g_nomDayCount` 一起清回，次日再次用尽还会再发。补 `tools/tests/test_nomination_notice.py` 覆盖用尽发一次、当天不重复、次日重置后可再发及调用点 / 重置接线。
+
 ## 2026-12-16
 
 ### 界面与操作
