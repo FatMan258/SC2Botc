@@ -155,13 +155,16 @@ class BoardNumberingTests(unittest.TestCase):
         self.assertNotIn("return 200;", body)
 
     def test_board_icon_asset_matches_sibling_format(self) -> None:
+        # 选板页封面控件是 256×256 且 tiled = true，贴图按原始像素平铺、不缩放：
+        # 只有 256×256 的封面才能 1:1 铺满整格；尺寸大于控件会被裁掉一部分。
         self.assertTrue(DDS.is_file(), "缺少 101 号剧本封面")
         data = DDS.read_bytes()
         self.assertEqual(data[:4], b"DDS ")
         _, _, height, width = struct.unpack("<4I", data[4:20])
-        self.assertEqual((width, height), (512, 512))
-        self.assertEqual(data[84:88], b"DXT5")
-        self.assertEqual(len(data), 128 + 512 * 512)   # 单 mip、1 字节/像素
+        self.assertEqual((width, height), (256, 256))
+        self.assertEqual(struct.unpack_from("<I", data, 84)[0], 0)    # 未压缩
+        self.assertEqual(struct.unpack_from("<I", data, 88)[0], 32)   # BGRA 32 位
+        self.assertEqual(len(data), 128 + 256 * 256 * 4)
 
     # ── 闸门与提示 ─────────────────────────────────────────────────────────
     def test_dlc_boards_blocked_in_board_click(self) -> None:

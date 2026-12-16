@@ -285,6 +285,10 @@
 
 ## 9. 资源与依赖边界
 
+- 选板页封面控件（`g_boardPic`）固定 256×256，创建时 `tiled = true`：贴图按原始像素平铺、不缩放，
+  因此每张剧本封面（`botc_board_*.dds`）必须是 **256×256 未压缩 BGRA（32 位）、128 字节标准头、
+  单 mip、262272 字节**，与控件 1:1 才能整张显示；尺寸大于 256 会被裁掉一部分。
+  源图放 `assets/source/`，按同一规格转换后再放入 `assets/game/`，不得靠裁图或改控件尺寸掩盖。
 - 新增 UI 文件属于资源变更，必须进入 `assets/game/` 或基础地图，不能手工塞一次。
 - 黑名单句柄列表直接维护在主脚本 `scripts/BOTC.galaxy` 的 `BOTC_Init()` 末尾；`BOTC_DevPlayer()` 固定关闭。
 - Bank 初始化与 `BankList.xml` 保留在主图。
