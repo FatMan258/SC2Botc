@@ -1,0 +1,164 @@
+# BOTC 说书人地图开发指南
+
+> 本文件只保留最高优先级规则、常用入口和任务路由。开始修改前先读对应专题文档；
+> 工具细节见 [tools/README.md](tools/README.md)，角色 DSL 见 [docs/ROLE_DSL.md](docs/ROLE_DSL.md)。
+
+## 1. 项目定位与最高优先级红线
+
+- 本项目是《星际争霸 II》的《血染钟楼》真人说书辅助地图；
+  所有玩家均为真人，最终验收以完整一局的实际效果为准。
+- 对外使用中文，先说结果，少堆实现细节；代码检查不能替代实机验收。
+- AI 说书、电脑玩家自动决策和自动选板均已废弃，不得恢复。
+- 每次只处理用户要求的一个功能或缺陷，不顺便重构、整份重排、格式化或恢复停用功能。
+- 正式源脚本 `scripts/BOTC.galaxy` 保持 UTF-8 BOM、CRLF、4 空格缩进；
+  局部变量必须声明在函数执行语句之前。
+- 触发器回调签名、等待后的静态参数和异步状态保存必须遵守 Galaxy 限制；
+  不使用三元表达式，`if`、`&&`、`||` 的条件必须为 `bool`。
+- 物理 SC2 玩家号、魔典逻辑格 `1..13`、观察者行和 UI 索引不得混用；
+  游戏判定使用说书人真值行，不能用显示座位或原生玩家号替代。
+- 真实身份、显示身份、认知覆盖、能力来源和中毒/醉酒必须分开；
+  身份变化或来源离场时必须同步清理对应能力与状态。
+- 角色索引、板子容量、夜序长度和扫描边界不是同一个概念；
+  新增索引必须以实际表长、循环和角色规格为准，同步全部相关表、资源与重置逻辑。
+- 默认使用分离脚本构建，不得改回内联整图脚本；
+  不得把整个包内 `MapScript.galaxy` 直接替换成源脚本。
+- 不得提交账号、Cookie、私有 Battle.net 依赖、本机绝对凭据或个人信息；
+  开源素材须记录来源和许可证。
+
+## 2. 当前事实（会随开发变化）
+
+- 主脚本约 11.9 万行、7.6 MB；
+  2026-12-16 统计为 119,414 行、7,614,705 字节。需要精确值时重新统计。
+- 基础地图为 `base/BOTC.map`；
+  当前包成员、依赖、UI 和资源以 `inspect` 的实际结果为准。
+- 角色初始化已定义到 `178`（革命者）；各系统边界不同。
+  普通 Rs 随机配板范围为 `0..172 + 174`，全员追忆仍排除 `174`。
+- 板子编号已有 `1..18`；`BOTC_BoardCount()` 返回 `18`，
+  表示最大板子编号而非可选总数（18 为 DLC「西西里村」，角色清单待接入），
+  入口和分页仍以实际映射为准。
+- `BOTC_DevPlayer()` 固定关闭；
+  【赋予能力】和【发送特定信息】是保留的说书人工具。
+
+座位和能力模型见 [architecture.md](docs/agents/architecture.md)，
+完整角色表见 [role-index.md](docs/agents/role-index.md)。
+
+## 3. 常用命令
+
+在仓库根目录使用：
+
+```powershell
+tools/botc.cmd check
+tools/botc.cmd check --fast
+tools/botc.cmd build
+tools/botc.cmd inspect "<构建出的地图.SC2Map>"
+tools/botc.cmd selftest
+tools/botc.cmd index
+tools/botc.cmd agents lint
+tools/botc.cmd role audit --all
+tools/botc.cmd role index --check
+```
+
+- 角色改动必须同时通过 `role audit --all`（规格逐条对照源码）和
+  `role index --check`（脚本索引、规格、`docs/wiki/BOTC角色页索引.md` 三方一致）；
+  `role audit` 不传 `--map` 时跳过地图资源核对，构建后再补一次。
+
+- `check` 包含 Galaxy 语法、类型、语义检查和项目专有规则；
+  `--fast` 只用于快速迭代，交付前仍须运行完整 `check`。
+- **默认不自动构建地图**：代码修改后不执行 `build`、不生成测试地图；
+  只有用户明确要求构建、实测或发布时，才执行相应的 `build` / `inspect` / `test`。
+- **测试地图只保留当天**：`build`（`work/`）、`test`（`work/test/`）和
+  `tools/quick_sync.ps1`（`Maps\Test`）每次生成测试地图后，
+  由 `tools/map_cleanup.py` 清理同一受管目录中日期早于今天、
+  且命中 `血染钟楼_build_` / `botc-test-` / `BOTC_sync_` 前缀加
+  `yyyyMMdd-HHmmss.SC2Map` 命名的旧测试地图；目录与命名必须同时命中，
+  先打印待清理清单、再打印删除数量与失败项，当天地图保留，
+  `base/`、源码、正式地图和用户手放的文件一律不动。
+- `selftest` 运行工具单元测试；`index` 生成函数定义索引；
+  `agents lint` 检查本文行数、必需文档、链接、命令和导航符号。
+- 涉及角色规格时另运行
+  `tools/botc.cmd role audit <角色规格.json>`；
+  DSL、设计和发布命令见 [workflow.md](docs/agents/workflow.md)。
+
+## 4. 任务路由、技能与审查
+
+开始提出方案、修改代码或审查差异前，只选择一个最匹配的 `botc-*` 项目技能，
+并阅读其 `SKILL.md`。不要同时加载多个 `botc-*` 技能；
+确需其他领域细节时阅读对应专题文档。`galaxy-*`、`sc2data-*`
+和 `sc2-localization-and-text` 等通用技能只用于查询 Galaxy/SC2 API、语法、
+数据格式或本地化规则，不无差别全部加载；本文件和项目规则优先于通用建议。
+
+| 任务 | 只选一个项目技能 | 优先阅读 |
+| --- | --- | --- |
+| 座位、换座、身份/能力层、来源离场、退出、第二局清理 | `botc-core-state` | [architecture.md](docs/agents/architecture.md)、[ui-and-sessions.md](docs/agents/ui-and-sessions.md) |
+| 新角色、角色索引/DSL、token、夜序、相克、角色规格 | `botc-role-change` | [roles.md](docs/agents/roles.md)、[role-index.md](docs/agents/role-index.md) |
+| 夜晚唤醒、行动取消、死亡/复活、黎明、特殊胜利 | `botc-night-death` | [game-flow.md](docs/agents/game-flow.md)、[regression.md](docs/agents/regression.md) |
+| 魔典、技能网格、点击映射、聊天、私聊、面板并发和显隐 | `botc-ui-chat` | [ui-and-sessions.md](docs/agents/ui-and-sessions.md) |
+| 板子、自定义池、全员追忆、配板发牌、开局和重开 | `botc-board-deal` | [game-flow.md](docs/agents/game-flow.md) |
+| 检查、构建、inspect、依赖素材、日志、发布和文档收尾 | `botc-build-release` | [workflow.md](docs/agents/workflow.md) |
+
+需要专项复核时，按改动选择 `botc-role-reviewer`、`botc-state-reviewer`
+或 `botc-ui-reviewer`。当前环境不能直接调用某个智能体时，
+必须读取对应的 `.github/agents/*.agent.md` 并由主执行者按其流程完成；
+不能直接调用技能时同样读取对应 `SKILL.md`，不得因入口缺失而跳过。
+智能体结论不能替代工具检查，也不能作为扩大改动范围的理由。
+
+## 5. 标准修改闭环
+
+1. 明确任务和验收范围，加载一个匹配技能，阅读对应专题文档。
+2. 精确搜索函数名、角色索引或界面文字，只读取函数体、调用点和必要全局状态；
+   不整份读取主脚本。
+3. 用函数边界做最小定向修改；批量替换后重新定位插入点，
+   检查括号层级、变量声明和中文完整性。
+4. 涉及角色时先维护角色规格，再接入数据表、能力、token、夜序、文本、图标、
+   板子和重置逻辑。
+5. 运行完整 `tools/botc.cmd check`；失败时先读首个错误及上下文，修复后重跑。
+6. 默认不执行 `build`，不自动创建测试地图；只有用户明确要求构建或发布时，
+   才运行 `tools/botc.cmd build`，并对本次构建产物运行
+   `tools/botc.cmd inspect`。
+7. 已构建时核对自定义脚本和初始化函数仍在、依赖符合预期、UI/资源齐全，
+   整图检查没有 error；未构建时在报告中明确写未执行。
+8. 复核本次差异和相关调用点，按 [regression.md](docs/agents/regression.md)
+   覆盖受影响的正常、失效、边界、换位和第二局场景。
+9. 工具入口、路径、容量、业务规则或函数导航变化时，
+   同步更新对应专题文档、有效链接和实际存在的函数名。
+
+### 完成定义（DoD）
+
+- 只改动任务范围内的文件；没有整文件换行/编码转换、无关格式化或意外资源变更。
+- `check` 和必要的单元测试/`role audit` 已通过，并如实报告结果；
+  未擅自执行 `build`。用户明确要求构建时，`build`、`inspect` 已通过。
+- 已核对相关回归项；没有实机验证时不得声称“已实测”或“视觉验收通过”。
+- 新增或移动的 Markdown 相对链接有效；
+  函数导航中显式列出的函数都能在主脚本中找到定义或声明。
+- 最终说明变更内容、验证结果、未验证项和仍需人工确认的问题。
+
+## 6. 运行边界、日志与收尾
+
+- **不自动创建测试地图、不自动启动游戏**：日常修改默认只做 `check` 等静态检查，
+  不得自行运行 `build` / `test` 或拉起星际 II；只有用户明确要求时才构建、启动和实测。
+- 用户要求实测后，按时间检查新产生的 `ScriptError.txt`、`Alerts.txt`、
+  `UI.txt` 和 `Text.txt`；`ALIVE` 只表示进程存活且无新脚本错误，
+  不代表地图已成功显示。登录页或线上依赖未解析时由用户手动确认。
+- **不自动创建备份，不更新项目记忆**；备份由用户管理，
+  项目上下文以当前仓库和本文件为准。
+- 日常代码或文档修改完成后，不立即更新 `CHANGELOG.md` 或腾讯文档。
+  用户明确要求 Git 提交或推送时，才在提交前审查本次待提交差异，
+  将需要记录的变化在 `CHANGELOG.md` 当日分类中统一整理一次并随代码提交；
+  推送成功后，再把同日新增或调整的条目增量同步到腾讯文档
+  「星际血染钟楼更新日志」，不要整篇覆盖。同一批改动不按单次修改重复追加，
+  发布流程另按发布要求执行。只读分析、纯聊天和未改正文的任务不更新。
+- 用户当次明确要求立即更新日志，或明确限定“不改 CHANGELOG、不做外部同步、
+  不提交”时，以当次指令为准，并在完成报告中说明执行情况；不得自行提交 Git。
+- 发布、开源素材和版本记录的完整要求见
+  [workflow.md](docs/agents/workflow.md)。
+
+## 7. 详细规则索引
+
+- [工具、构建、修改安全、日志与发布](docs/agents/workflow.md)
+- [项目架构、文件格式、座位真值、能力层与容量](docs/agents/architecture.md)
+- [角色 DSL、夜序、接入清单与文本规范](docs/agents/roles.md)
+- [完整角色索引、阵营状态、表长与扫描边界](docs/agents/role-index.md)
+- [座位、魔典、UI、聊天、私聊、退出与声望](docs/agents/ui-and-sessions.md)
+- [身份能力、板子、全员追忆、昼夜死亡与 Bank](docs/agents/game-flow.md)
+- [长期人工/自动回归清单](docs/agents/regression.md)
+- [按功能查找实际函数入口](docs/agents/function-navigation.md)

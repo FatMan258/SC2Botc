@@ -1,0 +1,171 @@
+{
+  "schema_version": 2,
+  "index": 100,
+  "name": "痢蛭",
+  "name_en": "Lleech",
+  "team": "demon",
+  "alignment": "evil",
+  "script": [
+    "横行霸道",
+    "各怀鬼胎",
+    "牵丝戏"
+  ],
+  "collection": null,
+  "ability_categories": [
+    "中毒",
+    "免死"
+  ],
+  "text": "每个夜晚*，你要选择一名玩家：他死亡。在你的首个夜晚，你要选择一名存活玩家：他中毒，只有他死亡时你才会一同死亡。",
+  "lore": "寄主恶魔：每晚杀一人；首夜指定一名存活玩家为寄主，使其中毒且自己只有寄主死亡时才死。",
+  "timing": "every_night",
+  "frequency": "always",
+  "action": "every_night",
+  "target_count": 1,
+  "first_night_order": 27,
+  "other_night_order": 58,
+  "role_keywords": "",
+  "target": {
+    "kind": "players",
+    "count": 1,
+    "living": true,
+    "allow_self": false,
+    "allow_repeat": true
+  },
+  "boards": [
+    8,
+    16,
+    17
+  ],
+  "artwork": {
+    "source": "官方素材已内置，assets/game 下无对应 source PNG",
+    "role_icon": "botc_role100.dds",
+    "night_icon": "botc_night100.dds",
+    "token_icons": [
+      "botc_tk100.dds"
+    ]
+  },
+  "night_order": {
+    "section": "kill",
+    "anchor_role": "传教士",
+    "relation": "before",
+    "first": 27,
+    "other": 58
+  },
+  "tokens": [
+    {
+      "id": "role_100_tok_120",
+      "index": 120,
+      "slot": 120,
+      "name": "中毒（痢蛭）",
+      "short": "中毒",
+      "effect": "标记被痢蛭首夜选中的寄主，持续中毒。",
+      "place": "痢蛭首夜选定寄主后放置。",
+      "remove": "痢蛭离场或新局时清除。寄主死亡后保留：这枚标记同时是「宿主已死」的记录，BOTC_LleechRecoverCheck 靠它在痢蛭恢复清醒 / 健康后立即结算死亡。",
+      "visibility": "storyteller",
+      "icon": "botc_tk100.dds",
+      "duration": "game"
+    },
+    {
+      "id": "role_100_tok_122",
+      "index": 122,
+      "slot": 122,
+      "name": "不会死亡（痢蛭）",
+      "short": "免死",
+      "effect": "标记寄主存活期间痢蛭不会死亡。",
+      "place": "寄主确定后放置。",
+      "remove": "寄主死亡、痢蛭中毒 / 醉酒 / 失去能力或新局时清除；BOTC_LleechSync 跟随 BOTC_SeatStateSync 与各醉酒 / 中毒变化点重算。",
+      "visibility": "storyteller",
+      "icon": "botc_tk100.dds",
+      "duration": "game"
+    },
+    {
+      "id": "role_100_tok_124",
+      "index": 124,
+      "slot": 124,
+      "name": "死亡（痢蛭）",
+      "short": "死亡",
+      "effect": "记录痢蛭能力造成的击杀。",
+      "place": "痢蛭结算击杀后放置。",
+      "remove": "新局时清除。",
+      "visibility": "public",
+      "icon": "botc_tk100.dds",
+      "duration": "instant"
+    }
+  ],
+  "jinxes": [],
+  "effects": [
+    {
+      "kind": "custom",
+      "id": "host_poison",
+      "notes": "BOTC_LleechHostMode 判断首夜选择寄主，BOTC_LleechPoisonClear 在寄主变动或痢蛭离场时收回中毒 token 120。"
+    },
+    {
+      "kind": "custom",
+      "id": "host_immunity",
+      "notes": "BOTC_LleechImmune 在寄主存活时让痢蛭免死；BOTC_LleechHostCheck 在寄主死亡时立即杀死痢蛭。"
+    },
+    {
+      "kind": "custom",
+      "id": "recover",
+      "notes": "BOTC_LleechRecoverCheck 在痢蛭恢复清醒时检查寄主是否已死，是则立即死亡；寄主死亡时痢蛭中毒 / 醉酒则由 BOTC_LleechHostCheck 放过，120 留在死者身上当作寄主已死的记录。"
+    },
+    {
+      "kind": "custom",
+      "id": "host_leave",
+      "notes": "宿主离场（主动退出 / 掉线 / 被踢出）同样算宿主死亡：BOTC_MarkDeadLeave 在清掉 g_leftMark 之后调用 BOTC_LleechHostCheck，痢蛭按正常死亡（红叉）结算。"
+    },
+    {
+      "kind": "custom",
+      "id": "self_host_confirm",
+      "notes": "痢蛭在选宿主时选中自己，不直接生效：BOTC_LeechHostPickNow 判定这是不是一次「选宿主」（真痢蛭 = 首夜 / 中途被创造首次，疯子自认痢蛭 = 首夜），BOTC_LleechSelfAskOpen 弹给说书人二次确认（待确认状态只有 g_lleechAskP）。确认走 BOTC_LleechSelfAskAnswer(1) → 置一次性 g_lleechAskPass 重入 BOTC_SkillConfirmCore 按原流程结算（真痢蛭落到 BOTC_LleechSetHost(p, p)，疯子自认痢蛭仍只打「被选择（疯子）」并告知真恶魔，不写 120 / 122）；拒绝走 BOTC_LleechSelfAskAnswer(0) → 不写 120 / 122 / g_lleechHost、不消耗这一夜的选择，BOTC_SkillOpen 重新打开面板让他再选（仍可选自己、仍会再确认）。第二局 / 切阶段 / 换座 / 换说书人 / 中途取消都由 BOTC_LleechSelfAskClose 清理。"
+    }
+  ],
+  "randomness": {
+    "declared": false,
+    "notes": ""
+  },
+  "implementation": {
+    "required_functions": [
+      "BOTC_LleechHostMode",
+      "BOTC_LleechImmune",
+      "BOTC_LleechSync",
+      "BOTC_LeechHostPickNow",
+      "BOTC_LleechSetHost",
+      "BOTC_LleechSelfAskOpen",
+      "BOTC_LleechSelfAskAnswer",
+      "BOTC_LleechSelfAskClose",
+      "BOTC_LleechHostCheck",
+      "BOTC_LleechPoisonClear",
+      "BOTC_LleechRecoverCheck"
+    ],
+    "required_symbols": [
+      "g_roleName[100]",
+      "g_tipAbility[100]",
+      "g_tipRoleAt[100]",
+      "g_tipRoleN[100]",
+      "g_tokName[120]",
+      "g_tokName[122]",
+      "g_tokName[124]",
+      "g_roleDeathTok[100]"
+    ]
+  },
+  "tests": [
+    "每晚选择一名玩家，他死亡。",
+    "首夜选定一名存活玩家为寄主并使其中毒。",
+    "寄主存活时痢蛭不会死亡，寄主死亡时痢蛭一同死亡（寄主离场同样结算）。",
+    "痢蛭中毒 / 醉酒时寄主恢复健康，他自己也不再免死；此时寄主死亡不影响他，恢复清醒 / 健康后立即死亡。",
+    "寄主中毒 / 醉酒对痢蛭没有任何影响。",
+    "把自己选为宿主时弹给说书人二次确认：确认后按现有流程设置宿主，拒绝则不留下任何宿主记录并让他重新选择目标。",
+    "第二局不会残留寄主与免死状态。"
+  ],
+  "acceptance": [
+    "每晚选择一名玩家，他死亡。",
+    "首夜选定一名存活玩家为寄主并使其中毒。",
+    "寄主存活时痢蛭不会死亡，寄主死亡时痢蛭一同死亡（寄主离场同样结算）。",
+    "痢蛭中毒 / 醉酒时寄主恢复健康，他自己也不再免死；此时寄主死亡不影响他，恢复清醒 / 健康后立即死亡。",
+    "寄主中毒 / 醉酒对痢蛭没有任何影响。",
+    "把自己选为宿主时弹给说书人二次确认：确认后按现有流程设置宿主，拒绝则不留下任何宿主记录并让他重新选择目标。",
+    "第二局不会残留寄主与免死状态。"
+  ],
+  "death_token_slot": 124
+}
