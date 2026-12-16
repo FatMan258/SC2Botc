@@ -113,6 +113,11 @@
 ## 夜间、唤醒与状态清理
 
 - 理发师交换来源 `g_barberFrom` 只在理发师夜序之后补记；`BOTC_BarberOpen()` 在 `g_barberWait` 仍为真时不得直接返回，`BOTC_SkillBtnRender()` 不得关闭理发师正在用的面板。
+- 开局前阵营 token：正式开局前的「善良(14) / 邪恶(15)」只允许由说书人放置，`BOTC_TokToggleAt()` 与
+  `BOTC_PickApplyAlign()` 都只能写 `g_alignFlipPend[物理玩家]` 记账，绝不能给目标玩家发私聊；
+  提醒只由首夜的 `BOTC_AlignTokenFirstNightNotice()` 发一次（先清标记再发）。
+  四种组合照旧：爪牙 / 恶魔标善良、镇民 / 外来者标邪恶 → 提醒；爪牙 / 恶魔标邪恶、
+  镇民 / 外来者标善良 → 不提醒。撤掉 token、改回一致阵营、取消正式开始与第二局都不许残留提醒或重复私聊。
 - 收回唤醒必须先调用 `BOTC_WakeActionPanelsClose(q)` 再关技能面板；不得对模式 0（改身份）调用身份网格取消，否则会把座位身份清空。
 - 赏金猎人：镇民转邪恶的「邪恶」token（15）只在随机配板收尾自动放置一次，确认发放和游戏正式开始都不再补放；缺 token 时【游戏正式开始】的配板检测必须拦下并提示说书人手动放好（`BOTC_BountyEvilSeat()`）。首夜最早一步不唤醒、不自动转人，只私聊告知被转的玩家其阵营已变为邪恶；夜序第 71 位才正常唤醒并告知一名邪恶玩家的座位。酒鬼 / 提线木偶的「假赏金」不占设置调整这一步（`BOTC_SeatOfRole(90)` 读真实身份）。
 - 投毒 token 只允许在真投毒者离场或换身份时清除，`BOTC_SourceGoneCleanup` 必须跳过 token 7，换座位时同步重映射 `g_nightPoison` / `g_poisonFrom`。

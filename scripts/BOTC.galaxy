@@ -3209,6 +3209,12 @@ int[14]     g_swapTruthMark;
 bool[3584]  g_swapTruthTok;    // 14 格 × 256 token
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 bool[14]    g_swapOwnShown;    // 【换位前】各玩家自己那一格原本有没有露出身份（用户 2026-11-07）
+// [PLAYER] 按物理玩家/客户端记，不随换座位对调
+// 【开局前阵营 token · 待首夜提醒】（用户 2026-12-16）：游戏正式开始前，说书人用 token 面板或
+//   身份面板的善良 / 邪恶勾选给某名玩家打了「善良(14) / 邪恶(15)」，且该玩家的真实阵营因此
+//   与他角色的固有阵营不同 → 记 1。进入首夜时由 BOTC_AlignTokenFirstNightNotice() 私聊提醒一次并清零。
+//   撤掉 token、改回一致阵营、取消正式开始或换局都会清掉，绝不残留到下一局。
+bool[14]    g_alignFlipPend;
 string[1200] g_roleName;
 string[256]  g_tokName;
 string[256]  g_tokShort;
@@ -3757,6 +3763,10 @@ int    BOTC_RingDist (int a, int b);
 int    BOTC_ClockmakerDist ();
 int    BOTC_SeatOfRole (int r);
 void   BOTC_TokMarkRole (int r, int t, string why);
+// 【开局前阵营 token】（用户 2026-12-16）：正式开始前只记账不发私聊，首夜统一提醒一次
+void   BOTC_AlignFlipPendMark (int seat);
+void   BOTC_AlignTellSeat (int seat, int newA);
+void   BOTC_AlignTokenFirstNightNotice ();
 void   BOTC_MalfMark (int q);
 int    BOTC_MalfCount (int me);
 int    BOTC_CountTok (int t);            // 数一数某个标记现在有几个人带着（杂耍艺人报数用）
@@ -22051,6 +22061,8 @@ void BOTC_ResetGameVars () {
         g_skillPicking[i] = false;
         g_limitedAsk[i] = false;
         g_poAsk[i] = false;
+        // 【开局前阵营 token · 待首夜提醒】新一局一律清掉：上一局的提醒状态不能带进第二局
+        g_alignFlipPend[i] = false;
         for (j = 2; j <= 13; j += 1) {
             for (k = 0; k <= 5; k += 1) {
                 g_firstInfoSrc[(j * 84) + (i * 6) + k] = false;
@@ -38351,7 +38363,8 @@ void BOTC_BuildPick () {
     // 【踢出玩家】（用户 2026-11-07）：紧挨【屏蔽】右边，显隐与【屏蔽】一致；
     //   点一下对身份面板上的这名玩家发起已有的投票踢人（所有人共用 1 分钟冷却）。
     g_kickBtnPick = BOTC_NewButton(g_pickDlg, 130, 40, 556, 812, "踢出玩家");
-    g_pickClose = BOTC_NewButton(g_pickDlg, 200, 40, 950, 812, "取消");
+    // 【身份标记弹窗底部按钮】（用户 2026-12-16）：这一格只是关闭面板，不改任何标记，文案统一叫「关闭」。
+    g_pickClose = BOTC_NewButton(g_pickDlg, 200, 40, 950, 812, "关闭");
     DialogSetVisible(g_pickDlg, PlayerGroupSingle(g_teller), false);
 }
 
@@ -39096,6 +39109,12 @@ void BOTC_PickApplyAlign (int seat) {
         }
     }
     BOTC_PairClearSeat(seat);
+    // 【开局前的善良 / 邪恶勾选也要走首夜提醒】（用户 2026-12-16）：身份面板这两个按钮写的就是
+    //   同一对「善良(14) / 邪恶(15)」token，正式开局前同样只记账、不发任何玩家私聊，
+    //   是否提醒交给首夜的 BOTC_AlignTokenFirstNightNotice() 按固有阵营统一判一次。
+    if (!g_started) {
+        BOTC_AlignFlipPendMark(seat);
+    }
     // 【正式开局前不打常驻标记】（用户 2026-11-11）：配板 / 随机配板后手动替换角色时，
     //   诺-达鲺中毒 80、涡流 84、水手 26 等常驻标记统一留到 BOTC_GameStartGo() 里结算，
     //   未确认下发、游戏未正式开始前不能在魔典上提前出现。
@@ -52030,7 +52049,14 @@ void BOTC_PickFilter (int p, bool goodOnly) {
     // 【右下角按钮默认显示】（用户 2026-11-10）：失忆者 / 食人族 / 小精灵的选能力面板会临时藏掉它，
     //   其余面板在这里统一恢复，避免上一次的隐藏状态或文案残留到下一个面板。
     DialogControlSetVisible(g_pickClose, PlayerGroupSingle(p), true);
-    libNtve_gf_SetDialogItemText(g_pickClose, StringToText("取消"), PlayerGroupSingle(p));
+    // 【身份标记弹窗】（用户 2026-12-16）：模式 0 = 点座位看 / 改身份的那张面板，底部这一格只是关掉面板，
+    //   文案改成「关闭」；其余模式（技能选角等）仍然是【取消】，行为与位置都不变。
+    if (g_pickMode[p] == 0) {
+        libNtve_gf_SetDialogItemText(g_pickClose, StringToText("关闭"), PlayerGroupSingle(p));
+    }
+    else {
+        libNtve_gf_SetDialogItemText(g_pickClose, StringToText("取消"), PlayerGroupSingle(p));
+    }
     // 【瘟疫医生】模式 39 / 40 只能通过选角色或底部【取消】结束，否则会留下没人收尾的相克状态；
     // 【阴阳师】模式 56 保留右上角取消：有「多重能力」父面板时返回，否则直接取消本次选择。
     if (g_pickMode[p] == 39 || g_pickMode[p] == 40) {
@@ -55491,15 +55517,99 @@ void BOTC_DamselTellSeat (int seat) {
     BOTC_PmStore(g_teller, "【落难少女】" + BOTC_NameStr(seat) + " 成为爪牙 → 已告知「落难少女在场」。");
 }
 
+// 【开局前阵营 token · 记账】（用户 2026-12-16）
+//   游戏正式开始前，说书人可以用 token 面板的「善良(14) / 邪恶(15)」，或用身份面板的
+//   善良 / 邪恶勾选给玩家改阵营。这两条入口写的是同一对 token，所以统一在这里记账：
+//   · 判定基准 = 角色的固有阵营（BOTC_RoleAlign(BOTC_SeatTrueRole(q))：镇民 / 外来者善良，
+//     爪牙 / 恶魔邪恶，传奇 / 奇遇按 g_roleAlign 的现有定义；还没接入角色的空槽是 -1，不适用）；
+//   · 只有「固有阵营 0/1」且「与当前实际阵营不同」才算真的翻过来 → g_alignFlipPend 记 1；
+//   · 撤掉 token、改成同阵营、角色还没标身份 → 记回 0，绝不残留。
+//   ⚠ 这里只记账，绝不给玩家发任何私聊：正式开局前的私聊由 BOTC_AlignTokenFirstNightNotice() 统一推到首夜。
+void BOTC_AlignFlipPendMark (int seat) {
+    int baseA;
+    int nowA;
+    if (seat < 2 || seat > 13) {
+        return;
+    }
+    if (g_who[seat] < 2 || g_who[seat] > 13) {
+        return;                            // 空格 / 说书人格：没有可记的客户端
+    }
+    baseA = BOTC_RoleAlign(BOTC_SeatTrueRole(seat));
+    nowA = BOTC_SeatAlign(seat);
+    if (baseA < 0 || baseA > 1) {
+        // 还没标身份 / 未接入角色：没有可比的固有阵营，首夜不提醒。
+        g_alignFlipPend[g_who[seat]] = false;
+        BOTC_PmStore(g_teller, "【阵营】" + BOTC_NameStr(seat) + " 还没有可判定的固有阵营 → 首夜不提醒他。");
+        return;
+    }
+    if (nowA >= 0 && nowA <= 1 && baseA != nowA) {
+        g_alignFlipPend[g_who[seat]] = true;
+        BOTC_PmStore(g_teller, "【阵营】" + BOTC_NameStr(seat) + " 开局前被改成" + BOTC_AlignName(nowA) + "阵营（固有阵营是" + BOTC_AlignName(baseA) + "）→ 首夜会私聊提醒他。");
+        return;
+    }
+    g_alignFlipPend[g_who[seat]] = false;
+    BOTC_PmStore(g_teller, "【阵营】" + BOTC_NameStr(seat) + " 开局前的阵营标记与固有阵营一致 → 首夜不提醒他。");
+}
+
+// 【阵营转变 · 通用提示】（用户 2026-09-26 初版 / 2026-12-16 收敛）：说书人手动打 / 撤阵营 token
+//   与「开局前阵营 token 的首夜提醒」共用这一处文案和这一条私聊通道，不再各维护一份专属文案。
+//   只说改变后的阵营，不写原角色，玩家无法据此反推自己原本是什么身份。
+void BOTC_AlignTellSeat (int seat, int newA) {
+    if (newA == 1) {
+        BOTC_PmInfo(g_who[seat], "【阵营转变】你的阵营转变为邪恶。");
+        BOTC_PmStore(g_teller, "【阵营转变】已告诉 " + BOTC_NameStr(seat) + "：他现在是邪恶阵营。");
+    }
+    else {
+        BOTC_PmInfo(g_who[seat], "【阵营转变】你的阵营转变为善良。");
+        BOTC_PmStore(g_teller, "【阵营转变】已告诉 " + BOTC_NameStr(seat) + "：他现在是善良阵营。");
+    }
+}
+
+// 【开局前阵营 token · 首夜提醒】（用户 2026-12-16）
+//   只在首夜（BOTC_GameStartGo → BOTC_FirstNightMarkerSetup）调用一次：
+//   · 正式开局前放过阵营 token 且真身阵营真的翻转（爪牙 / 恶魔被标善良、镇民 / 外来者被标邪恶）→
+//     沿用游戏里通用的「阵营转变」提示私聊提醒本人一次（发的是 BOTC_AlignTellSeat()）；
+//     本来就一致（爪牙 / 恶魔标邪恶、镇民 / 外来者标善良）→ 不打扰；
+//   · 发完立即把 g_alignFlipPend 清零，重复进入不会再说第二次；
+//   · 文案与说书人手动打 / 撤 token 时完全一致，不额外维护一份首夜专属文案。
+void BOTC_AlignTokenFirstNightNotice () {
+    int q;
+    int baseA;
+    int nowA;
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q] || g_who[q] < 2 || g_who[q] > 13) {
+            continue;
+        }
+        if (!g_alignFlipPend[g_who[q]]) {
+            continue;                      // 开局前没放过会翻转的阵营 token
+        }
+        g_alignFlipPend[g_who[q]] = false;  // 先清标记再发：同一次首夜只会提醒一次
+        // 复核一遍：token 可能已经被撤掉或改成同阵营。
+        if (!g_tokOn[(((g_teller * 14) + q) * 256) + 14] && !g_tokOn[(((g_teller * 14) + q) * 256) + 15]) {
+            continue;
+        }
+        baseA = BOTC_RoleAlign(BOTC_SeatTrueRole(q));
+        nowA = BOTC_SeatAlign(q);
+        if (baseA < 0 || baseA > 1 || nowA < 0 || nowA > 1) {
+            continue;                      // 角色未接入 / 说书人格：不适用
+        }
+        if (baseA == nowA) {
+            continue;                      // 本来就一致：不提醒
+        }
+        BOTC_AlignTellSeat(q, nowA);       // 通用「阵营转变」提示，和手动打 / 撤 token 同一处
+    }
+}
+
 // 【首夜标记放置阶段】（用户 2026-12-12）：游戏正式开始后、第 1 夜黄昏之前，
 //   把「只锁数据、不唤醒任何人、不公屏播报」的一次性标记集中在这里完成。
 //   归入：落难少女相克中毒、何方教众首夜设置（村夫醉酒 / 暴风捕手）、
-//         酒鬼 / 中毒占卜师的「假干扰项」。
+//         酒鬼 / 中毒占卜师的「假干扰项」、开局前阵营 token 的「阵营已改变」首夜提醒。
 //   不归入：小怪宝检测、私货商人 / 传奇播报、革命者登记等需要唤醒或公开的步骤。
 void BOTC_FirstNightMarkerSetup () {
     BOTC_DamselPoisonSync();       // 只先结算落难少女相克中毒，不提前告诉爪牙
     BOTC_HfSetupFirstNight();      // 【何方教众（板子 9）】：村夫醉酒 / 暴风捕手
     BOTC_FtFakeSync();             // 占卜师开局就中毒 / 是酒鬼时，先把「假干扰项」打上
+    BOTC_AlignTokenFirstNightNotice();   // 【开局前的善良 / 邪恶 token】真翻转了才私聊提醒一次
 }
 
 void BOTC_DamselPoisonSync () {
@@ -83797,6 +83907,8 @@ void BOTC_GrimClearAllRows () {
     int k;
     for (ob = 1; ob <= 13; ob += 1) {
         g_selfRoleAuto[ob] = 0;
+        // 【开局前阵营 token · 待首夜提醒】角色与 token 一起清空，待提醒标记不能留下
+        g_alignFlipPend[ob] = false;
         for (t = 0; t <= 13; t += 1) {
             g_mark[(ob * 14) + t] = 0;
             for (k = 0; k < 256; k += 1) {
@@ -106607,13 +106719,15 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
             }
         }
     }
-    // 【正式开始前只允许认知偏差 token + 天使庇护】（用户 2026-12-07）：庇护要在开局征得新手玩家同意后放置，
-    //   所以允许说书人在正式开始前打 220；其余常驻标记仍留到 BOTC_GameStartGo() 的 BOTC_OpeningMarkSync() 结算。
+    // 【正式开始前允许认知偏差 token + 天使庇护 + 阵营 token】（用户 2026-12-07 / 2026-12-16）：
+    //   庇护要在开局征得新手玩家同意后放置，所以允许说书人在正式开始前打 220；
+    //   善良(14) / 邪恶(15) 也允许开局前放（只记账、不私聊，翻转提醒留到首夜统一发）；
+    //   其余常驻标记仍留到 BOTC_GameStartGo() 的 BOTC_OpeningMarkSync() 结算。
     //   撤掉不受限制。
     if (!g_started && ob == g_teller && seat >= 2 && seat <= 13
             && !g_tokOn[(((ob * 14) + seat) * 256) + t]) {
-        if (t != 8 && t != 49 && t != 118 && t != 140 && t != 220) {
-            BOTC_Notice(ob, "游戏正式开始前只能标记认知偏差和天使的「庇护」。");
+        if (t != 8 && t != 49 && t != 118 && t != 140 && t != 220 && t != 14 && t != 15) {
+            BOTC_Notice(ob, "游戏正式开始前只能标记认知偏差、天使的「庇护」和阵营（善良 / 邪恶）。");
             return;
         }
     }
@@ -106757,11 +106871,18 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
     // 【善良(14) / 邪恶(15)】手动打 / 撤：真身阵营跟着变 → 登记层缓存作废（用户 2026-09-20）
     if (t == 14 || t == 15) {
         BOTC_PairClearSeat(seat);
+        // 【开局前只记账、不私聊】（用户 2026-12-16）：正式开始前允许说书人放阵营 token，但这段
+        //   时间一律不给目标玩家发任何私聊；到底要不要提醒，交给首夜的
+        //   BOTC_AlignTokenFirstNightNotice() 按“角色固有阵营有没有真的被翻过来”判一次。
+        //   所以这里只维护 g_alignFlipPend：撤掉 token / 改成同阵营时自动清回 0，不会残留。
+        if (ob == g_teller && !g_started) {
+            BOTC_AlignFlipPendMark(seat);
+        }
         // 【阵营改变的提示】（用户 2026-09-26 初版 / 2026-11-09 修正）：打上或撤掉
         //   「善良(14) / 邪恶(15)」都按“阵营实际有没有变”检查一次。旧写法只在打上时检查，
         //   说书人先撤掉旧 token 再打新 token 时，撤掉那一步已经变成新阵营，后面打 token
         //   就会被误判成“本来就认为自己是这个阵营”而不私聊玩家（异教领袖转回善良就是这种情况）。
-        if (ob == g_teller) {
+        if (ob == g_teller && g_started) {
             newA = BOTC_SeatAlign(seat);
             // 【认知没变就不通知】（用户 2026-11-06）：疯子被灵言师 / 方古转成邪恶时，
             //   他本来就以为自己是邪恶的，不必再私聊告诉他一遍。
@@ -106769,14 +106890,8 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
                 BOTC_PmStore(g_teller, "【阵营转变】" + BOTC_NameStr(seat) + " 本来就认为自己是" + BOTC_AlignName(newA) + "阵营 → 不通知他。");
             }
             else {
-                if (newA == 1) {
-                    BOTC_PmInfo(g_who[seat], "【阵营转变】你的阵营转变为邪恶。");
-                    BOTC_PmStore(g_teller, "【阵营转变】已告诉 " + BOTC_NameStr(seat) + "：他现在是邪恶阵营。");
-                }
-                else {
-                    BOTC_PmInfo(g_who[seat], "【阵营转变】你的阵营转变为善良。");
-                    BOTC_PmStore(g_teller, "【阵营转变】已告诉 " + BOTC_NameStr(seat) + "：他现在是善良阵营。");
-                }
+                // 统一走 BOTC_AlignTellSeat()：文案与私聊通道和首夜的阵营 token 提醒共用一份。
+                BOTC_AlignTellSeat(seat, newA);
             }
         }
     }

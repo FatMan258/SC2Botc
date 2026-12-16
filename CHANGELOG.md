@@ -2,6 +2,17 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-16
+
+### 角色与机制
+- 【开局前可放阵营 token · 首夜提醒阵营已改变】游戏正式开始前，说书人现在可以给玩家打「善良（14）/ 邪恶（15）」：`BOTC_TokToggleAt()` 的开局前白名单从「认知偏差 + 天使庇护」扩到这两枚，身份面板的善良 / 邪恶勾选（`BOTC_PickApplyAlign()`）写的是同一对 token，一起纳入。判定基准是角色的固有阵营（`BOTC_RoleAlign(BOTC_SeatTrueRole(格))`：镇民 / 外来者善良，爪牙 / 恶魔邪恶；传奇 / 奇遇仍按 `g_roleAlign` 现有定义，未接入角色的空槽为 -1 不适用）。只有真身阵营真的翻转（爪牙 / 恶魔被标善良、镇民 / 外来者被标邪恶）才在首夜私聊提醒一次，本来就一致的不打扰；提醒文案不写原角色，玩家无法反推自己原本的身份。
+- 【首夜提醒沿用通用「阵营转变」提示】首夜这条提醒不再单独维护专属文案：新增 `BOTC_AlignTellSeat()`，说书人手动打 / 撤阵营 token 与首夜提醒共用同一份文案（「【阵营转变】你的阵营转变为邪恶 / 善良。」）和同一条私聊通道（`BOTC_PmInfo()` 发给玩家，`BOTC_PmStore()` 给说书人回执），玩家收到的话术与中途改阵营时完全一致。
+- 【开局前不放任何玩家私聊】正式开局前的阵营标记只写 `g_alignFlipPend[物理玩家]` 记账（`BOTC_AlignFlipPendMark()`），一条玩家私聊都不发；提醒由 `BOTC_GameStartGo()` → `BOTC_FirstNightMarkerSetup()` → `BOTC_AlignTokenFirstNightNotice()` 在首夜发出，发完立即清零，同一次首夜只提醒一次。撤掉 token / 改回一致阵营会把记账清回；`BOTC_ResetGameVars()` 与 `BOTC_GrimClearAllRows()`（第二局、取消正式开始、换板子）都会清零。
+- 【阵营 token 影响链路已确认接通】`BOTC_SeatAlign()` 先读「邪恶（15）/ 善良（14）」token，`BOTC_WinAlignOf()`、`BOTC_EvilTotalAll()`、`BOTC_HolySoulBlocks()` 以及各类查验都走它，阵营 token 不是纯展示；戏子（169）在场时善良基础阵营不吃「邪恶」token 的既有例外保持不变。
+
+### 界面与操作
+- 【身份标记弹窗 · 底部按钮改「关闭」】点座位看 / 改身份的弹窗（`BOTC_PickOpen()`，即 `BOTC_PickFilter()` 里 `g_pickMode[p] == 0` 的分支）底部按钮文案由「取消」改为「关闭」，只改文案，位置、点击处理与其它按钮都不变；技能选角等其它模式仍显示【取消】，变脸师模式的【永久失去】不受影响。
+
 ## 2026-12-15
 
 ### 角色与机制

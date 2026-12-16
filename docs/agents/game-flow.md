@@ -93,6 +93,21 @@
 - 小怪宝恶人频道（`BOTC_LmCollect()`）只收真实身份为爪牙（阵营 2）的玩家：恶魔、镇民、外来者一律不进，提线木偶（93）排除；小怪宝照看者按魔典原本角色判定（爪牙照看者保留，镇民 / 外来者照看者不进），不看 `g_startEvil` 与「善良(14) / 邪恶(15)」token；1 分钟提醒 `BOTC_PartyRemindSend()` 只发给当前频道成员。
 - 胜负结算时 `BOTC_ShowWinNow()` 自动调用 `BOTC_ReplayReveal()`，把说书人真魔典（身份 + 全部 token）公开给全场；【复盘（公开魔典）】与【取消正式开始】在结算阶段隐藏，说书人只能点【重新开始】进入下一轮。
 - 新局清空全部观察者的 token、死人票、提名票、处决名额和复活动画。
+- 【开局前阵营 token · 首夜提醒】游戏正式开始前允许说书人对在场玩家打「善良(14) / 邪恶(15)」
+  （token 面板与身份面板的善良 / 邪恶勾选写的是同一对 token）。判定基准是角色的固有阵营
+  `BOTC_RoleAlign(BOTC_SeatTrueRole(格))`：镇民 / 外来者善良、爪牙 / 恶魔邪恶，传奇 / 奇遇按
+  `g_roleAlign` 现有定义，未接入角色的空槽是 `-1`（不适用，不提醒）。
+  只有真身阵营真的翻转（爪牙 / 恶魔标善良、镇民 / 外来者标邪恶）才在首夜私聊一次，
+  发的是和说书人手动打 / 撤阵营 token 完全相同的通用「阵营转变」提示（`BOTC_AlignTellSeat()`，
+  文案「【阵营转变】你的阵营转变为邪恶 / 善良。」，同一处维护、同一条私聊通道）；
+  本来就一致的不发。正式开始前一条玩家私聊都不发，
+  记账走 `g_alignFlipPend[物理玩家]`（`BOTC_AlignFlipPendMark()`），
+  提醒由 `BOTC_GameStartGo()` → `BOTC_FirstNightMarkerSetup()` → `BOTC_AlignTokenFirstNightNotice()`
+  在首夜发出，发完立即清零，只发一次。文案不写原角色，玩家无法反推自己原本的身份。
+  撤掉 token / 改回一致阵营会把记账清回；`BOTC_ResetGameVars()` 与 `BOTC_GrimClearAllRows()`
+  （第二局、取消正式开始、换板子）都会清零，不残留到下一局。
+  阵营 token 本来就参与 `BOTC_SeatAlign()` / `BOTC_WinAlignOf()` / `BOTC_EvilTotalAll()` 等真实判定，
+  不是纯展示；戏子（169）在场时善良基础阵营不吃「邪恶」token 的既有例外保持不变。
 - 新局同时清空 `g_leftShown`、`g_leftKeepP`、`g_leftDeadP`，不得把上一局的退出座位带进下一局。
 - 赶尸人（126）的活尸依赖赶尸人本人：他中毒 / 醉酒 / 死亡 / 离场 / 被换身份 / 被传教士（103）封锁（token 125 + `BOTC_MissionaryActive()`，口径等同中毒 / 醉酒）后，`BOTC_CorpseWalkerSync()` 逐拍收口——白天立即按座位号公开死亡，夜里排到天亮播报；能力失效期间新死的相邻镇民不再进入活尸。
 - 书生通过「猜书生」放置 token `171`；魔典已有任一枚时不重复放置。多名能力者全被猜错时各放一枚；猜中其一时恶魔持可行动标记，其余未猜中的能力者各放未激活标记。
