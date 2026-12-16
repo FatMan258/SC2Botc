@@ -2068,5 +2068,314 @@ class HunDunPoisonRegressionTests(unittest.TestCase):
         self.assertNotIn("g_deadPending[target]", check)
 
 
+class LleechLunaticRegressionTests(unittest.TestCase):
+    """痢蛭（100）× 疯子（38）：醉酒 / 中毒分支与首夜信息口径（用户 2026-12-16）。"""
+
+    def _source(self) -> str:
+        return (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+    @staticmethod
+    def _fn(source: str, head: str, tail: str) -> str:
+        start = source.index(head)
+        end = source.index(tail, start + len(head))
+        return source[start:end]
+
+    def test_host_death_while_impaired_is_settled_after_recovery(self) -> None:
+        source = self._source()
+        host_check = self._fn(
+            source,
+            "void BOTC_LleechHostCheck (int deadSeat) {",
+            "// 【痢蛭 · 恢复清醒健康后宿主已死 → 立即死亡】",
+        )
+        # 宿主死亡时只按「痢蛭此刻清醒 / 健康」结算；中毒醉酒放过，等恢复后再算
+        self.assertIn("works = BOTC_AbilityWorks(i, 100);", host_check)
+        self.assertIn("if (works) {", host_check)
+        self.assertIn("if (leech < 2) {", host_check)
+        # 宿主死亡记录仍然留在 120 上（宿主离场 / 中毒时都不能被清掉），恢复路径据此结算
+        self.assertIn("+ 120])", host_check)
+        self.assertLess(
+            host_check.index("if (leech < 2) {"),
+            host_check.index("BOTC_MarkDeadPlain(leech);"),
+        )
+
+        recover = self._fn(
+            source,
+            "void BOTC_LleechRecoverCheck () {",
+            "void BOTC_MarkDeathQuietSrc (int q, int kind, int byDemon, int srcRole) {",
+        )
+        self.assertIn("if (!BOTC_AbilityWorks(i, 100)) {", recover)
+        self.assertIn("if (host < 2 || hostAlive) {", recover)
+        self.assertIn("+ 120])", recover)
+        self.assertLess(
+            recover.index("if (!BOTC_AbilityWorks(i, 100)) {"),
+            recover.index("BOTC_MarkDeadPlain(i);"),
+        )
+        self.assertIn("BOTC_CheckWin();", recover)
+        # 0.5 秒 tick 每拍检查：恢复到健康后的下一拍就结算死亡
+        tick = self._fn(
+            source,
+            "bool BOTC_Tick_Func (bool testConds, bool runActions) {",
+            "int BOTC_AIPhiloRandomRole (int mode) {",
+        )
+        self.assertIn("BOTC_LleechRecoverCheck();", tick)
+
+    def test_host_leaving_counts_as_host_death(self) -> None:
+        source = self._source()
+        leave = self._fn(
+            source,
+            "void BOTC_MarkDeadLeave (int q) {",
+            "void BOTC_MarkDeath (int q, int kind, int byDemon, int srcRole) {",
+        )
+        # 先恢复 g_leftMark 再结算：痢蛭这一下是正常死亡（红叉），不是跟着离场
+        self.assertLess(leave.index("g_leftMark = false;"), leave.index("BOTC_LleechHostCheck(q);"))
+        self.assertIn("BOTC_LleechHostCheck(q);", leave)
+
+    def test_impaired_lleech_is_not_protected_from_death(self) -> None:
+        source = self._source()
+        immune = self._fn(
+            source,
+            "bool BOTC_LleechImmune (int q) {",
+            "// ■ 痢蛭（100）的「不会死亡（痢蛭）122」标记",
+        )
+        # 中毒 / 醉酒 / 失去能力 → 免死当场失效（能力在醉酒中毒时无法阻止死亡）
+        self.assertIn("if (!BOTC_AbilityWorks(q, 100)) {", immune)
+        self.assertNotIn("BOTC_SeatImpaired", immune)
+        self.assertNotIn("BOTC_LleechPoisonOn", immune)
+
+        # 炸弹人这类「按标记判免死」的路径也必须现算，不能读残留的 122
+        boom = self._fn(
+            source,
+            "bool BOTC_BoomHasImmuneToken (int q) {",
+            "void BOTC_BoomKeepOpen () {",
+        )
+        self.assertIn("BOTC_LleechImmune(q)", boom)
+        self.assertNotIn("+ 122]", boom)
+
+        # 122「不会死亡（痢蛭）」标记与现算状态保持同步（宿主死亡 / 中毒 / 醉酒时撤掉）
+        self.assertIn("void BOTC_LleechSync () {", source)
+        sync = self._fn(
+            source,
+            "void BOTC_LleechSync () {",
+            "// ■ 水手（23）的「不会死亡（水手）」标记",
+        )
+        self.assertIn("if (BOTC_LleechImmune(q)) {", sync)
+        self.assertIn("BOTC_HasAbility(q, 100)", sync)
+        seat_state = self._fn(
+            source,
+            "void BOTC_SeatStateSync () {",
+            "void BOTC_QueueWakeInsert (int q, int refOrd, int newOrd) {",
+        )
+        self.assertIn("BOTC_LleechSync();", seat_state)
+
+    def test_host_impairment_does_not_change_lleech_state(self) -> None:
+        source = self._source()
+        # 宿主中毒（120）是否算数只看痢蛭自己清醒不清醒
+        poisoned = self._fn(
+            source,
+            "bool BOTC_SeatIsPoisoned (int q) {",
+            "// 【防死循环兜底】（用户 2026-12-02）",
+        )
+        self.assertIn(
+            "+ 120] && BOTC_LleechPoisonOn() && !BOTC_MonkSafe(q)", poisoned
+        )
+        core = self._fn(
+            source,
+            "bool BOTC_LleechPoisonOnCore () {",
+            "bool BOTC_SeatIsPoisoned (int q) {",
+        )
+        # 只查痢蛭自己的醉酒 / 中毒；宿主是否醉酒 / 中毒不在判断里
+        self.assertIn("BOTC_SeatIsDrunk(i)", core)
+        self.assertIn("BOTC_SeatIsPoisonedOther(i)", core)
+        self.assertNotIn("+ 120]", core)
+        # 痢蛭的免死不读宿主的醉酒 / 中毒状态（宿主活着就够）
+        immune = self._fn(
+            source,
+            "bool BOTC_LleechImmune (int q) {",
+            "// ■ 痢蛭（100）的「不会死亡（痢蛭）122」标记",
+        )
+        self.assertIn("g_seatOn[i] && !BOTC_SeatDead(i) && g_tokOn[(((g_teller * 14) + i) * 256) + 120]", immune)
+
+    def test_lunatic_demon_info_does_not_reveal_believed_demon(self) -> None:
+        source = self._source()
+        confirm = self._fn(
+            source,
+            "void BOTC_SkillConfirmCore (int p) {",
+            "bool BOTC_SeatAliveQ (int q) {",
+        )
+        # 疯子分支必须在痢蛭（100）分支之前处理掉：自认痢蛭也只按「疯子选了谁」这一种口径发信息
+        self.assertLess(
+            confirm.index("if (BOTC_IsLunatic(p)) {"),
+            confirm.index("if (r == 100) {"),
+        )
+        send = self._fn(
+            source,
+            "void BOTC_LunPickSend (int q) {",
+            "void BOTC_LunPickQueue (string body, int lu, bool cann) {",
+        )
+        # 发给恶魔的只有一处固定格式，不含角色名 / 宿主字样，无法区分疯子自认哪只恶魔
+        self.assertIn('msg = "【信息】疯子选择了" + g_lunPickText + "。";', send)
+        self.assertNotIn("宿主", send)
+        self.assertNotIn("g_roleName", send)
+        notify = self._fn(
+            source,
+            "void BOTC_LunaticPickNotify (int q) {",
+            "void BOTC_LunPickSend (int q) {",
+        )
+        self.assertIn("BOTC_LunPickQueue(BOTC_NameStr(q)", notify)
+        self.assertNotIn("宿主", notify)
+        # 「谁 是疯子」那条也只报座位，不带自认恶魔
+        demons = self._fn(
+            source,
+            "void BOTC_NotifyDemonsLunatic () {",
+            "void BOTC_LunaticPickNotify (int q) {",
+        )
+        self.assertIn("是疯子", demons)
+        self.assertNotIn("宿主", demons)
+        self.assertNotIn("g_roleName", demons)
+
+
+class LleechSelfHostConfirmTests(unittest.TestCase):
+    """痢蛭（100）首个夜晚把自己选为宿主：说书人二次确认（用户 2026-12-16）。"""
+
+    def _source(self) -> str:
+        return (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+    @staticmethod
+    def _fn(source: str, head: str, tail: str) -> str:
+        start = source.index(head)
+        end = source.index(tail, start + len(head))
+        return source[start:end]
+
+    def _host_block(self, source: str) -> str:
+        return self._fn(
+            source,
+            "    if (r == 100) {\n        t = g_skillT1[p];",
+            "    // ■ 恐惧之灵（102）",
+        )
+
+    def _gate(self, source: str) -> str:
+        return self._fn(
+            source,
+            "    // ■ 【痢蛭 / 疯子自认痢蛭 · 把自己选为宿主】",
+            "    // 莽夫（37）",
+        )
+
+    def _answer(self, source: str) -> str:
+        return self._fn(
+            source,
+            "void BOTC_LleechSelfAskAnswer (int ans) {",
+            "void BOTC_LleechSelfAskClose () {",
+        )
+
+    def test_gate_runs_before_any_side_effect_and_writes_no_host(self) -> None:
+        source = self._source()
+        gate = self._gate(source)
+        self.assertIn("g_lleechAskPass != p", gate)
+        self.assertIn("g_skillT1[p] == p", gate)
+        self.assertIn("BOTC_LeechHostPickNow(p)", gate)
+        self.assertIn("BOTC_LleechSelfAskOpen(p);", gate)
+        self.assertIn("return;", gate)
+        # 拦截点必须排在所有副作用之前（莽夫醉酒、告知选择、打标记都还没发生）
+        gate_pos = source.index("    // ■ 【痢蛭 / 疯子自认痢蛭 · 把自己选为宿主】")
+        self.assertLess(
+            source.index("BOTC_LleechSelfAskOpen(p);", gate_pos),
+            source.index("BOTC_GoonTouch(p, g_skillT1[p]);", gate_pos),
+        )
+        self.assertLess(
+            source.index("BOTC_LleechSelfAskOpen(p);", gate_pos),
+            source.index("g_tokOn[(((g_teller * 14) + t) * 256) + 48] = true;", gate_pos),
+        )
+        # 拦截本身不写宿主记录
+        self.assertNotIn("+ 120]", gate)
+        self.assertNotIn("g_lleechHost =", gate)
+
+        ask = self._fn(
+            source,
+            "void BOTC_LleechSelfAskOpen (int p) {",
+            "void BOTC_LleechSelfAskAnswer (int ans) {",
+        )
+        self.assertIn("g_lleechAskP = p;", ask)
+        self.assertIn("DialogSetVisible(g_lleechAskDlg, PlayerGroupSingle(g_teller), true);", ask)
+        self.assertIn("g_skillPicking[p] = false;", ask)
+        self.assertIn("DialogSetVisible(g_skillDlg[p], PlayerGroupSingle(g_who[p]), false);", ask)
+
+    def test_lunatic_believing_lleech_shares_gate(self) -> None:
+        source = self._source()
+        pred = self._fn(
+            source,
+            "bool BOTC_LeechHostPickNow (int p) {",
+            "// ■ 【痢蛭（100）· 把自己选为宿主 → 说书人二次确认】",
+        )
+        # 认的是「魔典上写的那只恶魔」：疯子和真身走同一个判定，首夜这一选就是选宿主
+        self.assertIn("BOTC_ActRoleOf(p) != 100", pred)
+        self.assertIn("BOTC_IsLunatic(p)", pred)
+        self.assertIn("BOTC_ActingIsFirstNight(p)", pred)
+        self.assertIn("BOTC_LleechHostMode(p)", pred)
+        # 同一个确认入口 / 同一个待确认状态，不另建一套
+        self.assertEqual(source.count("g_lleechAskP = p;"), 1)
+        self.assertEqual(source.count("DialogSetVisible(g_lleechAskDlg, PlayerGroupSingle(g_teller), true);"), 1)
+
+    def test_confirm_reenters_existing_flow_without_leech_tokens(self) -> None:
+        source = self._source()
+        answer = self._answer(source)
+        self.assertIn("if (ans > 0) {", answer)
+        # 确认 = 置一次性标记后重入原流程：疯子那一路不会走到设置宿主，自然不写 120 / 122
+        self.assertIn("g_lleechAskPass = p;", answer)
+        self.assertLess(answer.index("g_lleechAskPass = p;"), answer.index("BOTC_SkillConfirmCore(p);"))
+        self.assertNotIn("BOTC_LleechSetHost(", answer)
+        # 真痢蛭的宿主设置仍然只有一条路径
+        self.assertIn("BOTC_LleechSetHost(p, t);", self._host_block(source))
+
+        set_host = self._fn(
+            source,
+            "void BOTC_LleechSetHost (int p, int t) {",
+            "void BOTC_LleechSelfAskOpen (int p) {",
+        )
+        self.assertIn("g_tokOn[(((g_teller * 14) + t) * 256) + 120] = true;", set_host)
+        self.assertIn("g_tokOn[(((g_teller * 14) + p) * 256) + 122] = true;", set_host)
+        self.assertIn("g_lleechHost = t;", set_host)
+
+    def test_reject_reopens_selection_without_leaving_host_record(self) -> None:
+        source = self._source()
+        answer = self._answer(source)
+        # 先清待确认与一次性标记，再按答案分叉
+        self.assertLess(answer.index("g_lleechAskP = 0;"), answer.index("if (ans > 0) {"))
+        self.assertIn("BOTC_SkillOpen(p);", answer)
+        self.assertIn("没有留下任何宿主记录", answer)
+        # 拒绝分支里没有任何标记写入
+        self.assertNotIn("BOTC_LleechSetHost(", answer)
+        self.assertNotIn("+ 120]", answer)
+        self.assertNotIn("+ 122]", answer)
+        self.assertNotIn("g_lleechHost =", answer)
+
+    def test_answer_invalidates_by_host_pick_not_by_ability(self) -> None:
+        source = self._source()
+        answer = self._answer(source)
+        # 疯子没有 100 这份能力，用 HasAbility 判定会把「自认痢蛭」误判成失效
+        self.assertIn("if (!BOTC_LeechHostPickNow(p)) {", answer)
+        self.assertNotIn("BOTC_HasAbility(p, 100)", answer)
+
+    def test_pending_state_is_cleared_on_reset_swap_and_phase_cancel(self) -> None:
+        source = self._source()
+        close = self._fn(
+            source,
+            "void BOTC_LleechSelfAskClose () {",
+            "// 理发师交换：把「今晚理发」标记撤掉、恢复状态",
+        )
+        self.assertIn("g_lleechAskP = 0;", close)
+        self.assertIn("g_lleechAskPass = 0;", close)
+        self.assertIn("DialogSetVisible(g_lleechAskDlg, PlayerGroupAll(), false);", close)
+        # 第二局 / 切阶段 / 换座取消 / 换座结算 / 换说书人：都要清理
+        self.assertGreaterEqual(source.count("BOTC_LleechSelfAskClose();"), 5)
+        # 二次确认框要对说书人建好、并在两个点击分发链上都接上
+        self.assertIn("BOTC_BuildLleechSelfAsk();", source)
+        self.assertEqual(source.count("BOTC_LleechSelfAskAnswer(1);"), 2)
+        self.assertEqual(source.count("BOTC_LleechSelfAskAnswer(0);"), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

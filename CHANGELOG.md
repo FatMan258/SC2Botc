@@ -32,6 +32,21 @@
 - 【测试工具 · 自定义角色】`BOTC_TestSelfRole()`（说书人那一格试身份）和 `BOTC_TestHag()`（默认取板子第一只恶魔）不再把自定义角色当成非法值；`g_roleTargets` 读取前保留 `<= 178` 判断（目标数数据只定义在内置角色上）。
 - 【暴风捕手保护对象 · 自定义角色读档】`BOTC_SpecStormPick()` 早已允许选自定义角色，但 `BOTC_CustomBankApply()` 读 `storm` 键、`BOTC_CustomValidateReady()` 校验和开局同步仍用 `<= 172`，自定义保护角色存得进、读不回。三处改为 `BOTC_RoleIdValid()`，旧存档的 `1000..1199` 走 `BOTC_RoleIdFromLegacy()` 迁移到 `301..500`。
 - 【核对结论】角色 ID 区间重构后玩家自定义角色是 `301..500`（200 个槽位），原创 DLC 角色是 `501..1000`，角色索引表统一 1001 长；自定义剧本 Bank 最多读入 `128` 个。`g_roleKey` / `g_nightOrderFirst` / `g_nightOrder`（`176`）、`g_tip*`（`179`）仍只覆盖内置角色，读取前必须判范围。逐表上限见 [docs/agents/role-index.md](docs/agents/role-index.md)。
+### 新功能
+- 【疯子（38）· 自认痢蛭时选自己当宿主】与真痢蛭共用同一套说书人二次确认：新增判定 `BOTC_LeechHostPickNow()`（真痢蛭 = 首夜 / 中途被创造首次；疯子自认痢蛭 = 首夜），拦截点前移到 `BOTC_SkillConfirmCore` 所有副作用之前，确认后置一次性 `g_lleechAskPass` 重入原流程（真痢蛭落到 `BOTC_LleechSetHost()`，疯子仍只打「被选择（疯子）」并告知真恶魔，不写 `120` / `122`）；拒绝不写任何标记、不消耗这一次选择，`BOTC_SkillOpen()` 重新打开面板让他再选。发给真恶魔的信息格式与自认普卡时完全一致，不会额外泄露自认身份。
+- 【痢蛭（100）· 把自己选为宿主 → 说书人二次确认】首个夜晚（以及中途被创造后首次选宿主）痢蛭如果把自己选成宿主，不再直接生效：新增居中确认框（`BOTC_BuildLleechSelfAsk()` / `BOTC_LleechSelfAskOpen()`），确认 = 按现有流程设置宿主（`BOTC_LleechSetHost()`，和选别人走同一条路径），拒绝 = 不写 `120` / `122` / `g_lleechHost`、不消耗这一夜的选择，由 `BOTC_SkillOpen()` 重新打开技能面板让他再选（仍可选自己、仍会再确认）。待确认状态只有 `g_lleechAskP` 一处，第二局、切阶段 / 中途取消、换座取消、换座结算与换说书人都会由 `BOTC_LleechSelfAskClose()` 清掉；等确认期间他死亡 / 换身份 / 换座 / 失去能力时按拒绝处理，不留下宿主记录。
+
+### Bug 修复
+- 【痢蛭（100）· 宿主离场不结算】宿主在主动退出 / 掉线 / 被投票踢出（蓝叉）时，`BOTC_MarkDeadLeave()` 只打蓝叉、不触发任何“死亡时”能力，`BOTC_LleechHostCheck()` 也跟着被跳过 → 宿主已经离场，痢蛭却一直活着。现在 `BOTC_MarkDeadLeave()` 在恢复 `g_leftMark` 之后补一次 `BOTC_LleechHostCheck()`：宿主离场按宿主死亡结算，痢蛭这一下走正常死亡（红叉），不会被当成一起离场；宿主当时中毒 / 醉酒仍按规则放过，`120` 留在死者身上，恢复后由 `BOTC_LleechRecoverCheck()` 判死。
+- 【痢蛭（100）· 免死标记残留挡死】`122`“不会死亡（痢蛭）”原来只在宿主死亡 / 恢复结算时手工撤掉，痢蛭自己中毒 / 醉酒期间这枚标记仍然亮着，炸弹人引爆的 `BOTC_BoomHasImmuneToken()` 又直接读这枚标记 → 本该被炸死的痢蛭被错误保下。现在新增 `BOTC_LleechSync()`（跟水手 26 同一口径）按 `BOTC_LleechImmune()` 现算同步 `122`，挂在 `BOTC_SeatStateSync()` 以及各处醉酒 / 中毒变化点（处决死亡、复活、大限将至、寡妇下毒 / 解毒、天亮、黄昏、开局）；`BOTC_BoomHasImmuneToken()` 也改成直接问 `BOTC_LleechImmune()`，不再读残留标记。
+- 【痢蛭（100）· 规则核对】其余三条与源码一致，本次只补回归覆盖：痢蛭中毒 / 醉酒时宿主身上的 `120` 由 `BOTC_LleechPoisonOn()` 判为无效（宿主恢复健康）；宿主在痢蛭中毒 / 醉酒期间死亡时 `BOTC_LleechHostCheck()` 按 `BOTC_AbilityWorks(i, 100)` 放过他，`BOTC_LleechRecoverCheck()` 在 0.5 秒 tick 里等他恢复后立即打红叉并补 `BOTC_CheckWin()`；宿主自己的中毒 / 醉酒不进入痢蛭的任何判定。
+- 【疯子（38）· 自认痢蛭的首夜信息】核对确认不需要改代码：`BOTC_SkillConfirmCore()` 的疯子分支排在所有角色分支之前，自认痢蛭时首夜选宿主也走同一条 `BOTC_LunPickQueue()` / `BOTC_LunPickSend()`，真恶魔收到的只有“【信息】疯子选择了谁。”，既不带角色名也不带“宿主”字样，与自认普卡的首夜选择完全一致，无法据此区分疯子自认哪只恶魔。
+
+### 工具与文档
+- 【回归 · 痢蛭 · 自选宿主确认】`tools/tests/test_tools.py` 新增 `LleechSelfHostConfirmTests`（6 个用例）：拦截排在所有副作用之前且不写宿主、疯子自认痢蛭共用同一入口与同一待确认状态、确认走一次性标记重入原流程、拒绝只重开面板不留任何标记、失效判定不按 `BOTC_HasAbility`（避免误伤疯子）、待确认状态在第二局 / 切阶段 / 换座 / 换说书人时清理。
+- 【回归 · 痢蛭 / 疯子】`tools/tests/test_tools.py` 新增 `LleechLunaticRegressionTests`（5 个用例）：宿主死亡后恢复才结算、宿主离场按宿主死亡结算、痢蛭中毒 / 醉酒期间不被任何免死拦住（含炸弹人入口）、宿主中毒 / 醉酒不影响痢蛭、疯子首夜信息与自认哪只恶魔无关。
+- 【角色规格】`roles/role_100_lleech.json` 补 `BOTC_LleechSync` 与宿主离场结算说明，`120` 的移除时机改为“宿主死亡后保留、作为宿主已死记录”；`roles/role_038_lunatic.json` 补“自认痢蛭与自认普卡同格式”的效果与验收条目。
+- 【文档】`docs/agents/game-flow.md` 补两段：痢蛭免死按能力现算、`122` 由 `BOTC_LleechSync()` 同步、宿主离场同样结算；疯子夜间选择只按“疯子选择了谁”发送，不区分自认恶魔。
 
 ## 2026-12-15
 

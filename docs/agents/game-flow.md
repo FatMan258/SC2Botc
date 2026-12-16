@@ -89,6 +89,8 @@
   `BOTC_WakeListHint()` 按僵怖 / 教父 / 驱魔人同一通道，在说书人私聊的夜序提示里写明
   「今日未公开说出关键词 → 本夜不唤醒、不结算死亡」；首夜发短语那一步（`g_nightNum <= g_seatFirstNight[q]`）
   不提示跳过。提示只读次数、不提前清零 `g_yaggaSay`。
+- 痢蛭（100）的免死一律由 `BOTC_LleechImmune()` 现算：宿主（token `120`）活着，且他自己清醒 / 健康、没有「失去能力」18 时才免死。痢蛭中毒或醉酒时宿主恢复健康、他自己也能被正常杀死；`122`「不会死亡（痢蛭）」只是魔典提示，由 `BOTC_LleechSync()` 跟随 `BOTC_SeatStateSync()` 以及各醉酒 / 中毒变化点同步，爆炸等「按标记判免死」的路径也必须调用 `BOTC_LleechImmune()`，不得直接读 `122`。宿主死亡时 `BOTC_LleechHostCheck()` 立即结算；痢蛭当时中毒 / 醉酒则放过，`120` 继续留在死者身上作为「宿主已死」的记录，`BOTC_LleechRecoverCheck()` 在 0.5 秒 tick 里等他恢复清醒 / 健康后立即判死。宿主离场（主动退出 / 掉线 / 被踢出）由 `BOTC_MarkDeadLeave()` 在清掉 `g_leftMark` 后同样按宿主死亡结算。宿主自己中毒 / 醉酒不改变痢蛭任何状态。痢蛭把自己选为宿主时不直接生效：`BOTC_LleechSelfAskOpen()` 弹给说书人二次确认（`BOTC_LleechSelfAskAnswer()`），确认走 `BOTC_LleechSetHost()`，拒绝不写 `120` / `122` / `g_lleechHost` 也不消耗这一夜的选择，由 `BOTC_SkillOpen()` 重新打开面板让他再选；待确认状态只有 `g_lleechAskP`，疯子自认痢蛭首夜把自己选为宿主走同一套确认框（`BOTC_LeechHostPickNow()` 按「魔典上写的那只恶魔」判定，确认后重入原疯子分支：只打「被选择（疯子）」并告知真恶魔，不写 `120` / `122`），第二局 / 切阶段 / 换座 / 换说书人（`BOTC_LleechSelfAskClose()`）都会清掉。
+- 疯子（38）的夜间选择只按「疯子选择了谁」发给真恶魔（`BOTC_LunPickQueue()` / `BOTC_LunPickSend()` 单一格式），不区分他自认哪只恶魔：自认痢蛭时首夜选宿主，与自认普卡时首夜选人在真恶魔侧完全一致，不得附加角色名或「宿主」字样；`BOTC_SkillConfirmCore()` 的疯子分支必须排在角色分支之前，自认痢蛭也不能落到痢蛭的寄主逻辑里。
 - 天亮改动必须同时检查僵怖、报丧女妖、月之子、维齐尔、炸弹人的结算顺序。
 - 判定存活目标时必须统一排除红叉、死亡 token 和僵怖假死。
 - 胜利检查统一走 `BOTC_CheckWin()`。自定义恶魔（`301..500`）与原创 DLC 恶魔（`501..1000`）跟内置恶魔一样参与无恶魔 / 小怪宝检测、死亡后的恶魔离场检查和胜负计数，不得因内置角色表边界被当成无恶魔。`g_demonKind` 记录的是死亡恶魔的真实角色 ID：`BOTC_MarkDeadPlainCore()`、`BOTC_MarkDeathRowTokCore()`、`BOTC_DemonGoneCheck()` 三处记录点用同一条 `BOTC_RoleIdValid() && BOTC_RoleTeam() == 3` 守卫，`0..1000` 内的合法恶魔都记（用户 2026-12-16）；`BOTC_PromoteTo()` 只在记录值不是合法恶魔时才回退默认小恶魔（`21`），红唇女郎 / 传位因此原样继承自定义恶魔。

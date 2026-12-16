@@ -715,6 +715,8 @@ int         g_liveCorpseEval;   // 【防死循环】BOTC_LivingCorpseCountsAliv
 int         g_corpseEval;       // 【防死循环】赶尸人活尸求值（BOTC_CorpseWalkerWorks）重入深度（用户 2026-11-22）
 int         g_missEval;         // 【防死循环】BOTC_MissionaryActive 求值重入深度（用户 2026-11-22）
 int         g_lleechRecover;    // 【防重入】BOTC_LleechRecoverCheck 正在结算「恢复清醒后宿主已死」
+int         g_lleechAskP;       // 【痢蛭 · 把自己选为宿主】等说书人二次确认的座位（0 = 没有待确认）
+int         g_lleechAskPass;    // 【痢蛭 · 把自己选为宿主】说书人已确认 → 重入技能结算时跳过确认（一次性）
 int         g_tickSeq;          // 【每拍序号】0.5 秒 tick 每拍 +1：给「同一拍只算一次」的同步去重
 int         g_cannSyncSeq;      // 【食人族】上一次做 BOTC_CannSync 的拍号（同一拍内 13 次重绘只算一次）
 int         g_abilityDepth;     // 【防死循环兜底】能力判定递归深度（超过上限按不生效返回）
@@ -1260,6 +1262,11 @@ int         g_hagAskTitle;
 int         g_hagAskYes;
 int         g_hagAskNo;
 int         g_hagAskX;
+// 【痢蛭 · 把自己选为宿主 · 说书人二次确认】（用户 2026-12-16）
+int         g_lleechAskDlg;
+int         g_lleechAskTitle;
+int         g_lleechAskYes;
+int         g_lleechAskNo;
 int         g_levRecDlg;
 int         g_levRecTitle;
 int         g_levRecYes;
@@ -3507,6 +3514,12 @@ bool   BOTC_HagOnlyDemon (int who, int role);  // 目标是不是场上唯一的
 void   BOTC_HagDemonAskOpen (int who, int role, int hagSeat); // 唯一恶魔 → 问说书人要不要让她重选
 void   BOTC_HagAtheistAskOpen (int who, int role, int hagSeat); // 改造成无神论者 → 说书人二次确认
 void   BOTC_HagAskAnswer (int ans);            // 二次确认结果（1 = 确认 / 0 = 拒绝并重选 / -1 = 点 X）
+void   BOTC_LleechSetHost (int p, int t);      // 让 t 成为痢蛭 p 的宿主（收回旧宿主 + 120 / 122 + 日志）
+bool   BOTC_LeechHostPickNow (int p);          // 这一次确认算不算「选宿主」（真痢蛭 / 疯子自认痢蛭）
+void   BOTC_LleechSelfAskOpen (int p);         // 痢蛭把自己选为宿主 → 弹给说书人二次确认
+void   BOTC_LleechSelfAskAnswer (int ans);     // 二次确认结果（1 = 确认设置 / 0 = 拒绝并让他重选）
+void   BOTC_LleechSelfAskClose ();             // 撤回待确认状态（第二局 / 换座 / 切阶段 / 取消）
+void   BOTC_BuildLleechSelfAsk ();             // 痢蛭二次确认框
 void   BOTC_DamselAskOpenHag (int who, int hagSeat);   // 麻脸巫婆造落难少女 → 说书人指定玩家
 void   BOTC_DamselAskOpenBarber (int p, int a, int b); // 理发师换到落难少女 → 说书人指定玩家
 void   BOTC_DamselAskConfirm (int t);          // 说书人选定的落难少女座位
@@ -3972,6 +3985,7 @@ void   BOTC_TestSelfOpen ();                   // 【测试】弹身份网格让
 bool   BOTC_SailorImmune (int q);              // 水手（23）：清醒时不会死亡
 bool   BOTC_NightDeathSure (int q, bool byDemon);   // 夜间免死预检：该玩家按夜间口径是否真的会被杀死
 bool   BOTC_LleechImmune (int q);              // 痢蛭（100）：宿主活着时不会死亡（跟水手同一种「现算」写法）
+void   BOTC_LleechSync ();                     // 痢蛭（100）：维护「不会死亡（痢蛭）」122 标记（中毒 / 醉酒 / 宿主死亡时撤掉）
 bool   BOTC_LleechHostMode (int p);            // 痢蛭（100）：今晚该「选宿主」（首夜 / 中途被创造还没有宿主）
 void   BOTC_LleechRecoverCheck ();             // 痢蛭（100）：恢复清醒健康时宿主已死 → 立即死亡
 void   BOTC_SailorDrunkClear (string why);     // 水手醉的那一份醉酒收回来
@@ -14185,6 +14199,19 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             }
             return true;
         }
+        // 【痢蛭 · 把自己选为宿主】（用户 2026-12-16）：是 = 按现有流程设置宿主 / 否 = 让他重选
+        if (c == g_lleechAskYes) {
+            if (p == g_teller) {
+                BOTC_LleechSelfAskAnswer(1);
+            }
+            return true;
+        }
+        if (c == g_lleechAskNo) {
+            if (p == g_teller) {
+                BOTC_LleechSelfAskAnswer(0);
+            }
+            return true;
+        }
         // 【精神病患者 · 处决猜拳】（用户 2026-11-03）：轮到谁，谁才点得动
         if (c == g_rpsRock) {
             BOTC_PsyRpsChoose(p, 1);
@@ -15236,6 +15263,19 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
     if (c == g_hagAskX) {
         if (p == g_teller) {
             BOTC_HagAskAnswer(-1);
+        }
+        return true;
+    }
+    // 【痢蛭 · 把自己选为宿主】（用户 2026-12-16）：是 = 按现有流程设置宿主 / 否 = 让他重选
+    if (c == g_lleechAskYes) {
+        if (p == g_teller) {
+            BOTC_LleechSelfAskAnswer(1);
+        }
+        return true;
+    }
+    if (c == g_lleechAskNo) {
+        if (p == g_teller) {
+            BOTC_LleechSelfAskAnswer(0);
         }
         return true;
     }
@@ -22428,6 +22468,7 @@ void BOTC_ResetGameVars () {
     g_hagAskActor = 0;
     g_hagConfirmOk = false;
     g_hagDamselBypass = false;
+    BOTC_LleechSelfAskClose();          // 【痢蛭】第二局不残留「把自己选为宿主」的待确认状态
     g_damselAsk = 0;
     g_damselAskA = 0;
     g_damselAskB = 0;
@@ -34745,6 +34786,7 @@ void BOTC_PhaseUiForceClose (bool keepPanels) {
     g_hagAskWho = 0;
     g_hagAskRole = 0;
     g_hagAskActor = 0;
+    BOTC_LleechSelfAskClose();          // 【痢蛭】切阶段 / 中途取消不残留「把自己选为宿主」的待确认状态
     // ② 说书人正在点的座位模式：换座位 / 换说书人 / 踢人 / 邀请 / 伪造魔典 / 处决 / 死亡
     BOTC_SwapCancelAll();
     g_tellerPick = 0;
@@ -42024,6 +42066,7 @@ void BOTC_SeatStateSync () {
     BOTC_NoDashiiSync();
     BOTC_VortoxSync();
     BOTC_SailorSync();
+    BOTC_LleechSync();              // 【痢蛭】中毒 / 醉酒 / 宿主死亡时同步撤掉「不会死亡（痢蛭）」
     BOTC_InnkeeperSync();
     BOTC_FoolSync();
     BOTC_TeaLadySync();
@@ -44392,6 +44435,7 @@ void BOTC_ExecApplyKillCore (int q) {
     }
     BOTC_MinstrelCheck(q);        // 吟游诗人（31）：爪牙死于处决 → 全员醉酒到明天黄昏
     BOTC_SailorSync();
+    BOTC_LleechSync();            // 【痢蛭】宿主死了 → 撤掉「不会死亡（痢蛭）」
     BOTC_TeaLadySync();           // 茶艺师（32）：有人死了，重新算一次两名邻居
     if (!morticianHandled) {
         BOTC_ScarletCheck();
@@ -46138,6 +46182,13 @@ void BOTC_MarkDeadLeave (int q) {
     g_leftMark = true;
     BOTC_MarkDeadPlain(q);
     g_leftMark = false;
+    // 【痢蛭 × 宿主离场】（用户 2026-12-16，官方规则）：宿主死亡时痢蛭就死，离场同样算宿主死亡 ——
+    //   旅行者当宿主时，「如果他离开，他死亡，并且痢蛭因此死亡」是写进百科的口径。
+    //   放在这里而不是死亡技能那一层：这不是宿主的「死亡时技能」，是痢蛭自己的存活条件；
+    //   同时已经清掉 g_leftMark，痢蛭这一下按正常死亡（红叉）结算，不会跟着被当成离场。
+    if (q >= 2 && q <= 13) {
+        BOTC_LleechHostCheck(q);
+    }
 }
 
 void BOTC_MarkDeath (int q, int kind, int byDemon, int srcRole) {
@@ -47365,6 +47416,7 @@ void BOTC_ClearDeath (int q) {
     BOTC_DeclareRender();              // 声称 / 死后声称 按钮跟着刷新（用户 2026-09-21）
     }
     BOTC_SailorSync();
+    BOTC_LleechSync();                 // 【痢蛭】复活 / 身份变化后重算「不会死亡（痢蛭）」
     BOTC_TeaLadySync();                        // 茶艺师（32）：有人复活了，重新算一次
     BOTC_VillageSync();                        // 村夫（105）：复活后重新恢复两名村夫时补回醉酒标记
 }
@@ -48515,6 +48567,7 @@ void BOTC_DrunkClear (string why) {
     g_nightDrunk = 0;
     g_drunkFrom = 0;
     BOTC_SailorSync();                 // 醉酒状态变了：水手的「不会死亡」标记跟着刷新
+    BOTC_LleechSync();                 // 醉酒状态变了：痢蛭的「不会死亡」标记同样跟着刷新
 }
 
 // ■ 水手（23）自己那一份醉酒：换目标 / 他死了 / 黄昏到期时收回来
@@ -48625,6 +48678,41 @@ bool BOTC_LleechImmune (int q) {
         }
     }
     return false;
+}
+
+// ■ 痢蛭（100）的「不会死亡（痢蛭）122」标记：跟水手 26 同一套口径 ----
+//   宿主活着 **而且** 他自己清醒 / 健康 / 没失去能力时才亮；中毒、醉酒、宿主死亡、
+//   相克失去能力都当场撤掉（规则：「当痢蛭醉酒或中毒时，宿主恢复健康」，他这段时间不再免死）。
+//   判定读的始终是 BOTC_LleechImmune（现算），标记只给说书人魔典和「按标记判免死」的路径看，
+//   所以标记没打上也不影响正确性，这里只负责让标记和实际状态一致。
+void BOTC_LleechSync () {
+    int q;
+    bool on;
+    bool changed;
+    changed = false;
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        on = g_tokOn[(((g_teller * 14) + q) * 256) + 122];
+        if (!on && !BOTC_HasAbility(q, 100)) {
+            continue;                      // 跟痢蛭无关的座位不动
+        }
+        if (BOTC_LleechImmune(q)) {
+            if (!on) {
+                g_tokOn[(((g_teller * 14) + q) * 256) + 122] = true;
+                changed = true;
+            }
+        }
+        else if (on) {
+            g_tokOn[(((g_teller * 14) + q) * 256) + 122] = false;
+            changed = true;
+            BOTC_PmStore(g_teller, "【痢蛭】" + BOTC_NameStr(q) + " 现在中毒 / 醉酒 / 失去能力，或宿主已死亡 → 撤掉「不会死亡（痢蛭）」标记。");
+        }
+    }
+    if (changed) {
+        BOTC_GrimRender(g_teller);
+    }
 }
 
 // ■ 水手（23）的「不会死亡（水手）」标记：他清醒、活着、在场就亮着；中毒 / 酒鬼 / 死了就撤掉。
@@ -49353,6 +49441,7 @@ void BOTC_XaanApply (int q) {
         }
     }
     BOTC_SailorSync();
+    BOTC_LleechSync();                 // 【痢蛭】全员中毒 → 痢蛭也中毒，免死跟着失效
     BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【限】第 " + IntToString(g_nightNum) + " 夜触发大限将至：所有镇民中毒到下一个黄昏。");
 }
@@ -49368,6 +49457,7 @@ void BOTC_XaanPoisonClear (string why) {
     }
     g_xaanPoisonOn = false;
     BOTC_SailorSync();
+    BOTC_LleechSync();                 // 【痢蛭】镇民恢复健康 → 免死标记重算
     BOTC_GrimRender(g_teller);
     BOTC_PmStore(g_teller, "【限】大限将至结束：所有镇民恢复健康（" + why + "）。");
 }
@@ -49761,8 +49851,10 @@ bool BOTC_BoomHasImmuneToken (int q) {
     // 【炸弹人爆炸·处决不死类 token 不生效】（用户 2026-12-06）：
     //   token 27「处决不死（魔鬼代言人）」/ 28「处决不死（和平主义者）」的能力是**只阻止处决**，
     //   炸弹人引爆属于能力导致的死亡，不再被这两个 token 拦下；其它真正的「不会死亡」类免死仍然生效。
-    // 保护 / 不会死亡 / 首次未死 / 维齐尔白天免死（僧侣 9 / 旅店老板 25 / 水手 26 / 弄臣 29 / 茶艺师 51 / 痢蛭 122 / 暴风捕手 133 / 维齐尔 166）。
-    return (g_tokOn[(((g_teller * 14) + q) * 256) + 9] || g_tokOn[(((g_teller * 14) + q) * 256) + 25] || g_tokOn[(((g_teller * 14) + q) * 256) + 26] || g_tokOn[(((g_teller * 14) + q) * 256) + 29] || g_tokOn[(((g_teller * 14) + q) * 256) + 51] || g_tokOn[(((g_teller * 14) + q) * 256) + 122] || g_tokOn[(((g_teller * 14) + q) * 256) + 133] || g_tokOn[(((g_teller * 14) + q) * 256) + 166]);
+    // 保护 / 不会死亡 / 首次未死 / 维齐尔白天免死（僧侣 9 / 旅店老板 25 / 水手 26 / 弄臣 29 / 茶艺师 51 / 痢蛭 / 暴风捕手 133 / 维齐尔 166）。
+    // 【痢蛭 122 不再按标记读】（用户 2026-12-16）：标记只是魔典提示，真的判免死一律走
+    //   BOTC_LleechImmune 现算 —— 痢蛭自己中毒 / 醉酒 / 宿主死亡时，这一爆必须能炸死他。
+    return (g_tokOn[(((g_teller * 14) + q) * 256) + 9] || g_tokOn[(((g_teller * 14) + q) * 256) + 25] || g_tokOn[(((g_teller * 14) + q) * 256) + 26] || g_tokOn[(((g_teller * 14) + q) * 256) + 29] || g_tokOn[(((g_teller * 14) + q) * 256) + 51] || BOTC_LleechImmune(q) || g_tokOn[(((g_teller * 14) + q) * 256) + 133] || g_tokOn[(((g_teller * 14) + q) * 256) + 166]);
 }
 
 void BOTC_BoomKeepOpen () {
@@ -54156,6 +54248,7 @@ void BOTC_WidowPoison (int q) {
     BOTC_SpyPeekEnd();                            // 看完这一眼就把魔典收回去
     BOTC_GrimRender(g_teller);
     BOTC_SailorSync();                            // 中毒状态变了：水手那条免死跟着刷新
+    BOTC_LleechSync();                            // 【痢蛭】中毒状态变了：免死标记跟着刷新
     BOTC_PmStore(g_teller, "【寡妇】" + BOTC_NameStr(p) + " 让 " + BOTC_NameStr(q) + " 中毒（一直挂到寡妇死亡/离场）。");
     // 【寡妇把自己毒了】（用户 2026-11-12）：她刚给自己挂上 96 → 现在已不清醒，
     //   按规则「中毒 / 醉酒的寡妇不会让善良玩家得知寡妇在场」，不弹告知窗口，也不提醒说书人。
@@ -54178,6 +54271,7 @@ void BOTC_WidowPoisonClear (string why) {
         g_tokOn[(((g_teller * 14) + g_widowPoison) * 256) + 96] = false;
         BOTC_GrimRender(g_teller);
         BOTC_SailorSync();
+        BOTC_LleechSync();                    // 【痢蛭】寡妇的中毒解除 → 免死标记跟着刷新
         BOTC_PmStore(g_teller, "【寡妇】" + BOTC_NameStr(g_widowPoison) + " 的中毒解除（" + why + "）。");
     }
     g_widowPoison = 0;
@@ -77188,6 +77282,15 @@ void BOTC_SkillConfirmCore (int p) {
             return;
         }
     }
+    // ■ 【痢蛭 / 疯子自认痢蛭 · 把自己选为宿主】（用户 2026-12-16）：不直接生效，先弹给说书人二次确认。
+    //   这里排在所有副作用之前（BOTC_GoonTouch / 告知选择 / 打标记都还没发生），所以拒绝时干干净净。
+    //   确认后由 BOTC_LleechSelfAskAnswer 置一次性 g_lleechAskPass 并重入本函数按原流程结算：
+    //   真痢蛭走「设置宿主」那条，疯子自认痢蛭仍然只打「被选择（疯子）」并告知真恶魔（不写 120 / 122）。
+    if (g_lleechAskPass != p && g_skillT1[p] == p && BOTC_LeechHostPickNow(p)) {
+        BOTC_LleechSelfAskOpen(p);
+        return;
+    }
+    g_lleechAskPass = 0;               // 一次性标记：到这儿就消费掉，不会残留到后续技能
     // 【莽夫（37）】（用户 2026-09-20 / 2026-11-13）：这次确认的夜间目标里有没有莽夫。
     //   放在这里（角色分支之前）才能覆盖所有用夜间技能选人的角色；此前这段被移走后漏了，
     //   普通恶魔 / 刺客选莽夫都不会让他醉酒。莽夫自己「今夜只算第一个」的保护在 BOTC_GoonTouch 里。
@@ -77309,29 +77412,9 @@ void BOTC_SkillConfirmCore (int p) {
             }
             else {
                 if (t >= 2 && t <= 13 && !BOTC_SeatDead(t)) {
-                    for (i = 2; i <= 13; i += 1) {
-                        g_tokOn[(((g_teller * 14) + i) * 256) + 120] = false;   // 旧宿主先收回，避免同时存在两个宿主
-                    }
-                    g_tokOn[(((g_teller * 14) + t) * 256) + 120] = true;      // 中毒（痢蛭）：宿主（无效时等同倒转放置）
-                    g_tokOn[(((g_teller * 14) + p) * 256) + 122] = true;      // 不会死亡（痢蛭）：宿主活着他不会死
-                    g_lleechHost = t;
-                    BOTC_GrimRender(g_teller);
-                    if (BOTC_ActingIsFirstNight(p)) {
-                        BOTC_PmStore(g_teller, "【痢蛭】" + BOTC_NameStr(p) + " 首夜选了 " + BOTC_NameStr(t) + " 当宿主（他自己暂时不会死亡）。");
-                    }
-                    else {
-                        // 【中途被创造的痢蛭】（用户 2026-11-13，官方「进场能力」口径）：
-                        //   一进场就先补选宿主，这一夜不再额外刀人。
-                        BOTC_PmStore(g_teller, "【痢蛭】" + BOTC_NameStr(p) + " 是中途成为痢蛭的（此前没有宿主）→ 按进场能力先选宿主：" + BOTC_NameStr(t) + "（他自己暂时不会死亡）。");
-                    }
-                    if (!BOTC_SkillWorks(p)) {
-                        BOTC_PmStore(g_teller, "【痢蛭】他这次中毒 / 酒鬼 → 「中毒（痢蛭）」按倒转口径放置：现在没有任何效果；他恢复清醒健康后，" + BOTC_NameStr(t) + " 仍然会成为宿主。");
-                    }
-                    else {
-                        if (BOTC_SeatRealRole(t) == 11 || BOTC_SeatRealRole(t) == 37) {
-                            BOTC_PmStore(g_teller, "【痢蛭】" + BOTC_NameStr(t) + " 是士兵 / 莽夫 → 不会因痢蛭而中毒，「中毒（痢蛭）」按倒转口径放置（没有效果）；但" + BOTC_NameStr(t) + " 死亡时痢蛭仍会跟着死亡。");
-                        }
-                    }
+                    // 【把自己选为宿主】的二次确认在函数开头统一拦掉了（BOTC_LeechHostPickNow），
+                    //   走到这里说明要么选的不是自己，要么说书人已经确认过（g_lleechAskPass）。
+                    BOTC_LleechSetHost(p, t);
                 }
             }
         }
@@ -79981,6 +80064,138 @@ void BOTC_HagAskAnswer (int ans) {
     }
 }
 
+// 这一次确认算不算「选宿主」：真痢蛭（首夜 / 中途被创造首次）和疯子自认痢蛭（首夜）都算。
+//   疯子那边只看首夜：他那张「痢蛭」牌首夜的这一选就是选宿主，之后每夜按刀人。
+bool BOTC_LeechHostPickNow (int p) {
+    if (p < 2 || p > 13 || BOTC_SeatDead(p)) {
+        return false;
+    }
+    if (BOTC_ActRoleOf(p) != 100) {
+        return false;
+    }
+    if (g_tokOn[(((g_teller * 14) + p) * 256) + 18]) {
+        return false;                      // 【相克 · 痢蛭 × 主谋】已失去能力：这一选本来就不生效
+    }
+    if (BOTC_IsLunatic(p)) {
+        return BOTC_ActingIsFirstNight(p);
+    }
+    return BOTC_LleechHostMode(p);
+}
+
+// ■ 【痢蛭（100）· 把自己选为宿主 → 说书人二次确认】（用户 2026-12-16）
+//   官方允许痢蛭把自己当宿主，但这一选会让他自己中毒、免死跟着失效，属于容易点错的高影响操作：
+//   不直接生效，先弹给说书人确认。确认 = 按现有流程设置宿主；拒绝 = 什么都不留，回到他重新选目标。
+//   待确认状态只有 g_lleechAskP 一处（0 = 没有），不另造宿主记录：确认前绝不写 120 / 122 / g_lleechHost。
+void BOTC_BuildLleechSelfAsk () {
+    DialogCreate(684, 153, c_anchorRight, 185, -70, false);
+    g_lleechAskDlg = DialogLastCreated();
+    DialogSetVisible(g_lleechAskDlg, PlayerGroupAll(), false);
+    g_lleechAskTitle = BOTC_NewLabel(g_lleechAskDlg, 666, 44, 18, 13, StringToText("【痢蛭】确认选自己当宿主？"));
+    libNtve_gf_SetDialogItemStyle(g_lleechAskTitle, g_nomBigStyle, PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_lleechAskTitle, false, PlayerGroupAll());
+    g_lleechAskYes = BOTC_NewButton(g_lleechAskDlg, 306, 50, 27, 81, "是：确认这样选");
+    g_lleechAskNo = BOTC_NewButton(g_lleechAskDlg, 306, 50, 351, 81, "否：让他重选");
+    DialogControlSetVisible(g_lleechAskYes, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_lleechAskNo, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_lleechAskYes, PlayerGroupSingle(g_teller), true);
+    DialogControlSetVisible(g_lleechAskNo, PlayerGroupSingle(g_teller), true);
+}
+
+// 把 t 设为痢蛭 p 的宿主：收回旧宿主 → 打「中毒（痢蛭）120」和「不会死亡（痢蛭）122」→ 写日志。
+//   正常流程和「自己选自己 → 说书人确认」共用这一条路径，语义完全一致。
+void BOTC_LleechSetHost (int p, int t) {
+    int i;
+    if (p < 2 || p > 13 || t < 2 || t > 13 || BOTC_SeatDead(t)) {
+        return;
+    }
+    for (i = 2; i <= 13; i += 1) {
+        g_tokOn[(((g_teller * 14) + i) * 256) + 120] = false;   // 旧宿主先收回，避免同时存在两个宿主
+    }
+    g_tokOn[(((g_teller * 14) + t) * 256) + 120] = true;      // 中毒（痢蛭）：宿主（无效时等同倒转放置）
+    g_tokOn[(((g_teller * 14) + p) * 256) + 122] = true;      // 不会死亡（痢蛭）：宿主活着他不会死
+    g_lleechHost = t;
+    BOTC_GrimRender(g_teller);
+    if (BOTC_ActingIsFirstNight(p)) {
+        BOTC_PmStore(g_teller, "【痢蛭】" + BOTC_NameStr(p) + " 首夜选了 " + BOTC_NameStr(t) + " 当宿主（他自己暂时不会死亡）。");
+    }
+    else {
+        // 【中途被创造的痢蛭】（用户 2026-11-13，官方「进场能力」口径）：
+        //   一进场就先补选宿主，这一夜不再额外刀人。
+        BOTC_PmStore(g_teller, "【痢蛭】" + BOTC_NameStr(p) + " 是中途成为痢蛭的（此前没有宿主）→ 按进场能力先选宿主：" + BOTC_NameStr(t) + "（他自己暂时不会死亡）。");
+    }
+    if (!BOTC_SkillWorks(p)) {
+        BOTC_PmStore(g_teller, "【痢蛭】他这次中毒 / 酒鬼 → 「中毒（痢蛭）」按倒转口径放置：现在没有任何效果；他恢复清醒健康后，" + BOTC_NameStr(t) + " 仍然会成为宿主。");
+    }
+    else {
+        if (BOTC_SeatRealRole(t) == 11 || BOTC_SeatRealRole(t) == 37) {
+            BOTC_PmStore(g_teller, "【痢蛭】" + BOTC_NameStr(t) + " 是士兵 / 莽夫 → 不会因痢蛭而中毒，「中毒（痢蛭）」按倒转口径放置（没有效果）；但" + BOTC_NameStr(t) + " 死亡时痢蛭仍会跟着死亡。");
+        }
+    }
+}
+
+// 弹出确认框：只记录「谁的这一次选择在等确认」，同时把他自己的技能面板收起，避免重复提交。
+void BOTC_LleechSelfAskOpen (int p) {
+    if (p < 2 || p > 13) {
+        return;
+    }
+    g_lleechAskP = p;
+    libNtve_gf_SetDialogItemText(g_lleechAskTitle, StringToText("【痢蛭】") + StringToText(BOTC_NameStr(p)) + StringToText(" 把自己选成了宿主。确认 = 按现有流程结算这一次选择；拒绝 = 回到他重新选择目标（可再选自己，会再确认）。是否确认？"), PlayerGroupSingle(g_teller));
+    DialogControlSetVisible(g_lleechAskYes, PlayerGroupSingle(g_teller), true);
+    DialogControlSetVisible(g_lleechAskNo, PlayerGroupSingle(g_teller), true);
+    DialogSetVisible(g_lleechAskDlg, PlayerGroupSingle(g_teller), true);
+    g_skillPicking[p] = false;
+    DialogSetVisible(g_skillDlg[p], PlayerGroupSingle(g_who[p]), false);
+    BOTC_SkillBtnRender();
+    BOTC_PmStore(g_teller, "【痢蛭】" + BOTC_NameStr(p) + " 把自己选为宿主 → 等他确认（确认 = 按现有流程结算 / 拒绝 = 让他重选）。");
+}
+
+// 说书人的二次确认：1 = 确认（按现有流程结算）/ 0 = 拒绝（什么都不留，回到他重选）
+//   真痢蛭和疯子自认痢蛭共用：确认后置一次性 g_lleechAskPass 重入 BOTC_SkillConfirmCore，
+//   由原来的分支决定「设置宿主」还是「疯子那一路（只打被选择 / 告知真恶魔）」，不另造结算。
+void BOTC_LleechSelfAskAnswer (int ans) {
+    int p;
+    if (g_lleechAskP < 2 || g_lleechAskP > 13) {
+        g_lleechAskP = 0;
+        g_lleechAskPass = 0;
+        if (g_lleechAskDlg != 0) {
+            DialogSetVisible(g_lleechAskDlg, PlayerGroupSingle(g_teller), false);
+        }
+        return;
+    }
+    p = g_lleechAskP;
+    g_lleechAskP = 0;
+    DialogSetVisible(g_lleechAskDlg, PlayerGroupSingle(g_teller), false);
+    // 等确认期间他可能已经死了 / 换身份 / 换座 / 失去能力：一律按拒绝处理，不留宿主记录
+    if (!BOTC_LeechHostPickNow(p)) {
+        g_lleechAskPass = 0;
+        BOTC_PmStore(g_teller, "【痢蛭】" + BOTC_NameStr(p) + " 的「把自己选为宿主」确认已失效（他已不在场 / 已死 / 已不是痢蛭）→ 不设置宿主。");
+        return;
+    }
+    if (ans > 0) {
+        BOTC_PmStore(g_teller, "【痢蛭】说书人确认 " + BOTC_NameStr(p) + " 把自己选为宿主 → 按现有流程结算。");
+        g_lleechAskPass = p;               // 一次性：重入时跳过确认分支
+        BOTC_SkillConfirmCore(p);
+        g_lleechAskPass = 0;               // 兜底：分支提前 return 也不会残留
+        return;
+    }
+    // 拒绝：不写 120 / 122 / g_lleechHost，也不消耗这一夜的选择 —— 重新打开面板让他再选（仍可选自己，仍会再确认）
+    g_lleechAskPass = 0;
+    BOTC_PmStore(g_teller, "【痢蛭】说书人拒绝 " + BOTC_NameStr(p) + " 把自己选为宿主 → 他需要重新选择目标（没有留下任何宿主记录）。");
+    BOTC_SkillOpen(p);
+}
+
+// 撤回待确认状态：第二局、换座、切阶段、中途取消都走这里，保证不残留。
+void BOTC_LleechSelfAskClose () {
+    if (g_lleechAskP >= 2 && g_lleechAskP <= 13) {
+        BOTC_PmStore(g_teller, "【痢蛭】" + BOTC_NameStr(g_lleechAskP) + " 的「把自己选为宿主」确认已取消（没有留下任何宿主记录）。");
+    }
+    g_lleechAskP = 0;
+    g_lleechAskPass = 0;
+    if (g_lleechAskDlg != 0) {
+        DialogSetVisible(g_lleechAskDlg, PlayerGroupAll(), false);
+    }
+}
+
 // 理发师交换：把「今晚理发」标记撤掉、恢复状态
 void BOTC_DamselBarberClear () {
     if (g_barberSeat >= 2 && g_barberSeat <= 13) {
@@ -81275,6 +81490,7 @@ void BOTC_DrunkPickApply (int side) {
         g_tokOn[(((g_teller * 14) + pick) * 256) + 59] = true;      // 醉酒（水手）
         g_sailorDrunk = pick;
         BOTC_SailorSync();
+        BOTC_LleechSync();                 // 【痢蛭】醉酒落点变了 → 免死标记跟着刷新
     }
     if (k == 1) {
         if (g_nightDrunk >= 2 && g_nightDrunk != pick) {
@@ -82044,6 +82260,7 @@ void BOTC_DawnResolveCore () {
         g_dawnQN = g_dawnQN + 1;
     }
     BOTC_SailorSync();
+    BOTC_LleechSync();            // 【痢蛭】天亮重算「不会死亡（痢蛭）」
     BOTC_TeaLadySync();           // 茶艺师（32）：天亮重新算一次
     // 主谋（42）：加时那一天到了 ---- 这一天的处决决定胜负
     if (g_mmExtra && !g_mmArmed && !g_mmDone) {
@@ -82140,6 +82357,7 @@ void BOTC_DawnRevealCore (int q, int kind) {
         BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：" + BOTC_NameStr(q) + " 复活 ----");
         BOTC_PmStore(g_teller, "【天亮】" + BOTC_NameStr(q) + " 带着「复活」标记 → 自动复活。");
         BOTC_SailorSync();
+        BOTC_LleechSync();            // 【痢蛭】有人复活 → 宿主可能回来，免死标记重算
         BOTC_TeaLadySync();
         return;
     }
@@ -82245,6 +82463,7 @@ void BOTC_PoisonClearSource (int src, string why) {
         g_tokOn[(((g_teller * 14) + tgt) * 256) + 7] = false;
         BOTC_GrimRender(g_teller);
         BOTC_SailorSync();         // 中毒状态变了：水手的「不会死亡」标记跟着刷新
+        BOTC_LleechSync();         // 中毒状态变了：痢蛭的「不会死亡」标记跟着刷新
     }
 }
 
@@ -82332,6 +82551,7 @@ void BOTC_DuskResolve () {
         }
     }
     BOTC_SailorSync();
+    BOTC_LleechSync();            // 【痢蛭】黄昏重算「不会死亡（痢蛭）」
     BOTC_TeaLadySync();           // 茶艺师（32）：黄昏重新算一次
     // 主谋（42）：加时这一天没人被处决 → 解除武装，按原本规则判（恶魔已死 → 善良胜）
     if (g_mmArmed && !g_gameOver) {
@@ -86118,6 +86338,7 @@ void BOTC_SeatChangeUiCancel () {
     g_hagAskWho = 0;
     g_hagAskRole = 0;
     g_hagAskActor = 0;
+    BOTC_LleechSelfAskClose();          // 【痢蛭】换座位取消不残留「把自己选为宿主」的待确认状态
     // ② 说书人正在点的座位模式：换座位 / 踢人 / 邀请 / 伪造魔典 / 处决 / 死亡
     //   换座位的选择状态直接清空，不走 BOTC_SwapCancelAll()：调用点还要用 g_swapPickBy
     //   给发起人发「换位完成」的确认，这里不能让它再补一句「换座位已经关闭了…这一按取消」。
@@ -87467,6 +87688,10 @@ void BOTC_SeatSwap (int x, int y) {
         g_brewAskTarget == x || g_brewAskTarget == y)) {
         BOTC_BrewerWakeClose(g_brewAskTarget);
     }
+    // 【痢蛭 · 把自己选为宿主】换位牵涉到待确认的座位 → 直接撤回，换完让他重新选（不残留旧格子的状态）
+    if (g_lleechAskP >= 2 && g_lleechAskP <= 13 && (g_lleechAskP == x || g_lleechAskP == y)) {
+        BOTC_LleechSelfAskClose();
+    }
     BOTC_BrewerRecClear(x);
     BOTC_BrewerRecClear(y);
     // 【换位前冻结双方原始「座位 + 名字」】（用户 2026-11-15）：播报 / 留档都用换位前的人，
@@ -87597,6 +87822,8 @@ void BOTC_TellerHandover (int p, int seat) {
     // 【说书人也带名字】（用户 2026-11-15）：改用固定显示名，播报里不再只写「说书人」。
     nOld = BOTC_FixedPlayerName(posOld);
     nNew = BOTC_FixedPlayerName(seat);
+    // 【痢蛭 · 把自己选为宿主】换说书人同样会重排「谁是哪个座位」→ 撤回待确认，不残留旧格子的状态
+    BOTC_LleechSelfAskClose();
     BOTC_SwapOwnShownCapture();    // 【换位前】记下谁本来就看得见自己的身份（用户 2026-11-07）
     // ① 魔典「谁看到什么」的矩阵。⚠【行列是两套坐标系】（用户 2026-10-07 报「第二次换位就乱」）：
     //    · **行 = 观察者 = 物理座位**（谁知道什么）→ 老说书人 old 与 新说书人 newSeat 两行对调，
@@ -108330,6 +108557,7 @@ void BOTC_OpeningMarkSync () {
     }
     // 水手 / 弄臣 / 茶艺师：常驻免死标记
     BOTC_SailorSync();
+    BOTC_LleechSync();            // 【痢蛭】开局同步「不会死亡（痢蛭）」
     BOTC_TeaLadySync();
     BOTC_FoolSync();
     // 酒保：正式开局这一刻指定邻近善良玩家醉酒
@@ -116155,6 +116383,7 @@ void BOTC_Init () {
     BOTC_BuildBarberAsk();      // 【理发师】恶魔与死者互换确认框（用户 2026-11-10）
     BOTC_BuildCultChoice();     // 【异教领袖（106）】夜间改阵营弹窗（用户 2026-11-07）
     BOTC_BuildHagAsk();         // 【麻脸巫婆】跨阵营改造二次确认框（用户 2026-11-03）
+    BOTC_BuildLleechSelfAsk();  // 【痢蛭】把自己选为宿主 → 说书人二次确认框（用户 2026-12-16）
     BOTC_BuildPsyRps();         // 【精神病患者】处决猜拳：石头 / 剪刀 / 布（用户 2026-11-03）
     BOTC_BuildShugenja();       // 【修行者（114）】说书人两选一面板（用户 2026-10-16）
     BOTC_BuildGambleDecide();   // 【赌徒】说书人「死亡 / 存活」面板（用户 2026-11-01）
