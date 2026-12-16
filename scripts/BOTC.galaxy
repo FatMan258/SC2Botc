@@ -3148,8 +3148,8 @@ int[256]     g_tokRole;         // 【角色专属 token】这个 token 是哪�
                                 //   用户 2026-09-19：token 绑定角色 ---- 只有「带来它的那个角色」在场时才列出来
 int[256]     g_tokIconCtl;      // 格子里的图标（复用已有的身份图）
 int[256]     g_tokLbl;          // 图标下面那一行小字
-int         g_tokClear;
-int         g_tokClose;
+int         g_tokClear;         // 底部第 8 个按钮【清除全部】（t = 7）
+int         g_tokClose;         // 底部第 9 个按钮【关闭】（t = 8）：顶部不再放关闭按钮（用户 2026-12-12）
 // 【token 面板分页】（用户 2026-09-20）：一页 5 行 = 35 格
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 int[14]     g_tokPage;      // 每个玩家自己翻到第几页
@@ -3159,7 +3159,8 @@ int         g_tokPageLbl;
 int[14]     g_tokWho;
 // 【快速找 token】：筛选、搜索词和最近使用都按观察者保存，不能互相覆盖
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
-int[14]     g_tokFilter;       // 0 常用 / 1..4 镇民到恶魔 / 5 传奇及其他 / 6 已标记 / 7 全部
+int[14]     g_tokFilter;       // 7 全部 / 1..4 镇民到恶魔 / 5 其他 / 6 已标记
+                                //   原「常用」筛选（0）已无按钮，重开局重置为 7；0 仅作旧值兜底
 // [PLAYER] 按物理玩家/客户端记，不随换座位对调
 string[14]  g_tokFind;
 int[14]     g_tokFindWait;
@@ -4674,6 +4675,7 @@ void   BOTC_BvReset ();
 void   BOTC_BvApply ();
 int    BOTC_BoardTopVotes ();
 bool   BOTC_TokClick (int p, int c);
+int    BOTC_TokTabFilter (int i);   // 底部筛选按钮第 i 格 → 筛选值（0 格为「全部」）
 void   BOTC_TokOpen (int ob, int who);
 void   BOTC_TokRender (int ob);
 void   BOTC_TokToggle (int ob, int idx);
@@ -12417,9 +12419,9 @@ bool BOTC_TokClick (int p, int c) {
         BOTC_TokRender(p);
         return true;
     }
-    for (q = 0; q < 8; q += 1) {
+    for (q = 0; q < 7; q += 1) {
         if (c == g_tokTabBtn[q]) {
-            g_tokFilter[p] = q;
+            g_tokFilter[p] = BOTC_TokTabFilter(q);     // 0 格 = 全部，其余 1..6（「常用」已删除）
             g_tokPage[p] = 1;
             BOTC_TokRender(p);
             return true;
@@ -33688,7 +33690,7 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
         g_pickWho[i] = 0;
         g_tokWho[i] = 0;
         g_tokPage[i] = 1;
-        g_tokFilter[i] = 0;
+        g_tokFilter[i] = 7;     // 【默认「全部」】：原「常用」按钮已删除，开局默认停在全部
         g_tokFind[i] = "";
         g_tokFindWait[i] = 0;
         g_tokRecentN[i] = 0;
@@ -38548,12 +38550,14 @@ void BOTC_BuildPick () {
 // token 面板：一格 = 透明按钮 + 图标 + 下面一行小字
 //   图标 = 由身份图缩出来的 48×48 小图（botc_tkNN.dds）---- 星际的图片控件不缩放、只裁剪，
 //   所以控件尺寸必须和图片尺寸对齐（拿 128×128 的身份图塞小格子只会显示一小块）
+// 【底部筛选按钮名】（用户 2026-12-12）：删除「常用」，q 是筛选值不是按钮序号：
+//   1..4 镇民 / 外来者 / 爪牙 / 恶魔，5 其他，6 已标记，7 全部
 string BOTC_TokTabName (int q) {
     if (q == 1) {
         return "镇民";
     }
     if (q == 2) {
-        return "外来";
+        return "外来者";
     }
     if (q == 3) {
         return "爪牙";
@@ -38567,24 +38571,35 @@ string BOTC_TokTabName (int q) {
     if (q == 6) {
         return "已标记";
     }
-    if (q == 7) {
-        return "全部";
+    return "全部";
+}
+
+// 底部第 i 格筛选按钮对应的筛选值：第 1 格（i = 0）是「全部」，其余 1..6 依次
+//   镇民 / 外来者 / 爪牙 / 恶魔 / 其他 / 已标记；建面板、点击分发和选中态刷新共用这一份映射
+int BOTC_TokTabFilter (int i) {
+    if (i <= 0) {
+        return 7;
     }
-    return "常用";
+    return i;
 }
 
 void BOTC_BuildTok () {
     int t;
+    int q;
+    int bw;
+    int bx;
+    int slack;
     DialogCreate(1320, 640, c_anchorRight, 150, -70, false);      // token 面板：一页 5 行（35 格），多的翻页（用户 2026-09-20）
     //   【弹窗放大、格子还原】（用户 2026-12-12）：弹窗加宽到 1320 但格子恢复原 83×83，
-    //     网格在宽弹窗内水平居中；「清空搜索」和「【已标记】」按钮加宽，避免文字省略号
+    //     网格在宽弹窗内水平居中；「清空搜索」按钮加宽，避免文字省略号
     g_tokDlg = DialogLastCreated();
     DialogSetVisible(g_tokDlg, PlayerGroupAll(), false);
     g_tokTitle = BOTC_NewLabel(g_tokDlg, 500, 34, 16, 8, StringToText("添加 token"));
     BOTC_NewLabel(g_tokDlg, 110, 34, 590, 10, StringToText("搜索 token"));
     g_tokFindEdit = BOTC_NewEdit(g_tokDlg, 300, 44, 700, 5);
     g_tokFindClear = BOTC_NewButton(g_tokDlg, 130, 34, 1015, 8, "清空搜索");
-    g_tokClose = BOTC_NewButton(g_tokDlg, 100, 34, 1160, 8, "关闭");
+    // 【顶部不再放关闭】（用户 2026-12-12）：关闭按钮移到底部最末位，顶部这一行只留标题、搜索框和
+    //   【清空搜索】；原来右上角那个 100×34 的关闭按钮整块删掉，不留占位控件、也不留透明热区。
     for (t = 1; t <= 13; t += 1) {
         g_tokFind[t] = "";
     }
@@ -38609,9 +38624,26 @@ void BOTC_BuildTok () {
     g_tokPageLbl = BOTC_NewLabel(g_tokDlg, 600, 34, 250, 512, StringToText("第 1 / 1 页"));
     libNtve_gf_SetDialogItemStyle(g_tokPageLbl, "ModLeftSize16", PlayerGroupAll());
     libNtve_gf_SetDialogItemAcceptMouse(g_tokPageLbl, false, PlayerGroupAll());
-    g_tokClear = BOTC_NewButton(g_tokDlg, 200, 36, 14, 562, "清除全部");
-    for (t = 0; t < 8; t += 1) {
-        g_tokTabBtn[t] = BOTC_NewButton(g_tokDlg, 132, 36, 224 + t * 136, 562, BOTC_TokTabName(t));
+    // 【底部一排 9 个按钮统一算宽】（用户 2026-12-12）：从左到右依次是
+    //   全部 / 镇民 / 外来者 / 爪牙 / 恶魔 / 其他 / 已标记 / 清除全部 / 关闭；「常用」筛选按钮删除。
+    //   宽度和起点按弹窗宽 1320、左右各留 14 的边距、按钮间 8 像素间隔一次算出：
+    //   1292 - 8×8 = 1228，9 等分每格 136，剩 4 像素左右各分 2，所以起点是 16。
+    //   行高 36，底边 562 + 36 = 598，与翻页行（512..546）留 16 像素间隔，互不重叠。
+    q = 9;
+    bw = ((1320 - 28) - ((q - 1) * 8)) / q;
+    slack = ((1320 - 28) - ((q - 1) * 8)) - (bw * q);
+    bx = 14 + (slack / 2);
+    for (t = 0; t < q; t += 1) {
+        if (t == 7) {
+            g_tokClear = BOTC_NewButton(g_tokDlg, bw, 36, bx, 562, "清除全部");
+        }
+        else if (t == 8) {
+            g_tokClose = BOTC_NewButton(g_tokDlg, bw, 36, bx, 562, "关闭");
+        }
+        else {
+            g_tokTabBtn[t] = BOTC_NewButton(g_tokDlg, bw, 36, bx, 562, BOTC_TokTabName(BOTC_TokTabFilter(t)));
+        }
+        bx = (bx + bw) + 8;
     }
 }
 
@@ -107280,6 +107312,7 @@ void BOTC_TokRender (int ob) {
     int oi;
     int n;
     int k;
+    int q;
     int total;
     int pages;
     int page;
@@ -107379,9 +107412,11 @@ void BOTC_TokRender (int ob) {
         k = k + 1;
     }
     // 页码、匹配数量和空结果提示；分类按钮的选中态按当前观察者单独刷新
-    for (n = 0; n < 8; n += 1) {
-        s = BOTC_TokTabName(n);
-        if (n == g_tokFilter[ob]) {
+    //   底部第 0 格是「全部」（筛选值 7），1..6 依次对应镇民..已标记；「常用」按钮已删除
+    for (n = 0; n < 7; n += 1) {
+        q = BOTC_TokTabFilter(n);
+        s = BOTC_TokTabName(q);
+        if (q == g_tokFilter[ob]) {
             s = "【" + s + "】";
         }
         libNtve_gf_SetDialogItemText(g_tokTabBtn[n], StringToText(s), PlayerGroupSingle(ob));
@@ -107433,7 +107468,7 @@ void BOTC_TokFindTick (int ob) {
     }
     g_tokFindWait[ob] = 0;
     if (g_tokFind[ob] == "" && s != "" && g_tokFilter[ob] == 0) {
-        g_tokFilter[ob] = 7;       // 第一次输入关键词时从「常用」自动切到「全部」，避免搜不到
+        g_tokFilter[ob] = 7;       // 旧状态兜底：筛选值还是 0（已删除的「常用」）时切到「全部」，避免搜不到
     }
     g_tokFind[ob] = s;
     g_tokPage[ob] = 1;
