@@ -1562,6 +1562,19 @@ class MergeRegressionTests(unittest.TestCase):
         self.assertNotIn("g_kingFakeSeat", king_step)
         self.assertIn("BOTC_KingTellStep(stepOrd)", source)
 
+        # 恶魔信息（第 17 位）与提线木偶（第 19 位）必须各占一次「唤醒下一个」，不能顺手一起发。
+        evil = source[
+            source.index("bool BOTC_AutoWakeEvilStep () {") :
+            source.index("bool BOTC_WakeSkipNow (int q) {")
+        ]
+        demon_step = evil[evil.index("// 第 17 位恶魔信息") : evil.index("// g_evilStep == 4：")]
+        self.assertIn("BOTC_SendFirstNightDemonInfo();", demon_step)
+        self.assertIn("BOTC_ActorRecognize();", demon_step)
+        self.assertIn("return true;", demon_step)
+        self.assertNotIn("continue;", demon_step)
+        marion_step = evil[evil.index("// g_evilStep == 4：") :]
+        self.assertIn("BOTC_SendFirstNightMarionetteInfo();", marion_step)
+
         # 堤丰之首不进复活归类，而是在夜序入口统一排除（首夜、其他夜晚都不唤醒）。
         self.assertNotIn("r == 111", restored)
         y111 = night_order.index("if (r == 111) {")
