@@ -47,7 +47,14 @@
 - 【回归 · 痢蛭 / 疯子】`tools/tests/test_tools.py` 新增 `LleechLunaticRegressionTests`（5 个用例）：宿主死亡后恢复才结算、宿主离场按宿主死亡结算、痢蛭中毒 / 醉酒期间不被任何免死拦住（含炸弹人入口）、宿主中毒 / 醉酒不影响痢蛭、疯子首夜信息与自认哪只恶魔无关。
 - 【角色规格】`roles/role_100_lleech.json` 补 `BOTC_LleechSync` 与宿主离场结算说明，`120` 的移除时机改为“宿主死亡后保留、作为宿主已死记录”；`roles/role_038_lunatic.json` 补“自认痢蛭与自认普卡同格式”的效果与验收条目。
 - 【文档】`docs/agents/game-flow.md` 补两段：痢蛭免死按能力现算、`122` 由 `BOTC_LleechSync()` 同步、宿主离场同样结算；疯子夜间选择只按“疯子选择了谁”发送，不区分自认恶魔。
+### 角色与机制
+- 【开局前可放阵营 token · 首夜提醒阵营已改变】游戏正式开始前，说书人现在可以给玩家打「善良（14）/ 邪恶（15）」：`BOTC_TokToggleAt()` 的开局前白名单从「认知偏差 + 天使庇护」扩到这两枚，身份面板的善良 / 邪恶勾选（`BOTC_PickApplyAlign()`）写的是同一对 token，一起纳入。判定基准是角色的固有阵营（`BOTC_RoleAlign(BOTC_SeatTrueRole(格))`：镇民 / 外来者善良，爪牙 / 恶魔邪恶；传奇 / 奇遇仍按 `g_roleAlign` 现有定义，未接入角色的空槽为 -1 不适用）。只有真身阵营真的翻转（爪牙 / 恶魔被标善良、镇民 / 外来者被标邪恶）才在首夜私聊提醒一次，本来就一致的不打扰；提醒文案不写原角色，玩家无法反推自己原本的身份。
+- 【首夜提醒沿用通用「阵营转变」提示】首夜这条提醒不再单独维护专属文案：新增 `BOTC_AlignTellSeat()`，说书人手动打 / 撤阵营 token 与首夜提醒共用同一个入口；玩家侧文案走 `BOTC_TellAlignChange()` → `BOTC_InfoAlignLine()`（与狐媚娘、莽夫等 14 处「你的阵营转变为…」同一模板），说书人回执仍由 `BOTC_PmStore()` 写【阵营转变】前缀，玩家收到的话术与中途改阵营时完全一致。
+- 【开局前不放任何玩家私聊】正式开局前的阵营标记只写 `g_alignFlipPend[物理玩家]` 记账（`BOTC_AlignFlipPendMark()`），一条玩家私聊都不发；提醒由 `BOTC_GameStartGo()` → `BOTC_FirstNightMarkerSetup()` → `BOTC_AlignTokenFirstNightNotice()` 在首夜发出，发完立即清零，同一次首夜只提醒一次。撤掉 token / 改回一致阵营会把记账清回；`BOTC_ResetGameVars()` 与 `BOTC_GrimClearAllRows()`（第二局、取消正式开始、换板子）都会清零。
+- 【阵营 token 影响链路已确认接通】`BOTC_SeatAlign()` 先读「邪恶（15）/ 善良（14）」token，`BOTC_WinAlignOf()`、`BOTC_EvilTotalAll()`、`BOTC_HolySoulBlocks()` 以及各类查验都走它，阵营 token 不是纯展示；戏子（169）在场时善良基础阵营不吃「邪恶」token 的既有例外保持不变。
 
+### 界面与操作
+- 【身份标记弹窗 · 底部按钮改「关闭」】点座位看 / 改身份的弹窗（`BOTC_PickOpen()`，即 `BOTC_PickFilter()` 里 `g_pickMode[p] == 0` 的分支）底部按钮文案由「取消」改为「关闭」，只改文案，位置、点击处理与其它按钮都不变；技能选角等其它模式仍显示【取消】，变脸师模式的【永久失去】不受影响。
 ## 2026-12-15
 
 ### 角色与机制

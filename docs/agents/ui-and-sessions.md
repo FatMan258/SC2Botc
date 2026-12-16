@@ -154,6 +154,14 @@
 - 说书人格（格 1）只显示系统自动放置的 token（最多 3 个），不提供【＋】入口；
   `BOTC_TokOpen()` / `BOTC_TokToggleAt()` 对 `who < 2` 一律忽略，任何玩家都不能手动
   给说书人格打 / 撤 token。
+- 身份标记面板（`BOTC_PickOpen()`，即 `g_pickMode[p] == 0` 的那张网格）底部按钮文案是【关闭】，
+  只负责关掉面板；其余技能选角模式（`BOTC_PickFilter()` 的 else 分支）仍是【取消】。
+  改文案不得改动按钮位置、点击处理或其它按钮。
+- 游戏正式开始前，说书人【token 面板】只放行认知偏差（8 / 49 / 118 / 140）、天使「庇护」（220）
+  和阵营（善良 14 / 邪恶 15）；其余常驻标记留到 `BOTC_OpeningMarkSync()` 结算。
+  开局前打 / 撤阵营 token 只写 `g_alignFlipPend[物理玩家]` 记账，不给任何人发玩家私聊，
+  提醒统一在首夜由 `BOTC_AlignTokenFirstNightNotice()` 发出（见 game-flow.md 第 3 节）。
+  身份面板的善良 / 邪恶勾选（`BOTC_PickApplyAlign()`）写的是同一对 token，同样只记账。
 - 非说书人不得修改自己座位的角色标记（拦截位于 `BOTC_PickOpen()`）；
   但可以给自己座位标记 token，`BOTC_TokToggleAt()` 不再拦截“给自己”。
 - 玩家正在技能面板选目标期间（`g_skillPicking[格]` 为真）同样禁止修改角色标记和 token；
