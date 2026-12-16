@@ -706,6 +706,13 @@ LONG_TERM_GUARD_RULES = (
         r"BOTC_MaidWokeOne\s*\(\s*g_skillT1\s*\[\s*seat\s*\]\s*\)",
         r"BOTC_MaidWokeOne\s*\(\s*g_skillT2\s*\[\s*seat\s*\]\s*\)",
     ),
+    # 【神谕者（53）× 活尸】（2026-12-17）：BOTC_SeatDead() 对来源有效的活尸返回假，
+    #   神谕者的死亡人数必须补判活尸 token；邪恶人数按真实阵营（BOTC_SeatAlign）统计。
+    (
+        "BOTC_TrueNumAns",
+        r"!BOTC_SeatDead\s*\(\s*i\s*\)\s*&&\s*!BOTC_LiveCorpseTokOn\s*\(\s*i\s*\)",
+        r"BOTC_SeatAlign\s*\(\s*i\s*\)\s*==\s*1",
+    ),
 )
 
 

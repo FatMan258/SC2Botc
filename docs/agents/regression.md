@@ -11,7 +11,7 @@
 | 检查函数 | 自动守住的不变量 |
 | --- | --- |
 | `find_static_text_initialization_errors()` | `g_tipLine`、`g_wikiLine`、`g_artLine` 不得在静态表初始化时批量调用 `StringToText()`；使用处按需转换。 |
-| `find_guard_order_regression_errors()` | `BOTC_WakeApply()` 必须先 `BOTC_WakeActionPanelsClose(q)` 再清除 `g_awake[q]`；`BOTC_WinRestart()` 必须先 `BOTC_ClearLeftSeats()` 再 `BOTC_GameStartCancel()`；`BOTC_CustomSyncBoardRoles()` 必须保留 `BOTC_CustomRoleVisible(r)` 过滤；`BOTC_MaidWokeOne()` 必须先用 `BOTC_LiveCorpseTokOn(q)` 提前返回 0 再读 `g_wokeTonight[q]`；`BOTC_LiveCorpseTokOn()` 必须同时检查活尸 token 148 与 192；`BOTC_TrueNumAns()` 的侍女分支必须两名目标都走 `BOTC_MaidWokeOne()`。 |
+| `find_guard_order_regression_errors()` | `BOTC_WakeApply()` 必须先 `BOTC_WakeActionPanelsClose(q)` 再清除 `g_awake[q]`；`BOTC_WinRestart()` 必须先 `BOTC_ClearLeftSeats()` 再 `BOTC_GameStartCancel()`；`BOTC_CustomSyncBoardRoles()` 必须保留 `BOTC_CustomRoleVisible(r)` 过滤；`BOTC_MaidWokeOne()` 必须先用 `BOTC_LiveCorpseTokOn(q)` 提前返回 0 再读 `g_wokeTonight[q]`；`BOTC_LiveCorpseTokOn()` 必须同时检查活尸 token 148 与 192；`BOTC_TrueNumAns()` 的侍女分支必须两名目标都走 `BOTC_MaidWokeOne()`，神谕者分支必须把活尸算作死亡并按 `BOTC_SeatAlign(i) == 1` 统计邪恶。 |
 | `find_array_capacity_errors()`、`find_literal_array_index_errors()`、`find_loop_index_array_errors()` | 板子槽位、角色表和循环下标不得越过已声明容量。 |
 | `find_forward_call_errors()`、`find_called_undefined_errors()` | 后定义函数必须先声明，调用符号必须存在。 |
 | `agents lint` | 文档大小预算、相对链接、显式 `BOTC_*()` 符号和工具命令必须有效。 |
@@ -123,6 +123,7 @@
 - 投毒 token 只允许在真投毒者离场或换身份时清除，`BOTC_SourceGoneCleanup` 必须跳过 token 7，换座位时同步重映射 `g_nightPoison` / `g_poisonFrom`。
 - `BOTC_WakeApply` 的送葬者自动唤醒判断必须是角色索引 `6`，不得写成僧侣 `7`；守鸦人为 `8`，二者共同判断处保持 `6 || 8`。
 - 侍女（24）选中的目标身上带「活尸」token（赶尸人 148 / 画皮 192）时，无论当夜有没有被唤醒（说书人手动唤醒、自动轮到他、或根本没醒），都不能算作「因自身能力唤醒」：`BOTC_MaidWokeOne()` 必须先 `BOTC_LiveCorpseTokOn(q)` 提前返回 0，再读 `g_wokeTonight[q]`；活尸是真实死亡、只对外显示存活，不可能因自身能力行动。
+- 神谕者（53）的「死去的邪恶玩家数」必须把带活尸 token 的座位算作死人（`BOTC_SeatDead()` 对来源有效的活尸返回假，需补 `BOTC_LiveCorpseTokOn(i)`），邪恶判定按真实阵营 `BOTC_SeatAlign(i) == 1`：邪恶活尸计入、善良活尸不计入；没有活尸时口径不变。
 - 牙噶巴卜（133）白天没在公聊公开说出秘密短语时，夜间跳过其夜序不得静默：`BOTC_WakeListHint()`
   必须按僵怖 / 教父 / 驱魔人同一通道，在说书人私聊的夜序提示里写明「今日未公开说出关键词 →
   本夜不唤醒、不结算死亡」；首夜发短语那一步（`g_nightNum <= g_seatFirstNight[q]`）不得误报跳过。
