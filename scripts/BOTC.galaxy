@@ -4234,6 +4234,7 @@ int    BOTC_PhiloDrunkTargetFor (int ph);   // 某个哲学家座位让谁醉酒
 bool   BOTC_PhiloDrunkTargetOf (int q);     // 这一格是不是任意一名哲学家让人醉酒的座位
 bool   BOTC_PhiloDrunkSelf (int q);   // 【哲学家×酒鬼】（用户 2026-10-13）：这一格的「醉酒」是他自己的身份（token 70 + 选的是酒鬼 14）
 bool   BOTC_SkillWorks (int q);       // 【技能生不生效】（用户 2026-10-13）：中毒 / 酒鬼 / 醉酒 + 提线木偶(93)
+bool   BOTC_LiveCorpseTokOn (int q);  // 【活尸】身上带 token 148「活尸（赶尸人）」或 192「活尸（画皮）」
 int    BOTC_RealLunaticSeat ();
 int    BOTC_LunaticActingSeat ();
 string BOTC_RoleDisguiseStr (int idx);
@@ -60124,10 +60125,78 @@ void BOTC_BrewerWakeClose (int q) {
     BOTC_BrewerRecClear(b);
 }
 
+// 【能力失效原因 · 三类标签】（用户 2026-12-17）：不再逐项罗列各个具体原因，
+//   改按原因归并成三类；同一座位同时命中多个原因时全部列出，用「、」连接：
+//     状态异常 = 中毒 / 醉酒 / 活尸（token 148 赶尸人、192 画皮）
+//     信息错误 = 涡流（71）的「信息错误」token 84
+//     认知偏差 = 酒鬼（14）/ 提线木偶（93）/ 悟道者（118）/ 疯子（38）
+bool BOTC_FailTagState (int q) {
+    if (q < 1 || q > 13) {
+        return false;
+    }
+    if (g_liveCorpse[q]) {
+        return true;
+    }
+    // 活尸的两枚 token：148「活尸（赶尸人）」/ 192「活尸（画皮）」
+    if (BOTC_LiveCorpseTokOn(q)) {
+        return true;
+    }
+    if (BOTC_SeatIsPoisoned(q)) {
+        return true;
+    }
+    // 酒鬼（14）的「醉」算认知偏差，这里不再重复记成状态异常
+    if (BOTC_SeatTrueRole(q) != 14 && BOTC_SeatIsDrunk(q)) {
+        return true;
+    }
+    return false;
+}
+
+bool BOTC_FailTagInfo (int q) {
+    if (q < 1 || q > 13) {
+        return false;
+    }
+    return g_tokOn[(((g_teller * 14) + q) * 256) + 84];
+}
+
+bool BOTC_FailTagCog (int q) {
+    int r;
+    if (q < 1 || q > 13) {
+        return false;
+    }
+    r = BOTC_SeatTrueRole(q);
+    if (r == 14 || r == 93 || r == 118 || r == 38) {
+        return true;
+    }
+    return false;
+}
+
+// 三类标签按固定顺序拼接：状态异常 → 信息错误 → 认知偏差；都没有时返回空串
+string BOTC_FailTags (int q) {
+    string s;
+    s = "";
+    if (BOTC_FailTagState(q)) {
+        s = "状态异常";
+    }
+    if (BOTC_FailTagInfo(q)) {
+        if (StringLength(s) > 0) {
+            s = s + "、";
+        }
+        s = s + "信息错误";
+    }
+    if (BOTC_FailTagCog(q)) {
+        if (StringLength(s) > 0) {
+            s = s + "、";
+        }
+        s = s + "认知偏差";
+    }
+    return s;
+}
+
 // 【真人说书 · 脚本答案提示】答案只发给说书人，不写入答题框；是否发给玩家仍由说书人手动填写。
-// 即使能力失效也始终提示真实答案；中毒 / 醉酒 / 酒鬼 / 提线木偶等情况额外提醒说书人。
+// 即使能力失效也始终提示真实答案；失效原因按上面三类标签额外提醒说书人。
 void BOTC_ManInfoOpenAnswer (int seat, int role, string extra, string answer) {
     string msg;
+    string tags;
     msg = "";
     if (StringLength(answer) > 0) {
         msg = "【脚本答案】" + BOTC_NameStr(seat) + "（" + g_roleName[role] + "）";
@@ -60145,7 +60214,12 @@ void BOTC_ManInfoOpenAnswer (int seat, int role, string extra, string answer) {
         if (StringLength(msg) > 0) {
             msg = msg + " ";
         }
-        msg = msg + "【能力失效提醒】" + BOTC_NameStr(seat) + "（" + g_roleName[role] + "）中毒/醉酒/酒鬼/提线木偶等，本次能力未正常生效，请自行决定要发给玩家的错误信息。";
+        tags = BOTC_FailTags(seat);
+        msg = msg + "【能力失效提醒】" + BOTC_NameStr(seat) + "（" + g_roleName[role] + "）";
+        if (StringLength(tags) > 0) {
+            msg = msg + "：" + tags;
+        }
+        msg = msg + "，本次能力未正常生效，请自行决定要发给玩家的错误信息。";
         if (role == 58) {
             msg = msg + " 他白天的猜测见上面那几条。";
         }
@@ -65805,15 +65879,15 @@ void BOTC_MoonChildResolve () {
 //==================================================================================================
 
 // ■ 贤者（59）：「如果恶魔杀死了你，在当晚你会被唤醒并得知两名玩家，其中一名是杀死你的那个恶魔。」
-//   面板复用「填两个座位号」（kind = 2）；脚本把「真恶魔 + 一个陪衬」先填进去，说书人可以直接确定或改掉。
-//   他中毒 / 酒鬼时官方该给假情报（一名已死玩家 + 一名存活善良玩家）---- 脚本只把真话写进提示行，填什么由说书人决定。
+//   面板复用「填两个座位号」（kind = 2）。【取消预填】（用户 2026-12-17）：真恶魔 / 陪衬不再填进
+//   左右两个输入框，输入框留空；正确答案与其它信息位一样走【脚本答案】系统提醒。
+//   原来发出时的数学家核对（按说书人填的两个座位判）保持不变。
 void BOTC_SageOpen (int q, bool viaLevi) {
     int i;
     int dm;
-    int filler;
     string s;
+    string tags;
     dm = 0;
-    filler = 0;
     if (q < 2 || q > 13) {
         return;
     }
@@ -65828,50 +65902,36 @@ void BOTC_SageOpen (int q, bool viaLevi) {
             }
         }
     }
-    // 陪衬：优先挑一个活着的善良玩家；没有就随便挑一个别的座位
-    for (i = 2; i <= 13; i += 1) {
-        if (!g_seatOn[i] || i == q || i == dm) { continue; }
-        if (BOTC_SeatDead(i)) { continue; }
-        if (BOTC_SeatAlign(i) != 0) { continue; }
-        filler = i;
-    }
-    if (filler < 2) {
-        for (i = 2; i <= 13; i += 1) {
-            if (!g_seatOn[i] || i == q || i == dm) { continue; }
-            filler = i;
-        }
-    }
     if (viaLevi) {
         BOTC_ManInfoOpenSeats(q, "【贤者×利维坦】点选或填写两名玩家（可直接点魔典；其中一个是利维坦）", 2);
     }
     else {
         BOTC_ManInfoOpenSeats(q, "【贤者】点选或填写两名玩家（可直接点魔典；其中一个是杀死他的恶魔）", 2);
     }
-    // EditBox 预填也必须写 EditText 属性（SetDialogItemEditorValue），否则预填进不去框。
-    if (dm >= 2) {
-        libNtve_gf_SetDialogItemEditorValue(g_miEdit, IntToString(dm - 1), PlayerGroupSingle(g_teller));
-    }
-    if (filler >= 2) {
-        libNtve_gf_SetDialogItemEditorValue(g_miEdit2, IntToString(filler - 1), PlayerGroupSingle(g_teller));
-    }
-    s = "正确答案→（";
+    // 提示行不再放答案（答案走系统提醒），顺手收掉上一块面板可能留下的旧小字。
+    DialogControlSetVisible(g_miNote, PlayerGroupSingle(g_teller), false);
+    s = "【脚本答案】" + BOTC_NameStr(q) + "（贤者）→ ";
     if (dm >= 2) {
         s = s + BOTC_NameStr(dm) + " 是恶魔";
     }
     else {
         s = s + "场上没有恶魔";
     }
-    s = s + "）";
-    if (BOTC_SeatImpaired(q)) {
-        s = s + "　他处于醉酒/中毒：官方的假情报是「一名已死玩家 + 一名存活善良玩家」，脚本不替你改，自己填。";
+    s = s + "。左右输入框已留空，请手动填写要发给玩家的两名玩家。";
+    if (!BOTC_SkillWorks(q)) {
+        tags = BOTC_FailTags(q);
+        s = s + " 【能力失效提醒】" + BOTC_NameStr(q) + "（贤者）";
+        if (StringLength(tags) > 0) {
+            s = s + "：" + tags;
+        }
+        s = s + "，本次能力未正常生效，请自行决定要发给玩家的错误信息。官方的假情报是「一名已死玩家 + 一名存活善良玩家」。";
     }
-    libNtve_gf_SetDialogItemText(g_miNote, StringToText(s), PlayerGroupSingle(g_teller));
-    DialogControlSetVisible(g_miNote, PlayerGroupSingle(g_teller), true);
+    BOTC_Notice(g_teller, s);
     if (viaLevi) {
         BOTC_PmStore(g_teller, "【贤者×利维坦】" + BOTC_NameStr(q) + " 的能力被利维坦相克触发 → 已打开「填两个玩家」的框。");
     }
     else {
-        BOTC_PmStore(g_teller, "【贤者】" + BOTC_NameStr(q) + " 被恶魔杀死 → 已打开「填两个玩家」的框（左边默认填了真恶魔）。");
+        BOTC_PmStore(g_teller, "【贤者】" + BOTC_NameStr(q) + " 被恶魔杀死 → 已打开「填两个玩家」的框（输入框留空，正确答案见系统提醒）。");
     }
 }
 
@@ -73589,7 +73649,8 @@ void BOTC_WakeApply (int q, bool manual) {
     if ((r == 0 || r == 1 || r == 2 || r == 22)) {
         BOTC_MiFnOpen(q, r);
     }
-    // 【贤者（59）】（用户 2026-09-21）：被恶魔杀死的那一晚，弹「填两个玩家」的框（脚本预填真恶魔 + 一个陪衬）
+    // 【贤者（59）】（用户 2026-09-21；2026-12-17 取消预填）：被恶魔杀死的那一晚，弹「填两个玩家」的框，
+    //   输入框留空，真恶魔由【脚本答案】系统提醒告诉说书人
     // 【镜像双子（64）】（用户 2026-09-21）：他和首夜信息位是同一类判定 ----
     //   · 行动类别和洗衣妇 / 图管 / 调查员 / 祖母一样是「首夜信息位」（g_roleAct = 5）：
     //     只有他的「首夜」那一晚会被唤醒；复活 / 被麻脸巫婆造出来会重新算首夜（g_seatFirstNight）。
