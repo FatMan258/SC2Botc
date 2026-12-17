@@ -4205,6 +4205,8 @@ int    BOTC_SeatTeam (int q);
 int    BOTC_SeatAlign (int q);
 int    BOTC_EvilTotalAll ();                // 【圣洁之魂（89）】全场邪恶玩家总数（含死亡）
 int    BOTC_HolySoulBaseEvil ();            // 【圣洁之魂（89）】初始邪恶数量基线（3 + 赏金猎人 + 堤丰之首）
+int    BOTC_CompEvilCap (int n);            // 【配板检测 ⑯】邪恶化身上限：圣洁之魂在板按基线 + 1，否则旧表
+int    BOTC_CompEvilNow (int demonMinionN); // 【配板检测 ⑯】当前邪恶人数：圣洁之魂在板按实时阵营统计
 bool   BOTC_HolySoulOn ();                  // 【圣洁之魂（89）】本局是否生效
 bool   BOTC_HolySoulBlocks (int q);         // 【圣洁之魂（89）】该座位还能不能转为邪恶
 int    BOTC_PerceivedAlign (int q);         // 玩家自己「以为」的阵营（认知覆盖角色按以为的身份算）
@@ -21003,20 +21005,20 @@ bool BOTC_StartCompCheck () {
     if (BOTC_SeatOfRole(132) >= 2 && demonN == 0 && BOTC_SeatOfRole(150) < 2 && !lmOn) {
         err = err + "科学怪人在场时必须有恶魔；";
     }
-    // ⑯ 圣洁之魂：邪恶人数最多比开局多 1 名
-    //   口径说明（2026-12-17）：这里判的是「配板角色数」，k = 标准爪牙数 + 恶魔 + 圣洁之魂多给 1 格，
-    //   totalEvil = 在场恶魔 + 爪牙真身数，与首夜采样的固定基线 g_startEvilN 是两套口径：
-    //   本检查不读 g_startEvilN，赏金猎人转邪的镇民（token 15）也不计入 totalEvil。
-    //   5..9 人局 k 最多 3，比基线 3 的「初始 + 1 = 4」更严；10..12 人局 k 最多 4，
-    //   允许开局就有 4 名邪恶，等于开局即吃掉基线多出的那一格，规则上仍成立，故上限保持原样。
+    // ⑯ 圣洁之魂：邪恶人数最多比初始基线多 1 名
+    //   【完全统一口径】（用户 2026-12-17）：圣洁之魂在板时上限 = BOTC_HolySoulBaseEvil() + 1，
+    //     当前邪恶人数按 BOTC_SeatAlign() == 1 实时统计（含赏金猎人 token 15 转邪的镇民、
+    //     认知偏差还原后的真身），不再用 demonN + mn，也不再叠加 g_mcTab[n] + 1 的旧表；
+    //     与 BOTC_HolySoulBlocks() / BOTC_EvilTotalAll() 完全同一口径。
+    //   圣洁之魂不在板：保持原逻辑（在场恶魔 + 爪牙真身 vs g_mcTab[n] + 1）。
+    //   跳过条件不变：自定义剧本、全员追忆、无神论者、军团、堤丰之首、卡扎力、利维坦、魔术师在场。
     skipEvil = false;
     if (g_board == 13 || BOTC_RoleInPlay(94) || BOTC_RoleInPlay(111) || BOTC_RoleInPlay(135) || BOTC_RoleInPlay(150) || lmOn) {
         skipEvil = true;
     }
     if (!skipEvil) {
-        k = g_mcTab[n] + 1;
-        if (g_legacyOn[89]) { k = k + 1; }
-        totalEvil = demonN + mn;
+        k = BOTC_CompEvilCap(n);
+        totalEvil = BOTC_CompEvilNow(demonN + mn);
         if (totalEvil > k) {
             err = err + "邪恶角色人数超出配比（最多 " + IntToString(k) + " 名，当前 " + IntToString(totalEvil) + " 名）；";
         }
@@ -48538,6 +48540,36 @@ int BOTC_HolySoulBaseEvil () {
         n = n + 1;
     }
     return n;
+}
+
+// 【配板检测 ⑯ · 邪恶化身上限】（用户 2026-12-17 完全统一口径）：圣洁之魂在板时
+//   上限 = BOTC_HolySoulBaseEvil() + 1（基线 3 + 赏金猎人 + 堤丰之首，再加圣洁之魂那一格）；
+//   圣洁之魂不在板时保持旧逻辑：g_mcTab[n] + 1（标准爪牙 + 恶魔）。
+int BOTC_CompEvilCap (int n) {
+    if (g_legacyOn[89]) {
+        return BOTC_HolySoulBaseEvil() + 1;
+    }
+    return g_mcTab[n] + 1;
+}
+
+// 【配板检测 ⑯ · 当前邪恶人数】：圣洁之魂在板时按 BOTC_SeatAlign() == 1 实时统计
+//   （含赏金猎人 token 15 转邪的镇民、认知偏差还原后的真身），与 BOTC_EvilTotalAll() 同口径；
+//   不在板时沿用调用方传入的「在场恶魔 + 爪牙真身」计数，行为与改版前一致。
+int BOTC_CompEvilNow (int demonMinionN) {
+    int i;
+    int q;
+    int c;
+    if (!g_legacyOn[89]) {
+        return demonMinionN;
+    }
+    c = 0;
+    for (i = 0; i < g_seatN; i += 1) {
+        q = g_seatList[i];
+        if (BOTC_SeatAlign(q) == 1) {
+            c = c + 1;
+        }
+    }
+    return c;
 }
 
 bool BOTC_HolySoulOn () {

@@ -1,14 +1,17 @@
-"""圣洁之魂（89）初始邪恶基线单测。
+"""圣洁之魂（89）初始邪恶基线 / 配板检测 ⑯ 单测。
 
 2026-12-17 用户口径：
     · 初始邪恶数量固定为 3，不再按座位真实阵营统计；
     · 场上存在真实身份为赏金猎人（90，含认知偏差还原后的真身）的座位 → +1；
     · 场上的恶魔真实身份为堤丰之首（111）→ +1；
     · 两者同时存在 → 3+1+1 = 5；
-    · BOTC_HolySoulBlocks() 上限仍是「初始数量 + 1」，已经是邪恶的人不占新增名额。
+    · BOTC_HolySoulBlocks() 上限仍是「初始数量 + 1」，已经是邪恶的人不占新增名额；
+    · 配板检测 ⑯ 与基线完全统一：圣洁之魂在板时上限 = 基线 + 1、当前值按
+      BOTC_SeatAlign() == 1 实时统计；不在板时保持旧表 g_mcTab[n] + 1 与 demonN + mn。
 
 行为用例直接执行 scripts/BOTC.galaxy 的真实函数体（BOTC_HolySoulBaseEvil /
-BOTC_HolySoulBlocks），不另抄一份算法；采样点与「不重算」用结构断言锁定。
+BOTC_HolySoulBlocks / BOTC_CompEvilCap / BOTC_CompEvilNow），不另抄一份算法；
+采样点与「不重算」用结构断言锁定。
 """
 
 import sys
@@ -21,7 +24,6 @@ sys.path.insert(0, str(TOOL_ROOT))
 sys.path.insert(0, str(TOOL_ROOT / "tests"))
 
 from galaxy_check import (
-    FUNCTION_DECL,
     FUNCTION_DEF,
     mask_galaxy_comments_and_strings,
     matching_brace,
@@ -32,6 +34,9 @@ SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
 
 BOUNTY_HUNTER = 90
 TYPHON = 111
+
+# g_mcTab：标准爪牙数（2..12 人局），与 scripts/BOTC.galaxy 的初始化表一致。
+MC_TAB = {2: 0, 3: 0, 4: 0, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 2, 11: 2, 12: 2}
 
 
 def load_script() -> str:
@@ -156,6 +161,101 @@ class HolySoulBaseEvilTests(unittest.TestCase):
         self.assertFalse(self.block(3, 99, target_on=False))
 
 
+class CompCheckEvilCapTests(unittest.TestCase):
+    """配板检测 ⑯：上限与当前值的完全统一口径。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.base_body = function_body(cls.text, "BOTC_HolySoulBaseEvil")
+        cls.cap_body = function_body(cls.text, "BOTC_CompEvilCap")
+        cls.now_body = function_body(cls.text, "BOTC_CompEvilNow")
+
+    def cap(self, n: int, roles: dict[int, int] | None = None, holy_soul: bool = True) -> int:
+        scope = {
+            "g_legacyOn": Array(1001, "g_legacyOn"),
+            "g_mcTab": Array(16, "g_mcTab"),
+            "n": n,
+        }
+        for key, value in MC_TAB.items():
+            scope["g_mcTab"].set(key, value)
+        scope["g_legacyOn"].set(89, holy_soul)
+        base_body = self.base_body
+        funcs = {
+            "BOTC_HolySoulBaseEvil": lambda: BaseEvilHarness(roles or {2: 1, 3: 4}).run(base_body),
+        }
+        return int(run_function_body(self.cap_body, scope, funcs))
+
+    def now(self, evil_seats: tuple[int, ...], demon_minion_n: int,
+            holy_soul: bool = True) -> int:
+        seat_list = Array(12, "g_seatList")
+        names = (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
+        for index, seat in enumerate(names):
+            seat_list.set(index, seat)
+        scope = {
+            "g_legacyOn": Array(1001, "g_legacyOn"),
+            "g_seatList": seat_list,
+            "g_seatN": len(names),
+            "demonMinionN": demon_minion_n,
+        }
+        scope["g_legacyOn"].set(89, holy_soul)
+        funcs = {"BOTC_SeatAlign": lambda q: 1 if q in evil_seats else 0}
+        return int(run_function_body(self.now_body, scope, funcs))
+
+    # 上限：圣洁之魂在板 = 基线 + 1
+    def test_cap_default_four(self) -> None:
+        self.assertEqual(self.cap(7, {2: 1, 3: 4}), 4)
+
+    def test_cap_bounty_hunter_five(self) -> None:
+        self.assertEqual(self.cap(7, {2: 1, 3: BOUNTY_HUNTER}), 5)
+
+    def test_cap_typhon_five(self) -> None:
+        self.assertEqual(self.cap(7, {2: 31, 3: TYPHON}), 5)
+
+    def test_cap_both_six(self) -> None:
+        self.assertEqual(self.cap(7, {2: BOUNTY_HUNTER, 3: TYPHON}), 6)
+
+    # 上限：圣洁之魂不在板走旧表 g_mcTab[n] + 1
+    def test_cap_without_holy_soul_uses_old_table(self) -> None:
+        self.assertEqual(self.cap(5, {}, holy_soul=False), 2)
+        self.assertEqual(self.cap(7, {}, holy_soul=False), 2)
+        self.assertEqual(self.cap(10, {}, holy_soul=False), 3)
+        self.assertEqual(self.cap(12, {}, holy_soul=False), 3)
+
+    # 当前值：圣洁之魂在板按真实阵营实时统计
+    def test_now_counts_real_alignment(self) -> None:
+        self.assertEqual(self.now((2, 3, 4), 2), 3)
+
+    def test_now_counts_converted_townsfolk(self) -> None:
+        # 赏金猎人 token 15 转邪的镇民也计入当前值：demonN + mn 只有 2，实时阵营是 3。
+        self.assertEqual(self.now((2, 3, 4), 2), 3)
+
+    def test_now_ignores_demon_minion_count_with_holy_soul(self) -> None:
+        self.assertEqual(self.now((2, 3), 2), 2)
+        self.assertEqual(self.now((), 2), 0)
+
+    def test_now_without_holy_soul_keeps_old_count(self) -> None:
+        self.assertEqual(self.now((2, 3, 4), 2, holy_soul=False), 2)
+        self.assertEqual(self.now((), 7, holy_soul=False), 7)
+
+    # 组合：与 ⑯ 的 totalEvil > k 判定一致
+    def test_board_check_accepts_baseline_then_blocks(self) -> None:
+        # 赏金猎人局：基线 4 → 上限 5；3 名邪恶身份 + 1 名转邪镇民 = 4，可开局。
+        cap = self.cap(10, {2: 1, 3: BOUNTY_HUNTER})
+        self.assertEqual(cap, 5)
+        self.assertEqual(self.now((2, 3, 4, 5), 3), 4)
+        # 到 5 名顶到上限仍可开局；6 名才拦截。
+        self.assertFalse(self.now((2, 3, 4, 5), 3) > cap)
+        self.assertTrue(self.now((2, 3, 4, 5, 6, 7), 3) > cap)
+
+    def test_board_check_without_holy_soul_unchanged(self) -> None:
+        # 10 人局旧表：g_mcTab[10] + 1 = 3，demonN + mn = 3 照旧放行，4 名拦截。
+        cap = self.cap(10, {}, holy_soul=False)
+        self.assertEqual(cap, 3)
+        self.assertEqual(self.now((2, 31, 32), 3, holy_soul=False), 3)
+        self.assertTrue(self.now((2, 31, 32), 4, holy_soul=False) > cap)
+
+
 class HolySoulBaseEvilStructureTests(unittest.TestCase):
     """采样点与「不重算」的接线守卫。"""
 
@@ -168,6 +268,7 @@ class HolySoulBaseEvilStructureTests(unittest.TestCase):
         return function_body(self.text, name)
 
     def raw_body(self, name: str) -> str:
+        """保留字符串 / 注释的原始函数体（掩码不改变长度，下标与 body() 一致）。"""
         clean = mask_galaxy_comments_and_strings(self.text)
         for match in FUNCTION_DEF.finditer(clean):
             if match.group(1) != name:
@@ -181,6 +282,8 @@ class HolySoulBaseEvilStructureTests(unittest.TestCase):
 
     def test_prototype_exists(self) -> None:
         self.assertRegex(self.clean, r"int\s+BOTC_HolySoulBaseEvil\s*\(\);")
+        self.assertRegex(self.clean, r"int\s+BOTC_CompEvilCap\s*\(int n\);")
+        self.assertRegex(self.clean, r"int\s+BOTC_CompEvilNow\s*\(int demonMinionN\);")
 
     def test_game_start_samples_the_baseline(self) -> None:
         body = self.body("BOTC_GameStartGo")
@@ -191,7 +294,7 @@ class HolySoulBaseEvilStructureTests(unittest.TestCase):
 
     def test_baseline_is_sampled_exactly_once(self) -> None:
         # 复活 / 改身份 / 换座都不重算：全脚本只有首夜采样这一处调用。
-        self.assertEqual(self.clean.count("BOTC_HolySoulBaseEvil()"), 1)
+        self.assertEqual(self.clean.count("BOTC_HolySoulBaseEvil()"), 2)  # 采样 + ⑯ 上限
         self.assertIn("g_startEvilN = BOTC_HolySoulBaseEvil();", self.clean)
 
     def test_baseline_reset_on_new_game(self) -> None:
@@ -202,16 +305,29 @@ class HolySoulBaseEvilStructureTests(unittest.TestCase):
         self.assertIn("BOTC_EvilTotalAll() >= g_startEvilN + 1", body)
         self.assertIn("BOTC_SeatAlign(q) == 1", body)
 
-    def test_board_check_limit_is_unchanged(self) -> None:
+    def test_board_check_uses_unified_helpers(self) -> None:
         body = self.body("BOTC_StartCompCheck")
-        self.assertIn("k = g_mcTab[n] + 1;", body)
-        self.assertIn("k = k + 1;", body)
-        self.assertIn("totalEvil = demonN + mn;", body)
-        # ⑯ 仍是配板角色数口径，不读固定基线。
-        clause = body[body.index("skipEvil = false;") : body.index("skipOut = false;")]
-        self.assertNotIn("g_startEvilN", clause)
-        self.assertNotIn("BOTC_HolySoulBaseEvil", clause)
+        start = body.index("if (!skipEvil) {", body.index("BOTC_RoleInPlay(111)"))
+        clause = body[start : start + 400]
+        self.assertIn("k = BOTC_CompEvilCap(n);", clause)
+        self.assertIn("totalEvil = BOTC_CompEvilNow(demonN + mn);", clause)
+        # 旧表与 demonN + mn 不再直接出现在 ⑯ 里，只在两个 helper 内部。
+        self.assertNotIn("g_mcTab[n] + 1", clause)
+        # 报错文案保持原样。
+        self.assertIn("邪恶角色人数超出配比（最多 ", self.raw_body("BOTC_StartCompCheck")[start : start + 400])
 
+    def test_board_check_cap_keeps_old_table_without_holy_soul(self) -> None:
+        body = self.body("BOTC_CompEvilCap")
+        self.assertIn("if (g_legacyOn[89])", body)
+        self.assertIn("BOTC_HolySoulBaseEvil() + 1", body)
+        self.assertIn("g_mcTab[n] + 1", body)
+
+    def test_board_check_now_uses_alignment(self) -> None:
+        body = self.body("BOTC_CompEvilNow")
+        self.assertIn("if (!g_legacyOn[89])", body)
+        self.assertIn("return demonMinionN;", body)
+        self.assertIn("BOTC_SeatAlign(q) == 1", body)
+        self.assertIn("g_seatList[i]", body)
 
 
 if __name__ == "__main__":
