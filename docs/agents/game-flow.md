@@ -69,6 +69,8 @@
 - 全员追忆中玩家必须先猜出自己的角色，才能修改自己座位的角色标记（`BOTC_PickOpen` 的自己那一格分支按 `g_guessRoleDone` 拦截）。猜角色只比对玩家眼前的身份：酒鬼 / 疯子 / 提线木偶 / 悟道者猜中他以为的那个角色就算猜对（`BOTC_BelievedRole`），网格也按这张表面身份的阵营列出（失忆的镇民只见镇民、失忆的外来者只见外来者、失忆的爪牙只见爪牙、失忆的恶魔只见恶魔），酒鬼 / 疯子 / 提线木偶 / 悟道者的本体不出现在网格里；猜对后自己那一格只写表面身份，不揭穿本体。
 - 全员追忆中带【身份转变】系统提醒的转变（说书人手动改、方古传刀、麻脸巫婆、理发师交换等）视为玩家已经知道自己的新身份，`BOTC_ChangeRoleMsg` 发送提醒时自动置 `g_guessRoleDone`，解锁他自己那一格的标记修改，同时隐藏【猜角色】入口。
 - 不在场身份面板可发送 3 个身份；随机候选、手动选择、显示、确认和发送统一使用 `BOTC_BluffRoleValid()` 校验，1-based 角色值对应上述 Rs 可选范围。Rs 与主发牌都通过 `BOTC_BluffClearForDeal()` 清理旧三连、发送目标状态和玩家面板，避免沿用上一局记录。
+- 不在场身份的随机抽取由 `BOTC_BluffRoll()` 统一负责（恶魔 / 疯子 / 告密者、手动面板与首夜弹窗共用）：先抽 3 个不在场的镇民；不足时用不在场的外来者补齐；补完仍不足时剩余位置留空（`g_bluffPick` 写 0），绝不拿在场角色或本剧本角色池外的角色凑数，也不重复。候选必须同时通过 `BOTC_BluffRoleValid()` 与 `BOTC_RoleAllowedOnBoard()`，并排除黑名单（无神论者 83、酒鬼 14、疯子 38、悟道者 118、戏子（改）169、书生 152、国王 104）与认知偏差身份（自定义剧本 7 除外）。
+- 空位口径：`BOTC_BluffPickCount()` / `BOTC_BluffPickReady()` 统一判断「至少 1 个」，`BOTC_BluffRoleNames()` 只拼接有值的身份，`BOTC_BluffSlotWrite()` / `BOTC_BluffGiveTo()` 把 0 当空位显示空白并跳过，发送端（`BOTC_BluffSendAt()`、`BOTC_BluffSendToDemons()`、`BOTC_BluffSendToAllMinions()`、`BOTC_BluffSendToAllLunatics()`、`BOTC_SpecBluffSend()`、`BOTC_MBluffSend()`、`BOTC_BluffAskSend()`）一律只要求至少 1 个身份，剩余位置留空，不得把 0 号角色当成真实身份发出。
 
 ## 3. 昼夜、死亡与胜利
 
