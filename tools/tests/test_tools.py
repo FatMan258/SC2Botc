@@ -1589,6 +1589,60 @@ class MergeRegressionTests(unittest.TestCase):
             night_order.index("g_nanaGainNight[q] == g_nightNum"), gate
         )
 
+    def test_granted_ability_uses_restored_order(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        grant = self._function_text(source, "int BOTC_GrantNightOrder (int q) {")
+        # 「每个夜晚*」：第二夜及以后获得时走其他夜位次（112 小怪宝 / 127 利维坦），
+        # 没归类的 111 堤丰之首仍然不唤醒；真正的第 1 夜保持「带星号没有首夜行动」。
+        act2 = grant[
+            grant.index("if (act == 2 && g_nightNum == first) {") :
+            grant.index("if (act == 5 && g_nightNum != first)")
+        ]
+        self.assertIn("if (first >= 2) {", act2)
+        self.assertIn("o = BOTC_RestoredOrderOf(role);", act2)
+        self.assertIn("return 0;", act2)
+        # 获得当夜（第二夜及以后）统一先走复活归类，痢蛭选宿主仍保留 39 位优先级。
+        first_night = grant[grant.index("if (g_nightNum == first) {") :]
+        self.assertIn("if (first >= 2) {", first_night)
+        self.assertIn("o = BOTC_RestoredOrderOf(role);", first_night)
+        self.assertLess(
+            first_night.index("if (role == 100 && first > 1 && BOTC_LleechHostMode(q)) {"),
+            first_night.index("o = BOTC_RestoredOrderOf(role);"),
+        )
+        # 真正的第 1 夜：仍按首夜表，首夜没有位次（NoFirstOf <= 0）就不唤醒，不拿其他夜位次顶替。
+        self.assertIn("if (first <= 1 && BOTC_NoFirstOf(role) <= 0) {", first_night)
+        self.assertLess(
+            first_night.index("if (first <= 1 && BOTC_NoFirstOf(role) <= 0) {"),
+            first_night.index("if (first >= 2) {"),
+        )
+
+        # 中毒 / 醉酒的哲学家「假能力」同口径。
+        night_order = self._function_text(source, "int BOTC_NightOrderOf (int q) {")
+        philo = night_order[
+            night_order.index("g_philoLostRole[q] > 0") :
+            night_order.index("if (BOTC_IsLunatic(q))")
+        ]
+        self.assertIn("if (g_philoLostNight[q] >= 2) {", philo)
+        self.assertIn("ord = BOTC_RestoredOrderOf(role);", philo)
+        self.assertIn("if (g_nightNum == g_philoLostNight[q] && g_philoLostNight[q] <= 1) {", philo)
+
+        # 中途获得祖母：位次改成信息锚点 94（与复活归类一致），不再回落到 80。
+        nana = night_order[night_order.index("g_nanaGainNight[q] == g_nightNum") :]
+        self.assertIn("ord = BOTC_RestoredOrderOf(r);", nana)
+
+        # 说书人改身份 / 理发师 / 麻脸巫婆：首夜类身份记首夜（夜晚当前夜、白天下一夜），再走归类。
+        helper = self._function_text(source, "void BOTC_SetSeatFirstNightNow (int q) {")
+        self.assertIn("if (!g_isNight || n < 1) {", helper)
+        self.assertIn("n = g_nightNum + 1;", helper)
+        setter = self._function_text(
+            source, "void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {"
+        )
+        self.assertIn("roleIdx == 22", setter)
+        self.assertGreaterEqual(setter.count("BOTC_SetSeatFirstNightNow(seat);"), 2)
+        self.assertIn("!g_isNight && oldR != roleIdx", setter)
+
     def test_juggler_claim_draft_survives_phase_cleanup(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
