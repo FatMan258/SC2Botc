@@ -7,6 +7,9 @@
 ### 界面与操作
 - 【提名次数用完 · 公聊提醒】当日提名次数用尽（`g_nomDayCount >= BOTC_NomDayMax()`）时，新增 `BOTC_NomFullNotice()` 向全体玩家公聊播报「【提名阶段】今日提名次数已用完，不能再发起提名。」，走与其它阶段公告相同的 `BOTC_PubAnnounce()`（公聊 + 字幕 + 公告日志）。触发点是最后一次成功提名的计数处（`BOTC_NomPick()`），并在 `BOTC_NomWant()` / `BOTC_NomPick()` 的上限兜底和再次进入提名环节（`BOTC_NomOpen()`）时复用同一判定；`g_nomFullSaid` 保证同一天重复点击、重复判定只发一次，`BOTC_NomReset()` 跨天 / 入夜 / 新局与 `g_nomDayCount` 一起清回，次日再次用尽还会再发。补 `tools/tests/test_nomination_notice.py` 覆盖用尽发一次、当天不重复、次日重置后可再发及调用点 / 重置接线。
 
+### 角色与机制
+- 【数学家（50）· 自动统计停用，改回说书人手动处理】新增总开关 `BOTC_MalfAutoOn()`（默认返回 false），以后恢复自动统计只改这一处。关闭时：`BOTC_MalfMark` / `BOTC_MalfNote` / `BOTC_MalfLunCheck` 不再自动给 86 号「未正常生效（数学家）」token 打标，也不再发「记一格」回执；`BOTC_MiAnswerNum()` 对数学家返回空串，`BOTC_ManInfoOpen()` 的标题与提示行明确写「自动统计已停用，请手动清点填写」，面板不预填也不另发建议数字，避免说书人把 0 当成真实数字；`BOTC_ManInfoOk()` 不再用 `BOTC_TrueNumAns(50)` 自动核对说书人填的数字。说书人手动点 token 仍走 `BOTC_TokToggleAt()`，不受影响；其他数字题角色与天亮清理 86 号 token 的逻辑不变。补 `tools/tests/test_mathematician_auto_off.py` 覆盖开关默认关闭、四个自动入口、手动 token 与其他角色核对不受影响。
+
 ### Bug 修复
 - 【侍女（24）× 活尸】侍女选中的目标身上带「活尸」token（赶尸人 126 的 148 / 画皮 155 的 192）时，不再把这名玩家算作「因自身能力被唤醒」：新增 `BOTC_LiveCorpseTokOn()` 判这两枚 token，新增 `BOTC_MaidWokeOne()` 在读取 `g_wokeTonight[q]` 之前先对活尸提前返回 0；`BOTC_TrueNumAns()` 的侍女分支改为两名目标都走该函数，数学家（50）/ 引路人（156）的相克补偿同样被活尸排除。无论当夜有没有实际唤醒过他（手动唤醒、自动轮到他、或根本没醒），侍女应得的数字都不含这名活尸。`find_guard_order_regression_errors()` 新增三条长期防回归规则，`tools/tests/test_regression_checks.py` 补 `MaidLiveCorpseRegressionTests`。
 - 【神谕者（53）× 活尸】神谕者的「死去的邪恶玩家数」把带活尸 token 的座位算作死人：`BOTC_SeatDead()` 对来源有效的活尸返回假，原口径会漏算；`BOTC_TrueNumAns()` 的神谕者分支补判 `BOTC_LiveCorpseTokOn(i)`，邪恶判定改用真实阵营 `BOTC_SeatAlign(i) == 1`（邪恶活尸计入、善良活尸不计入，原先只按角色队判会漏掉被转成邪恶的镇民 / 外来者）。没有活尸时口径不变。`find_guard_order_regression_errors()` 补一条长期防回归规则，`tools/tests/test_regression_checks.py` 补 `OracleLiveCorpseRegressionTests`。

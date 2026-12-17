@@ -3813,6 +3813,7 @@ void   BOTC_AlignFlipPendMark (int seat);
 void   BOTC_AlignTellSeat (int seat, int newA);
 void   BOTC_AlignTokenFirstNightNotice ();
 void   BOTC_MalfMark (int q);
+bool   BOTC_MalfAutoOn ();               // 【数学家 · 自动统计总开关】默认关闭；恢复自动统计只改这一处
 int    BOTC_MalfCount (int me);
 int    BOTC_CountTok (int t);            // 数一数某个标记现在有几个人带着（杂耍艺人报数用）
 void   BOTC_MalfNote (int seat, string why);
@@ -58726,6 +58727,10 @@ void BOTC_ManInfoOpen (int seat, int role, string extra) {
     }
     if (role == 50) {
         t = "【数学家】" + BOTC_NameStr(seat) + "：有几个人的能力没正常生效？（填数字）";
+        if (!BOTC_MalfAutoOn()) {
+            // 【自动统计已停用】标题直接说明，避免说书人把 0 当成脚本算出的真实数字
+            t = t + "（自动统计已停用，请手动清点填写）";
+        }
     }
     if (role == 51) {
         t = "【卖花女孩】" + BOTC_NameStr(seat) + "：今天白天有恶魔投过票吗？";
@@ -58817,7 +58822,13 @@ void BOTC_ManInfoOpen (int seat, int role, string extra) {
     else if (role == 47 || role == 50 || role == 53) {
         s2 = "　输入框不预填答案，请手动填写要发给玩家的数字；脚本算出的答案会另发系统信息提示。";
         if (role == 50) {
-            s2 = s2 + "　数学家的统计口径为他身上带「未正常生效」标记的人数。";
+            if (!BOTC_MalfAutoOn()) {
+                // 【自动统计已停用】不要把「没有提示」误当成答案是 0：明确让说书人自己清点填写
+                s2 = "　【自动统计已停用】脚本不会统计「未正常生效」标记，也不会预填或另发建议数字；请说书人手动清点后填写。";
+            }
+            else {
+                s2 = s2 + "　数学家的统计口径为他身上带「未正常生效」标记的人数。";
+            }
         }
         if (seat >= 2 && BOTC_InfoErrorOn(seat)) {
             s2 = s2 + "　【信息错误】他带有涡流、熊孩子或活尸效果：这一条要给他错的那份。";
@@ -60046,9 +60057,21 @@ void BOTC_TokMarkRole (int r, int t, string why) {
     BOTC_GrimRender(g_teller);
 }
 
+// 【数学家 · 自动统计总开关】（用户 2026-12-17）：默认关闭，改回说书人手动处理。
+//   关闭时：① 唤醒 / 发信息不再自动打 86 号「未正常生效（数学家）」token（手动放 token 照旧可用）；
+//   ② 数学家面板不预填、也不提示脚本算出的数字，由说书人手动清点填写；
+//   ③ 说书人填数后不再自动比对 / 提示错误。
+//   其他角色的夜序、信息与结算不受影响。以后要恢复自动统计，只把这里改成 return true。
+bool BOTC_MalfAutoOn () {
+    return false;
+}
+
 // 数学家（50）：「未正常生效」标记（一个玩家一天最多一格）
 // 【数学家不统计自己】（用户 2026-11-29）：数学家自己不打标记。
 void BOTC_MalfMark (int q) {
+    if (!BOTC_MalfAutoOn()) {
+        return;          // 【自动统计已停用】不再自动打 86 号 token（说书人手动放 token 不受影响）
+    }
     if (q < 2 || q > 13) {
         return;
     }
@@ -60089,6 +60112,9 @@ int BOTC_CountTok (int t) {
     return n;
 }
 void BOTC_MalfLunCheck () {
+    if (!BOTC_MalfAutoOn()) {
+        return;                        // 【自动统计已停用】相克规则也不再自动给数学家记格
+    }
     if (!g_lunActed || g_lunSeat < 2 || g_demonTar < 2) {
         return;
     }
@@ -60105,6 +60131,9 @@ void BOTC_MalfLunCheck () {
 // 【相克规则】（用户 2026-11-29）：酒鬼 / 提线木偶 / 悟道者产生错误信息时，数学家也会得知。
 // 【数学家不统计自己】（用户 2026-11-29）：数学家自己的信息错误不记入统计。
 void BOTC_MalfNote (int seat, string why) {
+    if (!BOTC_MalfAutoOn()) {
+        return;          // 【自动统计已停用】发信息时不再自动打标，也不发「记一格」回执
+    }
     if (seat < 2 || seat > 13) {
         return;
     }
@@ -60262,6 +60291,9 @@ string BOTC_MiAnswerNum (int seat, int role) {
     int n;
     if (seat < 2 || seat > 13) {
         return "";
+    }
+    if (role == 50 && !BOTC_MalfAutoOn()) {
+        return "";       // 【自动统计已停用】数学家面板不再预填 / 提示脚本算出的数字
     }
     if (role == 58) {
         n = BOTC_JugglerHits(seat);
@@ -62886,6 +62918,9 @@ void BOTC_ManInfoOk () {
     //   ⚠ 以前这段被塞进了 if (role == 3) 里面，所以只有厨师会核；现在挪到所有数字题的前面：
     //     厨师 3 / 共情者 4 / 侍女 24 / 钟表匠 47 / 数学家 50 / 神谕者 53 都会核（杂耍艺人 58 单独判区间）
     tru = BOTC_TrueNumAns(role, seat);
+    if (role == 50 && !BOTC_MalfAutoOn()) {
+        tru = -1;        // 【自动统计已停用】数学家填数后不再自动比对 / 提示错误
+    }
     if (tru >= 0 && tru != n) {
         BOTC_MalfNote(seat, "填的数字和真身不符");
     }
