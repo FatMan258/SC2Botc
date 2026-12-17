@@ -145,13 +145,40 @@ class P3KeepTests(unittest.TestCase):
     def test_mathematician_note(self) -> None:
         note = body(self.text, "BOTC_MalfNote")
         self.assertIn("BOTC_MalfMark(seat);", note)
-        self.assertIn("→ 记一格", note)
+        self.assertIn("→ 记一格。", note)
 
     def test_p0_mirror_intact(self) -> None:
         sink = body(self.text, "BOTC_TestSeatSink")
         self.assertIn('"【测试·座位"', sink)
         self.assertIn("g_testSendN = g_testSendN + 1;", sink)
         self.assertIn("g_testSinkN = g_testSinkN + 1;", sink)
+
+    def test_mirror_suppressed_when_receipt_exists(self) -> None:
+        mirror = body(self.text, "BOTC_PmMirrorInfo")
+        self.assertIn("g_pmMirrorMute", mirror)
+        send = body(self.text, "BOTC_InfoSend")
+        self.assertIn("g_pmMirrorMute = true;", send)
+        self.assertIn("g_pmMirrorMute = mirrorBak;", send)
+
+
+class ProcessNoiseTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load()
+
+    def test_token_expiry_noise_removed(self) -> None:
+        self.assertNotIn("的道士醉酒到期。", self.text)
+        self.assertNotIn("的杂技演员提示 token 到期。", self.text)
+
+    def test_manual_wake_end_noise_removed(self) -> None:
+        self.assertNotIn("已结束手动唤醒。", self.text)
+
+    def test_guide_open_keeps_panel_title(self) -> None:
+        guide = body(self.text, "BOTC_GuideOpen")
+        self.assertNotIn("BOTC_Notice(g_teller", guide)
+        self.assertIn("BOTC_NoticeBox(g_teller", guide)
+        self.assertIn("选择的目标：", guide)   # 面板标题仍带目标与问题
+
 
 if __name__ == "__main__":
     unittest.main()

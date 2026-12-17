@@ -1,11 +1,14 @@
-# 说书人侧角色行动提示简化方案（方案稿）
+# 说书人侧角色行动提示简化方案（已落地）
 
 返回 [AGENTS.md](../../AGENTS.md)。相关现状见 [ui-and-sessions.md](ui-and-sessions.md)、[roles.md](roles.md)、[game-flow.md](game-flow.md)、[test-mode-plan.md](test-mode-plan.md)、[regression.md](regression.md)。
 
-> 本文只做盘点、归并与分期建议，**不修改 `scripts/BOTC.galaxy`**。
-> 基线：`main` = `372b5b7`，`scripts/BOTC.galaxy` = 120,497 行 / 7,662,459 字节（2026-12-17）。
-> 盘点口径：静态扫描 `BOTC_Notice` / `NoticeKeep` / `NoticeBox` / `NoticeSub` / `PmStore` 且收件人为
-> `g_teller` 或 `BOTC_SeatPid(...)` 的调用点；不含玩家侧 `BOTC_PmInfo` 正文、公开公告和赛前发牌。
+> 状态：P1 / P2 已落地（2026-12-17，分支 `feature/storyteller-notice-simplify`），P3 保留项逐项复核仍在。
+> 落地口径：P1 合并 48 组同受众双通道，手写回执迁移 58 条到 `BOTC_InfoSend` 的 `srcTag`，
+> 8 处恶魔文案收口到 `BOTC_DemonMustChooseText()`，14 处「先点」校验句统一为「请先选择目标。」；
+> P2 去掉常规唤醒 / 收回回执、token 到期提示与手动唤醒结束提示，夜序例外合并为一条，
+> 非唤醒节点首夜后只留位次与角色，带 `srcTag` 的回执不再叠加 `-pmirror` 镜像。
+> 66 组中未合并的 18 组为玩家侧与说书人侧不同受众或条件分支（合并会改动玩家提示），
+> 另有 3 组是函数原型误报；P3 明确保留项均未改动，详见附录 C。
 
 ## 0. 结论摘要
 
@@ -771,3 +774,52 @@ P2 必须逐角色验收，不能只看 `check`。每一项都要有“简化前
 | 恶魔出刀结算 | `BOTC_DemonStrike` | 78,986 |
 | 胜负结算 | `BOTC_ShowWin` | 84,152 |
 | 测试模式 | `BOTC_TestModeToggle` / `BOTC_TestProxyArm` | 51,082 / 51,108 |
+
+## 附录 C：P1 / P2 落地记录（2026-12-17）
+
+### C.1 P1 纯文案合并
+
+- **双通道合并**：对同函数、同收件人（`g_teller`）、相邻 3 行内的 `Notice*` + `PmStore` 逐组核对，
+  实际合并 48 组；合并后保留信息更完整的一条，需要赛后留痕的统一走 `BOTC_NoticeKeep`，
+  侍臣的全同文案保留 `BOTC_NoticeSub` 去重语义。
+  66 组盘点中另外 18 组的收件人是玩家座位（`BOTC_SeatPid(...)` 解析到玩家）或分属条件分支，
+  合并会删掉玩家可见提示，按“玩家收到的信息不得改变”保留原样；3 组为函数原型误报。
+- **回执迁移**：58 条手写「已告诉 / 已发给」回执改为 `BOTC_InfoSend` 的 `srcTag`，
+  玩家正文保持原字符串不变；`BOTC_TellAlignChange` 自带“阵营转变”回执，
+  原来三处手写「【阵营转变】已告诉」删除。
+  剩余手写回执仅限：聚合统计（军团 / 互认 / 恶魔总览）、延迟批量发送（`BOTC_LunInfoAdd`）、
+  玩家侧 `Notice` 与说书人日志双受众、`BOTC_InfoSend` 模板自身。
+- **句式统一**：8 处「恶魔必须选择目标，不能取消。」改为调用 `BOTC_DemonMustChooseText()`；
+  14 处通用「先点一名玩家 / 先点一个目标座位」统一为「请先选择目标。」，
+  带具体语境的（收件人、存活恶魔、按钮槽位）保持原句。
+- **长文案压缩**：`BOTC_WakeBlockStr` 的夜晚主动 / 首夜被动 / 触发式被动、`BOTC_WakeListHint` 的
+  僵怖 / 牙噶巴卜 / 书生、`BOTC_NonWakeNodeDesc` 11 个节点、测试模式、引路人×数学家、
+  莽夫、刺客×莽夫、军团求死等改为结论 + 必要次数，不再复述整段规则。
+  `BOTC_UtPickOpen` 的送葬者提示由最多 4 条合并为 1 条。
+
+### C.2 P2 删提示 / 改触发时机
+
+- 常规自动唤醒与自动收回不再写“已唤醒 / 收回”回执；手动唤醒、自定义角色、代理座位、
+  单人测试假座位仍保留一条，方便说书人确认操作。
+- `BOTC_WakeListHint` 的「今夜不唤醒」逐座位提示合并为一条；非唤醒节点说明只在首夜完整展示，
+  之后只留「第 N 位：座位（角色）」。
+- 删除 `BOTC_NightGo` 的 token 到期提示、`BOTC_AutoWakeNext` 的“已结束手动唤醒”过程提示。
+- `BOTC_GuideOpen` 的私聊只保留自动检测结论，目标与问题由面板标题承担。
+- 带 `srcTag` 的 `BOTC_InfoSend` 在发送期间设置 `g_pmMirrorMute`，
+  已有审计回执时不再叠加 `-pmirror` 调试镜像；P0 假座位 `BOTC_TestSeatSink` 镜像不受影响。
+
+### C.3 P3 保留项复核
+
+| 保留项 | 结论 | 位置 |
+| --- | --- | --- |
+| 非法目标拦截 | 保留 | `BOTC_SkillPickSeat` 的退出 / 死亡 / 自身 / 重复目标提示 |
+| 恶魔目标锁定 | 保留 | `BOTC_SkillClickControl` / `BOTC_SkillPickSeat` 8 处 `BOTC_DemonMustChooseText()` |
+| 唤醒冷却 | 保留 | `BOTC_AutoWakeNext` 的 1 秒冷却与 `g_wakeCd` |
+| 未完成弹窗拦截 | 保留 | 技能面板、天使庇护、小怪宝携带者的未完成提示 |
+| 不可逆操作警告 | 保留 | `BOTC_SkillCancel` 的炸弹人 / 革命者等二次确认 |
+| 数学家记账 | 保留 | `BOTC_MalfNote` 仍调用 `BOTC_MalfMark()` 并写「记一格」 |
+| 玩家情报审计回执 | 保留 | `BOTC_InfoSend` 的 `srcTag` 回执只增不减 |
+| 单人测试 P0 镜像 | 保留 | `BOTC_TestSeatSink` 的【测试·座位N】与应发 / 实发计数 |
+
+静态守卫见 `tools/tests/test_storyteller_notice_plan.py`。本轮未构建地图、未启动游戏，
+实机效果仍需按 [regression.md](regression.md) 在完整一局中人工验收。

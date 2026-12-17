@@ -380,6 +380,7 @@ bool        g_isNight;
 bool        g_debugOn;
 // 【测试·私聊镜像】开启后，BOTC_PmInfo 发给玩家的角色结果会同步写一行到说书人私聊窗。
 bool        g_pmInfoMirrorOn;
+bool        g_pmMirrorMute;     // 【提示简化】srcTag 回执已写审计时，本次不再重复镜像
 // 【提名环节】30 秒「自由提名时间」：有人提名（阶段 2..6）时暂停，提名结束回到阶段 1 继续倒数；
 //   倒数到 0 就收掉提名环节（智能说书模式下，有人过票就先按票数处决）
 int         g_nomFreeSec;
@@ -20325,7 +20326,6 @@ void BOTC_NightGo () {
             if (g_tokOn[(((g_teller * 14) + q) * 256) + 142]) {
                 g_tokOn[(((g_teller * 14) + q) * 256) + 142] = false;
                 g_dsSrc[q] = 0;                        // 同步清除来源记录
-                BOTC_PmStore(g_teller, "【黎明】" + BOTC_NameStr(q) + " 的道士醉酒到期。");
             }
             if (g_tokOn[(((g_teller * 14) + q) * 256) + 103]) {
                 g_tokOn[(((g_teller * 14) + q) * 256) + 103] = false;
@@ -20333,7 +20333,6 @@ void BOTC_NightGo () {
             if (g_tokOn[(((g_teller * 14) + q) * 256) + 156] || g_tokOn[(((g_teller * 14) + q) * 256) + 157]) {
                 g_tokOn[(((g_teller * 14) + q) * 256) + 156] = false;
                 g_tokOn[(((g_teller * 14) + q) * 256) + 157] = false;
-                BOTC_PmStore(g_teller, "【黎明】" + BOTC_NameStr(q) + " 的杂技演员提示 token 到期。");
             }
         }
         g_isNight = false;        // 【恐惧之灵(102)】
@@ -51102,6 +51101,7 @@ void BOTC_TestProxyArm () {
 
 // 统一发送：玩家可见文案 = body 原样；srcTag 非空时补一条说书人回执。
 void BOTC_InfoSend (int seat, string body, string srcTag) {
+    bool mirrorBak;
     if (seat < 1 || seat > 13 || StringLength(body) <= 0) {
         return;
     }
@@ -51110,13 +51110,19 @@ void BOTC_InfoSend (int seat, string body, string srcTag) {
         BOTC_TestSeatSink(seat, body);
         return;
     }
+    // 【P2-5】带 srcTag 的情报已经有一条审计回执：本次不再叠加 -pmirror 镜像。
+    mirrorBak = g_pmMirrorMute;
+    if (StringLength(srcTag) > 0) {
+        g_pmMirrorMute = true;
+    }
     BOTC_PmInfo(g_who[seat], body);
+    g_pmMirrorMute = mirrorBak;
     if (StringLength(srcTag) > 0) {
         BOTC_PmStore(g_teller, "【" + srcTag + "】已告诉 " + BOTC_NameStr(seat) + "：" + body);
     }
 }
 
-// 阵营转变：玩家侧统一走这里；说书人回执由调用点按角色前缀自己写。
+// 阵营转变：玩家侧统一走这里；说书人回执由 srcTag「阵营转变」统一产出。
 void BOTC_TellAlignChange (int seat, int align) {
     BOTC_InfoSend(seat, BOTC_InfoAlignLine(align), "阵营转变");
 }
@@ -51127,7 +51133,7 @@ void BOTC_PmMirrorInfo (int p, string s) {
     int whoBak;
     int close;
     bool boxBak;
-    if (!g_pmInfoMirrorOn || p == g_teller || p < 1 || p > 13) {
+    if (g_pmMirrorMute || !g_pmInfoMirrorOn || p == g_teller || p < 1 || p > 13) {
         return;
     }
     if (StringLength(s) <= 0) {
@@ -53779,11 +53785,17 @@ void BOTC_WakeListHint () {
         if (o <= 0) {
             continue;
         }
-        BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）：" + BOTC_NonWakeNodeDesc(r) + "。", 1);
+        if (g_nightNum == 1) {
+            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）：" + BOTC_NonWakeNodeDesc(r) + "。", 1);
+        }
+        else {
+            BOTC_WakeHintSend("【非唤醒节点·第 " + IntToString(o) + " 位】" + IntToString(q - 1) + "（" + g_roleName[r] + "）。", 1);
+        }
     }
     // 【有位次但今夜不唤醒】（用户 2026-12-15）：主列表被 BOTC_WakeSkipNow 过滤、补充列表又按
     //   「位次 > 0」排除，这些角色以前在提示里彻底消失 → 说书人分不清「没他的事」还是脚本漏了。
     //   这里统一用 BOTC_WakeBlockStr 给出理由；已死亡的座位不列（魔典上本来就看得到）。
+    s = "";
     for (i = 0; i < g_seatN; i += 1) {
         q = g_seatList[i];
         r = g_mark[(g_teller * 14) + q] - 1;
@@ -53810,7 +53822,13 @@ void BOTC_WakeListHint () {
         if (!BOTC_WakeSkipNow(q)) {
             continue;
         }
-        BOTC_WakeHintSend("【今夜不唤醒·第 " + IntToString(BOTC_NightOrderOf(q)) + " 位】" + BOTC_WakeBlockStr(q), 1);
+        if (StringLength(s) > 0) {
+            s = s + "；";
+        }
+        s = s + "第 " + IntToString(BOTC_NightOrderOf(q)) + " 位：" + BOTC_WakeBlockStr(q);
+    }
+    if (StringLength(s) > 0) {
+        BOTC_WakeHintSend("【今夜不唤醒】" + s, 1);
     }
 }
 
@@ -59030,7 +59048,7 @@ void BOTC_GuideOpen (int seat, string extra, int autoHit) {
     else {
         autoTxt = "否";
     }
-    BOTC_Notice(g_teller, "【引路人 · 自动检测】" + BOTC_NameStr(seat) + " 选择的目标：" + extra + " → " + autoTxt + "。请核对并手动选择要发给玩家的答案。");
+    BOTC_NoticeBox(g_teller, "【引路人】自动检测：" + autoTxt + "。");
     // 【相克 · 引路人 × 数学家】（INDEX 154）：引路人会得知数学家是否被影响，即使他是在数学家之前醒来。
     //   若数学家在场，说书人需要特别注意：引路人的答案是否反映了数学家身上的异常（恶魔 token / 邪恶选择）。
     if (BOTC_RoleInPlay(50)) {
@@ -60078,7 +60096,7 @@ void BOTC_MalfNote (int seat, string why) {
         return;          // 数学家自己不记
     }
     BOTC_MalfMark(seat);
-    BOTC_PmStore(g_teller, "【数学家】" + BOTC_NameStr(seat) + " 这次拿到的信息和真身不符（" + why + "）→ 记一格「未正常生效」。");
+    BOTC_PmStore(g_teller, "【数学家】" + BOTC_NameStr(seat) + " 这次拿到的信息和真身不符（" + why + "）→ 记一格。");
 }
 
 // ⚠【以后加新信息角色看这里】这个函数只是「数学家」用的正确答案对照表，不是角色逻辑本体：
@@ -71599,9 +71617,6 @@ void BOTC_WakeBtnPress () {
         // 【结束手动唤醒 ≠ 撤销这一晚的行动】（用户 2026-11-08）：收回唤醒会把 g_autoWoke 清掉，
         //   再点【唤醒下一个】时自动夜序会把这个座位重新唤醒一次；这里补回「今晚已行动」标记。
         g_autoWoke[q] = true;
-        if (!BOTC_RoleIsCustom(g_mark[(g_teller * 14) + q] - 1)) {
-            BOTC_Notice(g_teller, "已结束手动唤醒。");
-        }
         BOTC_WakeRender();
         return;
     }
@@ -72783,7 +72798,9 @@ void BOTC_WakeApply (int q, bool manual) {
         if (q >= 2 && !custom) {
             BOTC_InfoSeat(q, "【夜晚】说书人收回了你的技能。");
         }
-        BOTC_NoticeKeep(g_teller, "【夜间】收回 " + BOTC_NameStr(q) + "（" + BOTC_SeatRoleStr(q) + "）。");
+        if (manual || custom || (q >= 2 && q <= 13 && BOTC_TestSoloOn() && !BOTC_SeatHasHuman(q))) {
+            BOTC_NoticeKeep(g_teller, "【夜间】收回 " + BOTC_NameStr(q) + "（" + BOTC_SeatRoleStr(q) + "）。");
+        }
         if (g_sgSeat == q) {                   // 【修行者（114）】收回他的唤醒 = 把那个面板一起收掉
             BOTC_SgClose();
         }
@@ -73059,7 +73076,9 @@ void BOTC_WakeApply (int q, bool manual) {
         }
         else {
             BOTC_InfoSeat(q, "【夜晚】你被唤醒了。");
-            BOTC_NoticeKeep(g_teller, "【夜间】唤醒 " + BOTC_NameStr(q) + " " + BOTC_SeatRoleStr(q) + "。");
+            if (manual || (q >= 2 && q <= 13 && BOTC_TestSoloOn() && !BOTC_SeatHasHuman(q))) {
+                BOTC_NoticeKeep(g_teller, "【夜间】唤醒 " + BOTC_NameStr(q) + " " + BOTC_SeatRoleStr(q) + "。");
+            }
         }
     }
     // 【教父必须进私聊】（用户 2026-10-16 第三次报：「不管自动还是手动唤醒都不会自动进，只有教父」）：
