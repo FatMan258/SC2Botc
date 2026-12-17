@@ -2691,9 +2691,11 @@ int[14]     g_seatPrevRole;
 int[14]     g_dealStatT;
 bool        g_dealNoHag;       // 【随机配板 · 麻脸巫婆（67）】（用户 2026-11-14）：局内没有总场数 >= 20 的玩家，本局不抽麻脸巫婆
 // 游戏正式开始时的初始邪恶名单快照（2026-12-14 起小怪宝恶人频道改按真实角色判定，不再读这份名单；
-//   g_startEvilN 仍用于圣洁之魂的「开局设置」计数）。
+//   2026-12-17 起也不再作为圣洁之魂的计数依据，只保留给需要「开局那一刻谁邪恶」的场合）。
 bool[14]    g_startEvil;
-// 【圣洁之魂（89）】（用户 2026-11-08）：游戏正式开始时的邪恶玩家数量（含之后死亡的人）。
+// 【圣洁之魂（89）】（用户 2026-11-08；2026-12-17 改为固定基线）：初始邪恶数量基线，
+//   不再按座位真实阵营统计，而是 BOTC_HolySoulBaseEvil() 的公式结果（3 + 赏金猎人 +1 + 堤丰之首 +1）。
+//   只在首夜 BOTC_GameStartGo 采样一次；复活 / 改身份 / 换座不重算，新局重置后重新采样。
 int         g_startEvilN;
 // 每个「观察者 × 座位」的判定只做一次，之后一直沿用：
 //   一个人对另一个人的看法一旦定下来（比如第一天把陌客看成邪恶），后面所有技能看到的都一样
@@ -4202,6 +4204,9 @@ bool   BOTC_RoleInPlayOther (int idx, int exceptSeat);
 int    BOTC_SeatTeam (int q);
 int    BOTC_SeatAlign (int q);
 int    BOTC_EvilTotalAll ();                // 【圣洁之魂（89）】全场邪恶玩家总数（含死亡）
+int    BOTC_HolySoulBaseEvil ();            // 【圣洁之魂（89）】初始邪恶数量基线（3 + 赏金猎人 + 堤丰之首）
+int    BOTC_CompEvilCap (int n);            // 【配板检测 ⑯】邪恶化身上限：圣洁之魂在板按基线 + 1，否则旧表
+int    BOTC_CompEvilNow (int demonMinionN); // 【配板检测 ⑯】当前邪恶人数：圣洁之魂在板按实时阵营统计
 bool   BOTC_HolySoulOn ();                  // 【圣洁之魂（89）】本局是否生效
 bool   BOTC_HolySoulBlocks (int q);         // 【圣洁之魂（89）】该座位还能不能转为邪恶
 int    BOTC_PerceivedAlign (int q);         // 玩家自己「以为」的阵营（认知覆盖角色按以为的身份算）
@@ -21001,15 +21006,20 @@ bool BOTC_StartCompCheck () {
     if (BOTC_SeatOfRole(132) >= 2 && demonN == 0 && BOTC_SeatOfRole(150) < 2 && !lmOn) {
         err = err + "科学怪人在场时必须有恶魔；";
     }
-    // ⑯ 圣洁之魂：邪恶人数最多比开局多 1 名
+    // ⑯ 圣洁之魂：邪恶人数最多比初始基线多 1 名
+    //   【完全统一口径】（用户 2026-12-17）：圣洁之魂在板时上限 = BOTC_HolySoulBaseEvil() + 1，
+    //     当前邪恶人数按 BOTC_SeatAlign() == 1 实时统计（含赏金猎人 token 15 转邪的镇民、
+    //     认知偏差还原后的真身），不再用 demonN + mn，也不再叠加 g_mcTab[n] + 1 的旧表；
+    //     与 BOTC_HolySoulBlocks() / BOTC_EvilTotalAll() 完全同一口径。
+    //   圣洁之魂不在板：保持原逻辑（在场恶魔 + 爪牙真身 vs g_mcTab[n] + 1）。
+    //   跳过条件不变：自定义剧本、全员追忆、无神论者、军团、堤丰之首、卡扎力、利维坦、魔术师在场。
     skipEvil = false;
     if (g_board == 13 || BOTC_RoleInPlay(94) || BOTC_RoleInPlay(111) || BOTC_RoleInPlay(135) || BOTC_RoleInPlay(150) || lmOn) {
         skipEvil = true;
     }
     if (!skipEvil) {
-        k = g_mcTab[n] + 1;
-        if (g_legacyOn[89]) { k = k + 1; }
-        totalEvil = demonN + mn;
+        k = BOTC_CompEvilCap(n);
+        totalEvil = BOTC_CompEvilNow(demonN + mn);
         if (totalEvil > k) {
             err = err + "邪恶角色人数超出配比（最多 " + IntToString(k) + " 名，当前 " + IntToString(totalEvil) + " 名）；";
         }
@@ -22135,17 +22145,13 @@ void BOTC_GameStartGo () {
     first = false;
     if (g_nightNum <= 0 && g_dayNum <= 0) {
         first = true;
-        g_startEvilN = 0;
+        // 【开局邪恶总数 · 固定基线】（用户 2026-12-17）：g_startEvilN 不再按座位真实阵营统计，
+        //   改由 BOTC_HolySoulBaseEvil() 计算：默认 3，场上有真实身份为赏金猎人（90）的座位 +1，
+        //   有堤丰之首（111）+1。名单快照 g_startEvil 仍照旧记录，只作参考，不参与计数。
         for (i = 2; i <= 13; i += 1) {
-            // 【开局邪恶总数 · 按格子判定】（用户 2026-11-18）：原来用 g_who[i] >= 2，换座位后
-            //   老说书人（物理 1 号）坐进 2..13 格时会被漏算，导致堤丰之首局初始 4 名邪恶只记成 3 名，
-            //   圣洁之魂的上限跟着算成 4（应为初始 + 1 = 5）。改用 g_seatOn，与
-            //   BOTC_EvilTotalAll() / BOTC_HolySoulBlocks() 的口径保持一致。
             g_startEvil[i] = g_seatOn[i] && BOTC_SeatAlign(i) == 1;
-            if (g_startEvil[i]) {
-                g_startEvilN = g_startEvilN + 1;
-            }
         }
+        g_startEvilN = BOTC_HolySoulBaseEvil();
         g_nightNum = 1;
         BOTC_WudSetupCheck();       // 【悟道者（118）】（用户 2026-10-16）：首夜让说书人点他「以为」的那张外来者卡
         g_dayNum = 0;
@@ -45410,7 +45416,7 @@ bool BOTC_TokHidden (int t, int ob) {
         return !BOTC_StormInGame();
     }
     // 【禁止邪恶（圣洁之魂）107】（用户 2026-12-13）：圣洁之魂是**传奇角色**，
-    //   不在 g_boardRole 里（g_tokRole[107] = 89 这条过滤会把整枚 token 藏掉）→ 单独按 g_legacyOn[89] 放行。
+    //   不在 g_boardRole 里（g_tokRole 的 107 槽绑的是 89，这条过滤器会把整枚 token 藏掉）→ 单独按 g_legacyOn[89] 放行。
     //   之前预设剧本触发圣洁之魂后，善良玩家身上的「禁止邪恶」token 被过滤掉不显示。
     if (t == 107) {
         return !BOTC_HolySoulOn();
@@ -48569,7 +48575,8 @@ int BOTC_RawSeatAlign (int q) {
 // 【圣洁之魂（89）】（用户 2026-11-08）：传奇角色。本局带它时，游戏过程中全场邪恶玩家
 //   总数（无论生死）最多只能比开局设置多一名；名额用完后，任何玩家都不能再加入邪恶阵营，
 //   说书人手动打「邪恶(15)」token 也一并拦下。
-//   「开局设置」= 游戏正式开始时记录的 g_startEvilN（标准爪牙 + 恶魔数），
+//   「开局设置」= 首夜 BOTC_GameStartGo 采样一次的 g_startEvilN；2026-12-17 起按固定基线
+//   BOTC_HolySoulBaseEvil() 计算（3 + 赏金猎人 + 堤丰之首），不再按座位真实阵营统计。
 //   准备阶段的说书人手动调整不计入限制，正式开始后才开始约束。
 int BOTC_EvilTotalAll () {
     int q;
@@ -48586,6 +48593,71 @@ int BOTC_EvilTotalAll () {
         }
     }
     return n;
+}
+
+// 【圣洁之魂（89）· 初始邪恶基线】（用户 2026-12-17）：不再按座位真实阵营统计，改为固定公式：
+//   默认 3；场上存在真实身份为赏金猎人（角色 90，含认知偏差还原后的真身）的座位时 +1；
+//   场上的恶魔真实身份为堤丰之首（角色 111）时 +1；两者同时存在则 3+1+1=5。
+//   真身口径走 BOTC_SeatRealRole()：酒鬼 / 疯子 / 提线木偶 / 悟道者 / 隐士等认知偏差会还原，
+//   变脸师临时借来的角色不算。只在首夜 BOTC_GameStartGo 采样一次，复活 / 改身份 / 换座不重算。
+int BOTC_HolySoulBaseEvil () {
+    int q;
+    int r;
+    int n;
+    bool bounty;
+    bool typhon;
+    n = 3;
+    bounty = false;
+    typhon = false;
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        r = BOTC_SeatRealRole(q);
+        if (r == 90) {
+            bounty = true;
+        }
+        if (r == 111) {
+            typhon = true;
+        }
+    }
+    if (bounty) {
+        n = n + 1;
+    }
+    if (typhon) {
+        n = n + 1;
+    }
+    return n;
+}
+
+// 【配板检测 ⑯ · 邪恶化身上限】（用户 2026-12-17 完全统一口径）：圣洁之魂在板时
+//   上限 = BOTC_HolySoulBaseEvil() + 1（基线 3 + 赏金猎人 + 堤丰之首，再加圣洁之魂那一格）；
+//   圣洁之魂不在板时保持旧逻辑：g_mcTab[n] + 1（标准爪牙 + 恶魔）。
+int BOTC_CompEvilCap (int n) {
+    if (g_legacyOn[89]) {
+        return BOTC_HolySoulBaseEvil() + 1;
+    }
+    return g_mcTab[n] + 1;
+}
+
+// 【配板检测 ⑯ · 当前邪恶人数】：圣洁之魂在板时按 BOTC_SeatAlign() == 1 实时统计
+//   （含赏金猎人 token 15 转邪的镇民、认知偏差还原后的真身），与 BOTC_EvilTotalAll() 同口径；
+//   不在板时沿用调用方传入的「在场恶魔 + 爪牙真身」计数，行为与改版前一致。
+int BOTC_CompEvilNow (int demonMinionN) {
+    int i;
+    int q;
+    int c;
+    if (!g_legacyOn[89]) {
+        return demonMinionN;
+    }
+    c = 0;
+    for (i = 0; i < g_seatN; i += 1) {
+        q = g_seatList[i];
+        if (BOTC_SeatAlign(q) == 1) {
+            c = c + 1;
+        }
+    }
+    return c;
 }
 
 bool BOTC_HolySoulOn () {
