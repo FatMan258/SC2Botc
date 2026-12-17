@@ -2239,6 +2239,10 @@ bool        g_lgNoBounty;     // 【军团随机发牌】（用户 2026-11-10）
 bool        g_athDeal;        // 【随机发牌 · 无神论者】（用户 2026-11-12）：本局已经掷到无神论者（83），会改变阵营的角色降低出现概率
 string      g_miExtra;        // 占卜师：他验的那两个座位（写进消息里）
 string      g_miText;         // 「脚本已经写好话」的那一类弹窗要发的内容
+int         g_miTarget;       // 【村夫（105）】这次查的是哪个座位（答题时核对登记阵营用）
+int         g_miTargetAlign;  // 【村夫（105）】弹窗那一刻目标的登记阵营（0 善良 / 1 邪恶 / -1 未知）
+int         g_guideAutoHit;   // 【引路人（156）】这次自动检测是否真的查到邪恶 token（1 = 有实证，可核对答案）
+int         g_ravPickedRole;  // 【守鸦人（8）】说书人先选的角色；玩家稍后才确认目标时用它补核（-1 = 没有）
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_courtUsed;      // 侍臣：每局限一次，用掉了
 int         g_courtRole;      // 侍臣选的角色（身份索引）
@@ -3832,6 +3836,7 @@ void   BOTC_AlignTellSeat (int seat, int newA);
 void   BOTC_AlignTokenFirstNightNotice ();
 void   BOTC_MalfMark (int q);
 int    BOTC_MalfCount (int me);
+bool   BOTC_MalfInfoRole (int r);        // 【数学家】信息位：只在说书人实际发出信息时判「未正常生效」
 int    BOTC_CountTok (int t);            // 数一数某个标记现在有几个人带着（杂耍艺人报数用）
 void   BOTC_MalfNote (int seat, string why);
 void   BOTC_PhiloOpen (int p);
@@ -41295,6 +41300,20 @@ void BOTC_PickChoose (int ob, int idx) {
         g_pickWho[ob] = 0;
         if (idx >= 0 && infoSeat >= 1 && infoSeat <= 13) {
             BOTC_InfoSend(infoSeat, BOTC_InfoRoleLine(idx), "角色信息");
+            // 【守鸦人 × 数学家】（用户 2026-12-17）：真正发出错误答案的那一刻才记「未正常生效」。
+            //   玩家已确认目标（g_skillT1）→ 立刻和目标的登记身份核对；还没确认 → 先存着，
+            //   等他在确认目标时（BOTC_SkillConfirmCore 的 r==8 分支）补核。
+            if (BOTC_ActRoleOf(infoSeat) == 8) {
+                if (g_skillT1[infoSeat] >= 2) {
+                    if (BOTC_RegRoleOf(g_skillT1[infoSeat]) != idx) {
+                        BOTC_MalfNote(infoSeat, "守鸦人得知的角色和他选的人（含登记层）对不上");
+                    }
+                    g_ravPickedRole = -1;
+                }
+                else {
+                    g_ravPickedRole = idx;
+                }
+            }
         }
         return;
     }
@@ -58869,6 +58888,10 @@ void BOTC_BuildManInfo () {
 // 【共用答题框布局复位】疯子假爪牙模式会临时启用第 3、4 个输入框并缩短前两个框。
 // 其它角色打开前统一恢复普通宽度并隐藏后两个框，避免残留控件叠在身份按钮上。
 void BOTC_MiSeatFieldsReset () {
+    // 【数学家】（用户 2026-12-17）：每题换个说书人面板 → 上一题的核对数据不能留到下一题。
+    g_miTarget = 0;
+    g_miTargetAlign = -1;
+    g_guideAutoHit = 0;
     DialogControlSetSize(g_miEdit, PlayerGroupSingle(g_teller), 180, 41);
     DialogControlSetSize(g_miEdit2, PlayerGroupSingle(g_teller), 162, 41);
     DialogControlSetVisible(g_miEdit3, PlayerGroupSingle(g_teller), false);
@@ -59850,10 +59873,12 @@ void BOTC_MiDreamerSend () {
     BOTC_InfoSend(seat, msg, "筑梦师");
     // 【数学家】（用户 2026-09-21）：说书人给的两个身份里**一个都不是**那个人的真身 → 记一格「未正常生效」
     //   （身份索引口径：只看真身；两个里有一个对得上就不记）
+    // 【打给筑梦师本人】（用户 2026-12-17 更正）：数学家统计「能力没正常生效的玩家」，
+    //   出错的是筑梦师的能力，token 86 记他，不再记在被验的目标身上。
     target = g_dreamerTarget;
     if (target >= 2 && target <= 13) {
         if (BOTC_SeatTrueRole(target) != g_miRoleA && BOTC_SeatTrueRole(target) != g_miRoleB) {
-            BOTC_MalfNote(target, "筑梦师给的两个身份都不是他的真身");
+            BOTC_MalfNote(seat, "筑梦师给的两个身份都不是目标的真身");
         }
     }
     g_miSeat = 0;
@@ -60258,6 +60283,38 @@ int BOTC_MalfCount (int me) {
     return n;
 }
 
+// 【数学家】哪些角色的「未正常生效」只能由说书人实际发出的信息来判定（用户 2026-12-17）：
+//   信息位被唤醒 ≠ 能力已经出错。酒鬼（14）/ 提线木偶（93）和普通中毒 / 醉酒走同一条口径：
+//   只有真正收到错误信息时才由 BOTC_MalfNote 打一格；被唤醒但什么都没拿到，不计数。
+//   数字题（厨师 / 共情者 / 侍女 / 钟表匠 / 数学家 / 神谕者）与是非题由
+//   BOTC_TrueNumAns / BOTC_TrueYesNoAns 对照真身；自由问答（郎中 / 女祭司 / 牙噶巴卜等）
+//   脚本核不了，由说书人看结果后手动放置。要选人产生效果的角色（僧侣 / 投毒者等）不在本表里，
+//   仍按「用了能力但失效」在处理。
+bool BOTC_MalfInfoRole (int r) {
+    if (r == 0 || r == 1 || r == 2 || r == 22) {
+        return true;       // 洗衣妇 / 图书管理员 / 调查员 / 祖母：首夜信息位
+    }
+    if (r == 3 || r == 4 || r == 5 || r == 6 || r == 8) {
+        return true;       // 厨师 / 共情者 / 占卜师 / 送葬者 / 守鸦人
+    }
+    if (r == 24 || r == 27 || r == 47 || r == 48 || r == 50) {
+        return true;       // 侍女 / 赌徒 / 钟表匠 / 筑梦师 / 数学家（本人不计入）
+    }
+    if (r == 51 || r == 52 || r == 53 || r == 55 || r == 58) {
+        return true;       // 卖花女孩 / 城镇公告员 / 神谕者 / 女裁缝 / 杂耍艺人
+    }
+    if (r == 72 || r == 76 || r == 90 || r == 96 || r == 104 || r == 109) {
+        return true;       // 气球驾驶员 / 贵族 / 赏金猎人 / 将军 / 国王 / 解谜大师
+    }
+    if (r == 105 || r == 116 || r == 122 || r == 125 || r == 128 || r == 133) {
+        return true;       // 村夫 / 郎中 / 骑士 / 女祭司 / 守夜人 / 牙噶巴卜
+    }
+    if (r == 142 || r == 156 || r == 164 || r == 165) {
+        return true;       // 事务官 / 引路人 / 阴阳师 / 钦天监
+    }
+    return false;
+}
+
 // 数一下场上有几个人带着某个标记（杂耍艺人报「猜对几个」时看它，用户 2026-09-21）
 int BOTC_CountTok (int t) {
     int i;
@@ -60304,6 +60361,8 @@ void BOTC_MalfNote (int seat, string why) {
 //   · 新角色是「是 / 不是」的信息类 → 加到下面 BOTC_TrueYesNoAns 里
 //   · 新角色是自由问答（像博学者 / 艺术家）或答案核不了（像杂耍艺人）→ **什么都不用加**，
 //     返回 -1 就是「不自动记」，留给说书人自己判定（数学家的框里已经写了那行提示）。
+//   · 信息类角色（本表 / BOTC_TrueYesNoAns / 上一条自由问答）都不要加到唤醒打标里：
+//     唤醒时还没拿到信息，只有说书人真正发出错误信息时才记（BOTC_MalfInfoRole，用户 2026-12-17）。
 //   · 效果类角色（要选人的）也不用加：走唤醒时那条「中毒/酒鬼还用了能力 = 记一格」的通用规则。
 
 // 【活尸 token】（用户 2026-12-17）：赶尸人（126）的 148 / 画皮（155）的 192 都是「真实死亡、
@@ -63191,6 +63250,15 @@ void BOTC_ManInfoYesNo (int yes) {
         DialogSetVisible(g_miDlg, PlayerGroupSingle(g_teller), false);
         BOTC_InfoSeat(seat, ans);
         BOTC_PmStore(g_teller, "【村夫】已把「" + ans + "」发给 " + BOTC_NameStr(seat) + "。");
+        // 【村夫 × 数学家】（用户 2026-12-17）：答案和目标的登记阵营不符 → 记一格「未正常生效」
+        //   （目标在弹窗那一刻就存下来了：g_miTarget / g_miTargetAlign）
+        if (g_miTargetAlign >= 0) {
+            if ((yes != 0) != (g_miTargetAlign == 0)) {
+                BOTC_MalfNote(seat, "村夫答的阵营和 " + BOTC_NameStr(g_miTarget) + " 的真身（含登记层）不符");
+            }
+        }
+        g_miTarget = 0;
+        g_miTargetAlign = -1;
         g_miSeat = 0;
         g_miRole = -1;
         return;
@@ -63207,6 +63275,12 @@ void BOTC_ManInfoYesNo (int yes) {
             BOTC_InfoSeat(seat, ans);
         }
         BOTC_PmStore(g_teller, "【引路人】已询问目标：" + g_miExtra + "；发送答案" + ans + "。");
+        // 【引路人 × 数学家】（用户 2026-12-17）：自动检测已查到邪恶 token（硬证据）却说"否" →
+        //   这是错误信息，记一格「未正常生效」；检测到"没有"时不反推（可能只是脚本没覆盖到）。
+        if (g_guideAutoHit != 0 && yes == 0 && seat >= 1 && seat <= 13) {
+            BOTC_MalfNote(seat, "引路人：目标已被邪恶能力选择/影响，却发了「否」");
+        }
+        g_guideAutoHit = 0;
         g_miSeat = 0;
         g_miRole = -1;
         return;
@@ -73414,6 +73488,7 @@ void BOTC_WakeApply (int q, bool manual) {
     }
     // 【守鸦人】唤醒后由说书人从身份网格中选择本夜要告知的角色。
     if (r == 8) {
+        g_ravPickedRole = -1;          // 【数学家】（用户 2026-12-17）：新的一夜先清掉上一夜的待核对角色
         g_pickMode[g_teller] = 42;
         g_pickWho[g_teller] = q;
         g_pickTeam = -1;
@@ -73581,10 +73656,13 @@ void BOTC_WakeApply (int q, bool manual) {
     }
     // 【数学家】效果类角色（要选人那种）：中毒 / 酒鬼还用了能力 = 能力被挡下 → 记一格「未正常生效」
     //   信息类的几位改成「说书人给的答案和真身对不上才记」，见 BOTC_MalfNote（用户 2026-09-21）
-    // 【数学家 × 提线木偶】（用户 2026-11-12）：提线木偶被唤醒就代表能力未正常生效，记一格。
+    // 【提线木偶 / 酒鬼 · 打标时机】（用户 2026-12-17 修正）：不再「一被唤醒就记一格」----
+    //   信息位（BOTC_MalfInfoRole）被唤醒但还没拿到信息时计数会偏大，甚至说书人给的是正确信息也被记；
+    //   现在这类角色只在真正发出错误信息时由 BOTC_MalfNote 打标，和酒鬼 / 提线木偶 / 中毒走同一条路径。
+    //   效果位仍在这里记：被唤醒即代表这次能力已经用了，而失效是确定的。
     // 【守夜人（128）】（用户 2026-12-06）：限次角色唤醒时先问是否发动，摇头不发动时不应标记「未正常生效」；
     //   改在守夜人确认发动且能力失效时才标记（见 r==128 结算分支）。
-    if ((!BOTC_SkillWorks(q) && g_roleTargets[r] > 0 && r != 24 && r != 50 && r != 55 && r != 27 && r != 128) || BOTC_IsMarionette(q)) {
+    if (!BOTC_SkillWorks(q) && g_roleTargets[r] > 0 && !BOTC_MalfInfoRole(r)) {
         BOTC_MalfMark(q);
     }
     // 【被唤醒就直接弹技能面板】（用户 2026-09-20）：教父（39）只在「今天有外来者死」那晚才弹（首夜只听信息）
@@ -77272,6 +77350,7 @@ void BOTC_SkillConfirmCore (int p) {
     bool goonHit;
     bool noAttack;                // 【入殓师 × 痢蛭】本夜只跳过恶魔攻击，不跳过进场选宿主
     bool demonJudgePass;          // 本次重入已获说书人同意；进入函数即消费全局标记，避免提前 return 后残留
+    bool guideReal;               // 【引路人（156）× 数学家】：这次自动检测是否真的查到邪恶 token（不含相克补的"是"）
     int nr;                       // 舞蛇人（49）交换角色时用：新恶魔拿到的角色
     int nrP;                      // 【交换时"换给恶魔"的那个角色】（用户 2026-10-12）：= 选人这位的真身
     int alP;                      // 舞蛇人（交换前）的阵营（用户 2026-10-02）
@@ -77579,17 +77658,21 @@ void BOTC_SkillConfirmCore (int p) {
         // 【相克 · 引路人 × 数学家】（INDEX 154）：即使引路人在数学家之前醒来，也要得知数学家是否被影响。
         //   所以自动检测除了选中的三格外，还额外检测数学家座位上是否有邪恶 token。
         gh = 0;
+        guideReal = false;
         t = g_skillT1[p];
         if (t >= 2 && t <= 13 && t != p && BOTC_GuideSeatHit(t)) {
             gh = 1;
+            guideReal = true;
         }
         t = g_skillT2[p];
         if (gh == 0 && t >= 2 && t <= 13 && t != p && BOTC_GuideSeatHit(t)) {
             gh = 1;
+            guideReal = true;
         }
         t = g_skillT3[p];
         if (gh == 0 && t >= 2 && t <= 13 && t != p && BOTC_GuideSeatHit(t)) {
             gh = 1;
+            guideReal = true;
         }
         // 【相克 · 引路人 × 数学家】（INDEX 154）：引路人选的目标中有数学家时，即使他在数学家之前醒来，
         //   也要得知数学家是否被影响。所以对这三个目标座位额外检测：如果某座位真身是数学家，
@@ -77619,6 +77702,15 @@ void BOTC_SkillConfirmCore (int p) {
         g_skillRoleSel[p] = 0;
         DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
         BOTC_GuideOpen(p, s, gh);
+        // 【引路人 × 数学家】（用户 2026-12-17）：只有"真的查到邪恶 token"这一侧是硬证据；
+        //   相克补出来的"是"（数学家未被实际影响）不能拿来判定答案对错。
+        //   答题时如果硬证据是"有"、说书人却发"否"，才记一格「未正常生效」。
+        if (guideReal) {
+            g_guideAutoHit = 1;
+        }
+        else {
+            g_guideAutoHit = 0;
+        }
         return;
     }
     if (r == 155) {
@@ -78369,6 +78461,10 @@ void BOTC_SkillConfirmCore (int p) {
             BOTC_PmStore(g_teller, "【村夫】" + BOTC_NameStr(p) + " 中毒/酒鬼：随便给。");
         }
         BOTC_ManInfoOpen(p, 105, BOTC_NameStr(t));
+        // 【村夫 × 数学家】（用户 2026-12-17）：记下这次查的是谁 / 他的登记阵营，答题时核对；
+        //   说书人真正发出和登记阵营不符的答案时才记「未正常生效」。
+        g_miTarget = t;
+        g_miTargetAlign = BOTC_SeatRegAlign(t);
         DialogSetVisible(g_grimDlg, BOTC_SeatGroup(p), false);   // 魔典会盖住说书人面板：先收掉（跟将军同一个做法）
         g_grimOn[g_who[p]] = false;
         return;
@@ -78530,6 +78626,11 @@ if (r == 48) {
 }
 if (r == 116) {
     BOTC_PmStore(g_teller, "【郎中】" + BOTC_NameStr(p) + " 选了 " + BOTC_NameStr(g_skillT1[p]) + "：给他一个跟那个角色能力相关的词语（2~4 个字）。");
+    // 【郎中 × 数学家】（用户 2026-12-17）：「相关的词语」是多解的自由文本，脚本没有唯一真值可核，
+    //   不在发词时自动打标；能力失效时提醒说书人发完自己补一格「未正常生效」。
+    if (!BOTC_SkillWorks(p)) {
+        BOTC_PmStore(g_teller, "【郎中】" + BOTC_NameStr(p) + " 中毒/酒鬼/提线木偶：给他一个和那个角色能力无关的词，发完请手动放「未正常生效」标记（脚本无法自动核对词语）。");
+    }
     BOTC_ManInfoOpen(p, 806, BOTC_NameStr(g_skillT1[p]));
 }
 if (r == 55) {
@@ -78984,6 +79085,14 @@ if (r == 49) {
     // 【但「他选了谁」要提示说书人】（用户 2026-10-07）：确认这一刻把这句写进说书人私聊。
     if (r == 8 && g_skillT1[p] >= 2) {
         BOTC_PmStore(g_teller, "【守鸦人】" + BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(g_skillT1[p]) + "。");
+        // 【守鸦人 × 数学家】（用户 2026-12-17）：说书人先选了角色、玩家这时才确认目标 →
+        //   在这里补核一次；对不上才记「未正常生效」。
+        if (g_ravPickedRole >= 0) {
+            if (BOTC_RegRoleOf(g_skillT1[p]) != g_ravPickedRole) {
+                BOTC_MalfNote(p, "守鸦人得知的角色和他选的人（含登记层）对不上");
+            }
+            g_ravPickedRole = -1;
+        }
         if (g_levJinxWake[p]) {
             g_levJinxWake[p] = false;
             g_levJinxLost[p] = true;
