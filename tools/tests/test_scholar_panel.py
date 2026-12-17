@@ -3,7 +3,7 @@
 覆盖：
   · 说书人工具面板里存在【博学小助手】入口按钮，且不与现有按钮重名；
   · 面板文案节点数 = 10 个分类 + 40 条候选信息，文案与顺序逐条对照；
-  · 右下角有【关闭】，点击接线回到说书人工具面板；
+  · 右下角有【关闭】，点击只收起面板（不恢复说书人工具面板）；
   · 面板在 BOTC_Init 里创建，并随 BOTC_HideAllUI 一起收起。
 
 本轮只做展示与关闭，不涉及博学者玩法、不发送信息、不做选两条与真假确认。
@@ -187,11 +187,13 @@ class ScholarPanelScriptTests(unittest.TestCase):
         self.assertGreaterEqual(y, 800, "关闭按钮必须在面板底部")
         self.assertEqual((x + width, y + height), (1160, 900), "关闭按钮应贴面板右下角")
 
-    def test_close_returns_to_teller_tool_panel(self) -> None:
+    def test_close_only_hides_panel(self) -> None:
         source = load_script()
         close_body = function_body(source, "BOTC_ScholarClose")
         self.assertIn("DialogSetVisible(g_scholarDlg, PlayerGroupAll(), false);", close_body)
-        self.assertIn("BOTC_SpecOpen();", close_body)
+        # 【关闭】只收起面板：不再恢复说书人工具面板（用户 2026-12-17 改口径）。
+        self.assertNotIn("BOTC_SpecOpen();", close_body)
+        self.assertNotIn("BOTC_SpecClose();", close_body)
         dispatch = function_body(source, "BOTC_ClickDo")
         self.assertIn("if (c == g_scholarClose) {", dispatch)
         self.assertIn("BOTC_ScholarClose();", dispatch)
