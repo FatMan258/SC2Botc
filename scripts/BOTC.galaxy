@@ -3477,6 +3477,7 @@ void   BOTC_PickCogDeny (int k);
 string BOTC_PickCogName (int k);
 // 【获得别人能力】（用户 2026-11-03）
 void   BOTC_AttachGrant (int q, int role, bool useNow);
+void   BOTC_SetSeatFirstNightNow (int q);
 void   BOTC_AttachGrantOrNest (int q, int role);
 void   BOTC_AttachCancel (int q);
 void   BOTC_PickAbortAttach (int p);
@@ -42591,7 +42592,9 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
     //   BOTC_NightOrderOf 能把第 N 夜当成「他的首夜」按首夜夜序唤醒一次，之后再读 g_noAllOther（=0）。
     //   配板阶段（g_started == false）不记：此时还没入夜，首夜仍由全局第 1 夜统一处理。
     if (ob == g_teller && seat >= 2 && seat <= 13 && g_started && BOTC_RoleIsCustom(roleIdx)) {
-        g_seatFirstNight[seat] = g_nightNum;
+        // 【白天改也记下一夜】（用户 2026-12-17）：白天改成 301+ 自定义角色时记 g_nightNum+1，
+        //   否则 g_seatFirstNight 会停在已经过去的夜数，第二夜以后永远读不到首夜位次。
+        BOTC_SetSeatFirstNightNow(seat);
     }
     // 【通用「失去能力」token 224 · 换身份清】（用户 2026-12-12）：换身份 = 旧角色离场，
     //   旧身份用掉的「失去能力」标记不跟到新身份上——不管新旧是不是 301+ 自定义角色，一律清掉。
@@ -42706,10 +42709,11 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
         //   已经用掉能力（token 104）的座位换回灵言师时不再发词。
         // 【自定义角色放行】（用户 2026-12-16）：中途变成自定义角色时，同样按它的首夜位次补一次唤醒；
         //   BOTC_NoFirstOf / BOTC_NoOtherOf 已经按 BOTC_RoleIdValid 支持 0..1000。
+        //   【祖母（22）· 中途获得】（用户 2026-12-17）：与信息位同口径记首夜，位次改走信息锚点 94。
         if (BOTC_RoleIdValid(roleIdx) && BOTC_NoFirstOf(roleIdx) > 0
-                && (BOTC_NoOtherOf(roleIdx) <= 0
+                && (BOTC_NoOtherOf(roleIdx) <= 0 || roleIdx == 22
                     || (roleIdx == 85 && !g_tokOn[(((g_teller * 14) + seat) * 256) + 104]))) {
-            g_seatFirstNight[seat] = g_nightNum;
+            BOTC_SetSeatFirstNightNow(seat);
             firstOnly = true;
         }
         if (roleIdx == 22 && oldR != 22) {
@@ -42745,6 +42749,17 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
                     g_autoWoke[seat] = false;
                 }
             }
+        }
+    }
+    // 【白天改成首夜类身份】（用户 2026-12-17）：白天没有「今晚」可补，把下一夜记成他的首夜；
+    //   到那一夜按同一套复活归类唤醒（否则 g_seatFirstNight 停在 1，第二夜以后永远读不到位次）。
+    //   只处理首夜位次存在、且原本没有「其他夜」位次可用的身份（信息位 / 爪牙主动 / 祖母）。
+    if (ob == g_teller && seat >= 2 && seat <= 13 && g_started && !g_isNight && oldR != roleIdx
+            && BOTC_RoleIdValid(roleIdx) && BOTC_NoFirstOf(roleIdx) > 0
+            && (BOTC_NoOtherOf(roleIdx) <= 0 || roleIdx == 22)) {
+        BOTC_SetSeatFirstNightNow(seat);
+        if (roleIdx == 22) {
+            g_nanaGainNight[seat] = g_seatFirstNight[seat];
         }
     }
 }
@@ -53317,6 +53332,21 @@ int BOTC_NightOrder (int r) {
     return BOTC_NoOtherOf(r);
 }
 
+// 【中途获得新身份 / 新能力 · 首个夜晚】（用户 2026-12-17）：夜晚获得就记当前夜，白天获得就记下一夜。
+//   夜间获得 → 当晚按「他的首个夜晚」处理（BOTC_ActingIsFirstNight 为真）；
+//   白天获得 → 从下一夜起算，避免记成已经过去的夜数、导致第二夜以后永远读不到位次。
+void BOTC_SetSeatFirstNightNow (int q) {
+    int n;
+    if (q < 2 || q > 13) {
+        return;
+    }
+    n = g_nightNum;
+    if (!g_isNight || n < 1) {
+        n = g_nightNum + 1;
+    }
+    g_seatFirstNight[q] = n;
+}
+
 // 【复活后的夜序归类】（用户 2026-12-16）：重新进场（复活 / 重算首夜，g_seatFirstNight > 1）的角色
 //   不再一律插回首夜位次：
 //   · 能力是「每个夜晚 / 每个夜晚*」的角色 → 用他自己的其他夜晚位次；
@@ -53393,6 +53423,14 @@ int BOTC_NightOrderOf (int q) {
         if ((role < 0 || role > 174)) {
             return 0;
         }
+        // 【非首夜获得的假能力 · 等同复活归类】（用户 2026-12-17）：中毒 / 醉酒哲学家的假能力
+        //   与真正获得能力走同一套分类（信息位 94 / 爪牙主动 30 / C 组特殊占位 / 每夜行动类其他夜位次）。
+        if (g_philoLostNight[q] >= 2) {
+            ord = BOTC_RestoredOrderOf(role);
+            if (ord >= 0) {
+                return ord;
+            }
+        }
         // 【act=1 每夜行动角色 · 非首夜获得】（用户 2026-12-13）：
         //   与 BOTC_GrantNightOrder 同口径——占卜师等每夜都行动的角色，
         //   在非第一夜被中毒/醉酒的哲学家选中时，也走其他夜夜序，不走首夜夜序。
@@ -53406,6 +53444,11 @@ int BOTC_NightOrderOf (int q) {
                 return BOTC_NoOtherOf(role);
             }
             return BOTC_NoFirstOf(role);
+        }
+        // 【真正的第 1 夜获得 · 首夜没有位次就不唤醒】（用户 2026-12-17）：与 BOTC_GrantNightOrder 同口径，
+        //   第 1 夜被中毒 / 醉酒哲学家选中时仍按首夜表，首夜表里没有他的位次就当夜不唤醒。
+        if (g_nightNum == g_philoLostNight[q] && g_philoLostNight[q] <= 1) {
+            return 0;
         }
         return BOTC_NoOtherOf(role);
     }
@@ -53447,7 +53490,13 @@ int BOTC_NightOrderOf (int q) {
     }
     if (g_nightNum <= g_seatFirstNight[q] && BOTC_NoFirstOf(r) > 0) {
         // 变脸师、哲学家等在第二夜以后变成祖母时，不能再用首夜的恶魔前位次。
+        // 【中途获得祖母 · 等同复活归类】（用户 2026-12-17）：第二夜以后才变成祖母时，
+        //   信息位改用信息类锚点 94（与复活归类一致），不再回落到祖母的其他夜位次 80。
         if (r == 22 && g_seatFirstNight[q] > 1 && g_nanaGainNight[q] == g_nightNum) {
+            ord = BOTC_RestoredOrderOf(r);
+            if (ord >= 0) {
+                return ord;
+            }
             return BOTC_NoOtherOf(r);
         }
         // 【复活后的夜序归类】（用户 2026-12-16）：重新进场才改；游戏真正的首夜（g_seatFirstNight == 1）仍用首夜表。
@@ -64822,6 +64871,15 @@ int BOTC_GrantNightOrder (int q) {
         if (role == 58 && BOTC_JugglerDiedAfterGuess()) {
             return BOTC_NoOtherOf(58);
         }
+        // 【非首夜获得 · 等同复活归类】（用户 2026-12-17）：小怪宝（112）/ 利维坦（127）这类
+        //   「每个夜晚*」角色在第二夜及以后获得能力时，当晚按自己的其他夜晚位次行动；
+        //   没归进复活分类的（堤丰之首 111）仍然不唤醒。真正的第 1 夜保持「带星号没有首夜行动」。
+        if (first >= 2) {
+            o = BOTC_RestoredOrderOf(role);
+            if (o > 0) {
+                return o;
+            }
+        }
         return 0;                         // 带星号角色本身没有首夜行动
     }
     if (act == 5 && g_nightNum != first) {
@@ -64831,9 +64889,6 @@ int BOTC_GrantNightOrder (int q) {
         return 0;
     }
     if (g_nightNum == first) {
-        if (role == 22 && first > 1) {
-            return BOTC_NoOtherOf(role);
-        }
         // 【痢蛭（100）· 非首夜创造时立即选宿主】（钟楼 wiki《获得能力》）：痢蛭选宿主属于
         //   「必须立即唤醒」的特殊选择——要先定宿主才能定他每夜刀谁。非首夜才获得痢蛭（麻脸
         //   巫婆生成 / 食人族吃到 / 说书人赋予）时，NoOtherOf(100)=56 落在恶魔段（41-51）末尾，
@@ -64843,6 +64898,25 @@ int BOTC_GrantNightOrder (int q) {
         //   已选过宿主的不插队（BOTC_LleechHostMode 返回 false），仍按 56 位正常行动。
         if (role == 100 && first > 1 && BOTC_LleechHostMode(q)) {
             return 39;
+        }
+        // 【真正的第 1 夜获得 · 首夜没有位次就不唤醒】（用户 2026-12-17）：第 1 夜获得的能力
+        //   仍按首夜表唤醒，首夜表里没有他的位次（BOTC_NoFirstOf <= 0，例如刺客 / 教授这类
+        //   「夜晚*」能力）时当夜不唤醒，也不拿其他夜位次顶替。
+        if (first <= 1 && BOTC_NoFirstOf(role) <= 0) {
+            return 0;
+        }
+        // 【非首夜获得能力 · 等同复活归类】（用户 2026-12-17）：第二夜及以后才获得的新能力不再沿用
+        //   首夜位次——信息位（洗衣妇 / 贵族 / 提线木偶等）走信息位锚点 94 或爪牙主动锚点 30，
+        //   C 组（灵言师 / 牙噶巴卜 / 狐媚娘）走各自其他夜的特殊占位，每夜行动类走自己的其他夜位次，
+        //   与 BOTC_RestoredOrderOf() 完全同一套分类。真正的第 1 夜仍按首夜表（首夜没有位次就不唤醒）。
+        if (first >= 2) {
+            o = BOTC_RestoredOrderOf(role);
+            if (o >= 0) {
+                return o;
+            }
+        }
+        if (role == 22 && first > 1) {
+            return BOTC_NoOtherOf(role);
         }
         // 【掮客（159）】（用户 2026-12-13）：掮客首夜夜序（17）远大于其他夜夜序（6），
         //   食人族等角色获得掮客能力后若走首夜夜序会排到蛊雕（其他夜 13）之后。

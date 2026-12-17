@@ -11,6 +11,10 @@
 - 【侍女（24）× 活尸】侍女选中的目标身上带「活尸」token（赶尸人 126 的 148 / 画皮 155 的 192）时，不再把这名玩家算作「因自身能力被唤醒」：新增 `BOTC_LiveCorpseTokOn()` 判这两枚 token，新增 `BOTC_MaidWokeOne()` 在读取 `g_wokeTonight[q]` 之前先对活尸提前返回 0；`BOTC_TrueNumAns()` 的侍女分支改为两名目标都走该函数，数学家（50）/ 引路人（156）的相克补偿同样被活尸排除。无论当夜有没有实际唤醒过他（手动唤醒、自动轮到他、或根本没醒），侍女应得的数字都不含这名活尸。`find_guard_order_regression_errors()` 新增三条长期防回归规则，`tools/tests/test_regression_checks.py` 补 `MaidLiveCorpseRegressionTests`。
 - 【神谕者（53）× 活尸】神谕者的「死去的邪恶玩家数」把带活尸 token 的座位算作死人：`BOTC_SeatDead()` 对来源有效的活尸返回假，原口径会漏算；`BOTC_TrueNumAns()` 的神谕者分支补判 `BOTC_LiveCorpseTokOn(i)`，邪恶判定改用真实阵营 `BOTC_SeatAlign(i) == 1`（邪恶活尸计入、善良活尸不计入，原先只按角色队判会漏掉被转成邪恶的镇民 / 外来者）。没有活尸时口径不变。`find_guard_order_regression_errors()` 补一条长期防回归规则，`tools/tests/test_regression_checks.py` 补 `OracleLiveCorpseRegressionTests`。
 
+### 角色与机制
+- 【获得能力 · 夜序等同复活归类】第二夜及以后才获得的新能力不再沿用首夜位次，统一走 `BOTC_RestoredOrderOf()` 那套分类：信息位（洗衣妇 / 贵族 / 提线木偶 / 镜像双子 / 寡妇 / 落难少女 / 祖母等）走信息位锚点 94 或爪牙主动锚点 30，C 组（灵言师 85 / 牙噶巴卜 133 / 狐媚娘 153）走各自其他夜的特殊占位、当晚仍按首夜能力触发，「每个夜晚 / 每个夜晚*」角色走自己的其他夜位次（小怪宝 112 → 59、利维坦 127 → 123；堤丰之首 111 仍不自动唤醒）。真正的第 1 夜保持原样：仍按首夜表，首夜没有位次（`BOTC_NoFirstOf <= 0`）就不唤醒，刺客 / 教授这类 `act == 6` 的「夜晚*」能力不再回落到其他夜位次顶替（中毒 / 醉酒哲学家的假能力同口径）。接入点：借来能力统一在 `BOTC_GrantNightOrder()`（哲学家 / 食人族 / 变脸师 / 小精灵 / 炼金术士 / 姑获鸟 / 瘟疫医生相克 / 说书人赋予共用），痢蛭选宿主仍保留 39 位优先；中毒 / 醉酒哲学家的假能力在 `BOTC_NightOrderOf()` 的 `g_philoLostRole` 分支同口径；中途获得祖母改走信息锚点 94（不再回落到 80）。新增 `BOTC_SetSeatFirstNightNow()` 统一「首个夜晚」记账（夜晚记当前夜、白天记下一夜），说书人白天改身份 / 自定义角色 / 理发师 / 麻脸巫婆等路径都改用它，避免首夜停在已经过去的夜数导致第二夜以后漏醒。
+- 【获得能力 · 首夜能力当夜触发 / 不重复唤醒】获得当夜 `BOTC_ActingIsFirstNight()` 仍为真（借来能力由 `g_grantActing` + `g_grantFirstNight` 判定），首夜专属能力在获得当夜照常触发；`g_grantDoneNight` / `g_autoWoke` 保证同一夜只唤醒一次，`BOTC_NightOrderOf()` 里位次已过时不强行补醒，未过时复位 `g_autoWoke` 继续排队。
+
 ## 2026-12-16
 
 ### 界面与操作
