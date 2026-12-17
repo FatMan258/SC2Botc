@@ -183,3 +183,78 @@
 - 【积分商店 · 入场播报】（用户 2026-12-17）：与「彩色名称」并列的第二件商品，5000 积分一次性永久买断，普通玩家与说书人同一套入口 / 价格 / 权益，只有本人能在【玩家配置 → 积分商店】里购买、输入、保存、预览、清空；取名阶段随【玩家配置】入口一起隐藏。bank 用 `shop/intro=1`（缺 key 即未购买）、`shop/introTxt=<原文>`（空串即不播）、`shop/introV=1`；文本是账号级，保存空文本拒绝，停播用【清空】。播报格式固定为系统拼的行首 `【入场】` + 自定义文本（不带系统名、「进入了小镇」或「玩家寄语」），每次进图只在 `BOTC_Init` 末尾、`BOTC_BanCheck()` 返回之后排一次队列（`BOTC_ShopIntroQueueBuild()`，p=1..13，只留有效真人、排除退出与被黑名单踢出者），主 tick 每 0.5 秒播一条；同一地图第二局不重播，清日志 / 选板页关闭时剩余队列丢弃不补播。文本上限 20 字（颜色标签不计入），只允许汉字、ASCII 字母数字、半角空格与 `，。！？、；：…—～·（）《》`，禁止 `【】`、`@@`、`玩家N`、`说书人`、连续 `----`、换行控制符及颜色标签以外的 `<…>`；颜色是 AND 门，必须同时拥有【彩色名称】，未购买时静默去色，渲染 / 播报前再校验一次（`BOTC_ShopIntroCheck()` / `BOTC_ShopIntroBody()`）。
 - 自由取名阶段颜色代码门槛（用户 2026-12-11）：由「账号积分 ≥ 1000」改为「已购买【彩色名称】商品」（`BOTC_IntroCanColor()` 走 `BOTC_ShopHasColor()`）；未购买时确认取名自动过滤颜色标签、渐变彩色按钮提示去商店购买。
 - 战绩快照与异步保存的具体函数入口见 [function-navigation.md](function-navigation.md)；保存失败不得阻塞游戏主流程，新局不得复用上一局的快照或待写状态。
+
+### 4.1 Bank 本地完整性（`acct` 段 · P0）
+
+同一份 `BOTCSave2` 内新增 `acct` 章节，**不新增 bank 名、不改任何现有键语义**。
+入口：`BOTC_AcctSeal()`（写盘前重算）、`BOTC_AcctCheck()`（进图快照校验一次）、
+`BOTC_AcctHash()` / `BOTC_AcctDigest()`、`BOTC_AcctAuditPush()`、`BOTC_AcctKeyInt()`、`BOTC_AcctNoteFlush()`。
+
+| 键 | 含义 |
+| --- | --- |
+| `acct/ver` | schema 版本，当前 `1`；读到更高版本按「只读、不升级」，`BOTC_AcctSeal()` 直接跳过 |
+| `acct/seq` | 本地写盘序号，每次 seal `+1` |
+| `acct/sig` | 规范化弱校验和（非密码学签名） |
+| `acct/vfy` | `0` = 本次进图校验不一致，`1` = 本地校验通过 |
+| `acct/leg` | `1` = 老档收养时不变式不自洽，之后永久跳过不变式判据 |
+| `acct/bk` | 上一次自洽摘要字符串 `ver,seq,sig,t,g,e,s,pt,rep,rs,rc,color` |
+| `acct/bq` / `bt` / `bp` | 上一次自洽的序号 / 总场次 / 积分（回退与单次增幅判据） |
+| `acct/as`、`acct/ax`、`acct/a0..a7` | 异常累计条数、环形写指针、8 条审计记录 |
+
+- **校验和规范化**：固定 14 个键、固定顺序（`stats/t,g,e,s,pt,rep,rs,rc,la` → `shop/color` → `opts/jrs,pmv,nmk,swp`）；
+  缺失键 ≡ 0；只取十进制整数；`stats/t1..t13` 旧键与 `custom*` 自由键名**不参与**校验和。
+  实现是两条 16 位滚动哈希拼成的 30 位正整数（乘 `251` / `241`，模 `65521` / `65497`，半宽 `32768`），
+  所有中间值都在 Galaxy 32 位整数范围内，不做溢出的 FNV-1a。
+- **写盘点**：`BOTC_JrSave()`、`BOTC_ShopBuyColor()`、`BOTC_RateSubmit()`（说书人与评分者两份）、
+  `BOTC_PmVisSave()`、`BOTC_NameModeSave()`、`BOTC_SwapCfgSave()`、`BOTC_CRolesSaveBank()`、
+  `BOTC_CustomSaveBootOnly()`、`BOTC_CustomSaveBank()`、`BOTC_CustomClear()`、`BOTC_TellerRepAdd()`、
+  `BOTC_StatsSaveTick()`、`BOTC_StatsSaveFlush()`。统一「先 `BOTC_AcctSeal()`、再 `BankSave()`」，顺序不能反：
+  `bk/bq/bt/bp` 必须记录写盘**之前**的状态。`tools/tests/test_bank_audit.py` 里有守卫用例逐行检查。
+- **校验时机**：只在 `BOTC_StatsSnapTake()` 里对每个真人账号做一次（不逐拍、不逐次读 bank）。
+  掉线 / 已退出（`PlayerStatus == 2`）的座位不校验、不写盘。
+- **判据**：S1 校验和不符（3）、S2 序号回退（3）、S3 不变式 `t == g + e + s` / 积分非负 / `0 ≤ rs ≤ rc×5`（每项 2）、
+  S4 单次进场 `t` 增 > 5 或 `pt` 增 > 500（1）。`≥3` 分为 L2：只降 `vfy = 0`、写审计，**不删档、不扣积分、不回收商品、不阻断开局**；
+  1～2 分为 L1：只静默记录。
+- **老档收养**：没有 `acct/ver` 的档按 `ver = 0` 处理，按不变式体检后写 `ver = 1 / seq = 1 / sig`；
+  不自洽只置 `acct/leg = 1` 并记一条 `adopt` 审计，之后不再重复报不变式，数据原样保留。
+- **提醒口径**：进图快照发生在选板页，私聊频道是关的（`BOTC_PmOff()`），那时发消息会走公聊；
+  所以只在 `BOTC_GameStartGo()` 里用 `BOTC_AcctNoteFlush()` 私聊说书人一次，**不点名、不公开、不阻断**。
+- **离线审计**：`python tools/bank_audit.py <BOTCSave2.SC2Bank> [--json] [--fix] [--out 路径]`，
+  纯标准库读明文 XML，输出键值 / 不变式 / 版本与序号 / 校验状态 / 异常项与建议；
+  `--fix` 只做「补齐与对齐」（重算 `t`、补 `ver`、重算 `sig`、`vfy` 归 1），不动余额与权益，原档先备份为 `*.orig`。
+- **能力边界**：`stats/pt` 与 `shop/color` 在本机明文可改；P0 只提高门槛并留痕，**不能根治**。
+  余额与流水自洽要等 P1（`wallet` / `ledger` / `rcpt`），场次可信要等 P2；离线、编辑器、断网始终可玩。
+
+### 4.2 场次 match 与可信门控（P2 本地部分）
+
+在同一份 `BOTCSave2` 内新增 `match` 章节，`stats/t/g/e/s` 的语义与写入逻辑不变；
+入口：`BOTC_MatchNewId()`、`BOTC_MatchSeen()`、`BOTC_MatchAppend()`、
+`BOTC_AcctTrusted()`、`BOTC_TrustStatOf()`、`BOTC_TrustStat()`。
+
+| 键 | 含义 |
+| --- | --- |
+| `match/mid` | 本账号最后一次入账的 match id |
+| `match/n` | 已入账场次计数（只增不减，和 `stats/t` 同口径，不参与判定） |
+| `match/seq` | `match` 章节写盘序号 |
+| `match/rx` | 环形写指针 `0..7` |
+| `match/r0..r7` | 最近 8 场：`<mid>|<序号>|<当时 t>|<阵营 0 善良 / 1 邪恶 / 2 说书人>` |
+
+- **mid 生成**：`BOTC_StatsRecord()` 封盘时调用 `BOTC_MatchNewId()` 生成一次（局序号 + 板号 + 人数 +
+  `RandomInt(1000..999999)`），同一局所有参与者共用同一个 id。只用本地可得的因子，不引入时间戳服务或网络。
+- **幂等**：玩家与说书人入账前都用 `BOTC_MatchSeen()` 在最近 8 场里按前缀查重；命中即视为
+  「复制存档 / 回放同一局」→ **不加场次、不发本局积分**，写一条 `dup_mid` 审计并把该账号 `acct/vfy` 降 0，
+  结算结束时只私聊说书人一句「有 N 个账号的局 ID 已记过」，不点名、不阻断。
+- **可信门控**：所有判定类读点统一走 helper，不得直接读 `stats/t`、`stats/s` 或未门控的 `g_statSnapT`。
+  已接入：`BOTC_AnnounceGameCounts()`（萌新 <10 播报）、`BOTC_PickTellerByStats()` 与
+  `BOTC_TellerLeftHandover()`（按说书人场次继任 / 交接）、`BOTC_DealLoadPlayers()`（发牌权重，
+  下游含麻脸巫婆 ≥20、提线木偶 ≥10、失忆者 ≥20 与善良档位）、`BOTC_AngelNewbieInfo()`（萌新提醒）。
+- **不可信判定**：`ver != 1` 或 `vfy != 1` 或 `leg == 1` 或 `sig != BOTC_AcctHash()` 时为不可信：
+  `t` 退到最近自洽备份 `acct/bt`，且**不超过现值**（备份只用来「减」，不用来「加」）；
+  `s` / `g` / `e` 没有自洽备份 → 保守钳到 0（不抢说书人、不升级善良档位）。
+  校验和在 helper 里现算，所以判定不依赖进图快照的先后顺序。
+- **只降级不阻断**：不删档、不扣积分、不回收商品、不公开点名；离线 / 编辑器 / 断网始终可玩。
+- **工具**：`tools/bank_audit.py` 新增 `match` 段与「可信门控」输出（`trusted` / `trusted_t`），
+  校验 `match/n <= stats/t`；`--fix` 不写 `match`，有 L2 信号时也不把 `vfy` 归 1。
+- **残余风险（必须写进口径）**：没有 P1 服务端时，会算校验和的人可以自己伪造 `vfy = 1` 与自洽的 `match` 记录，
+  P2 本地部分**只能保证「不可信 / 异常快照不生效」**，不能证明「这份档是真的」；
+  复制他人存档、换机刷号、伪造场次仍只能靠社会层与人工审计。真正的权威账本要等地图外的服务端 / 伴生程序。
