@@ -33563,6 +33563,9 @@ g_tokName[122] = "不会死亡（痢蛭）";   g_tokShort[122] = "免死";     g
     g_tokName[94] = "死亡（女巫）";           g_tokShort[94] = "死亡";       g_tokIcon[94] = "botc_tk65.dds";
 g_tokName[95] = "得知（气球驾驶员）";   g_tokShort[95] = "得知";       g_tokIcon[95] = "botc_tk72.dds";   g_tokRole[95] = 72;
 g_tokName[96] = "中毒（寡妇）";     g_tokShort[96] = "中毒";       g_tokIcon[96] = "botc_tk75.dds";   g_tokRole[96] = 75;
+// 【食人族（74）· 是食人族 97 · 已弃用】（用户 2026-12-17）：这枚 token 已经没有自动放置点，
+//   实际行为改由 206「饱餐（食人族）」和 178「中毒（食人族）」承担。
+//   已弃用，不再自动放置；仅保留兼容与手动使用（旧存档 / 旧逻辑仍会读它，所以不删除）。
 g_tokName[97] = "是食人族";     g_tokShort[97] = "食人族";     g_tokIcon[97] = "botc_tk74.dds";   g_tokRole[97] = 74;
 g_tokName[98] = "失去能力（巡山人）";      g_tokShort[98] = "失去能力";  g_tokIcon[98] = "botc_tk77.dds";   g_tokRole[98] = 77;
 g_tokName[99] = "失去能力（工程师）";      g_tokShort[99] = "失去能力";  g_tokIcon[99] = "botc_tk78.dds";   g_tokRole[99] = 78;
@@ -33650,6 +33653,11 @@ g_tokName[119] = "即将被处决（军团）"; g_tokShort[119] = "即将被处�
     // 【通用 token】（用户 2026-11-03）：免死 ---- 夜间和白天都不会死亡，仅作说书人备用，系统不自动调用。
     g_tokName[176] = "免死";                  g_tokShort[176] = "免死";     g_tokIcon[176] = "";  g_tokRole[176] = -1;  // 通用免死：只显示文字（用户 2026-12-12）
     g_tokName[177] = "失去能力（梼杌）";       g_tokShort[177] = "梼杌失能"; g_tokIcon[177] = "botc_tk177.dds"; g_tokRole[177] = 167;
+    // 【是隐士（174）179】（用户 2026-12-17）：认知偏差整包里的表面身份标记，和 8 是酒鬼 /
+    //   49 是疯子 / 118 是提线木偶 / 140 是悟道者 同组。以前只打 token、没登记名字，
+    //   BOTC_TokHidden 按「空名 = 空槽」把它整枚藏掉 → 魔典和圆桌都看不到。
+    //   图标按现有命名规则指向角色号的 48×48 小图；该素材补齐前这一格只显示文字。
+    g_tokName[179] = "是隐士";                 g_tokShort[179] = "隐士";     g_tokIcon[179] = "botc_tk174.dds"; g_tokRole[179] = 174;
     // 【失忆者（73）】（用户 2026-11-10）：获得能力不再打专属 token，能力按 g_grantRoleBy 正常生效。
     // 【食人族（74）】处决邪恶角色后自动中毒，持续到下一次有人死于处决。
     g_tokName[178] = "中毒（食人族）";          g_tokShort[178] = "中毒";     g_tokIcon[178] = "botc_tk74.dds"; g_tokRole[178] = 74;
@@ -40499,6 +40507,13 @@ void BOTC_RsApply (int p) {
     int team;
     int rt;
     int pick;
+    int cgTeam;
+    int cgTok;
+    int cgN;
+    int cgPick;
+    int cgSeat;
+    int cgUsed;
+    int cgOther;
     int[64] roles;
 
     if (p != g_teller) {
@@ -40616,6 +40631,66 @@ void BOTC_RsApply (int p) {
     BOTC_SummonerInitialSetup();
     g_dealConfirmed = false;
     BOTC_MarionetteSync();
+    // 【手动发牌 · 认知偏差补标记】（用户 2026-12-17）：随机配板 BOTC_Deal 会给酒鬼(14) 抽一张
+    //   剧本内镇民当「以为的角色」并打「是酒鬼」(8)，给悟道者(118) 抽一张剧本内外来者并打「是悟道者」(140)。
+    //   手动配板以前只补疯子(38)→49（提线木偶由 BOTC_MarionetteSync 补 118），酒鬼和悟道者漏了，
+    //   开局时他们既没有认知卡也没有认知 token。这里按随机配板的口径补：
+    //   只在剧本内取牌、避开已经发给其他座位的身份（否则【游戏正式开始】的重复角色校验会报错），
+    //   也避开 14 / 38 / 83 / 118 / 174 与 143..146 这些不能当认知皮的牌。
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i]) {
+            continue;
+        }
+        cgSeat = g_mark[(g_teller * 14) + i] - 1;
+        if (cgSeat == 14) {
+            cgTeam = 0;                        // 酒鬼：以为自己是镇民
+            cgTok = 8;
+        }
+        else if (cgSeat == 118) {
+            cgTeam = 1;                        // 悟道者：以为自己是外来者
+            cgTok = 140;
+        }
+        else {
+            continue;
+        }
+        if (g_tokOn[(((g_teller * 14) + i) * 256) + cgTok]) {
+            continue;                          // 已经打过分身标记：不重掷、不重复打标
+        }
+        cgPick = -1;
+        cgN = 0;
+        for (k = 0; k < g_boardRoleN[g_board]; k += 1) {
+            s = g_boardRole[(g_board * 256) + k];
+            if (!BOTC_RoleIdValid(s)) {
+                continue;
+            }
+            if (BOTC_RoleTeam(s) != cgTeam) {
+                continue;
+            }
+            if (s == 14 || s == 38 || s == 83 || s == 118 || s == 174 || (s >= 143 && s <= 146)) {
+                continue;
+            }
+            cgUsed = 0;
+            for (cgOther = 2; cgOther <= 13; cgOther += 1) {
+                if (g_mark[(g_teller * 14) + cgOther] - 1 == s) {
+                    cgUsed = 1;                // 这张牌已经发给某个座位，不能再当「以为的角色」
+                }
+            }
+            if (cgUsed != 0) {
+                continue;
+            }
+            cgN = cgN + 1;
+            if (RandomInt(1, cgN) == 1) {
+                cgPick = s;
+            }
+        }
+        if (cgPick < 0) {
+            BOTC_PmStore(g_teller, "【" + g_roleName[cgSeat] + "】" + BOTC_NameStr(i) + " 没有可用的剧本内认知角色，保留真实身份；不会使用剧本外角色。");
+            continue;
+        }
+        g_mark[(g_teller * 14) + i] = cgPick + 1;
+        g_tokOn[(((g_teller * 14) + i) * 256) + cgTok] = true;
+        BOTC_PmStore(g_teller, "【" + g_roleName[cgSeat] + "】" + BOTC_NameStr(i) + " 以为自己是「" + g_roleName[cgPick] + "」，已打「" + g_tokName[cgTok] + "」标记。");
+    }
     // 【正式开局 · 首夜标记】（用户 2026-11-09）：占卜师 / 半兽人 / 解谜大师 / 水手 / 弄臣 /
     //   茶艺师 / 酒保 / 暴风捕手 不再在配板阶段打标记，改到游戏正式开始、进入首夜时
     //   由 BOTC_GameStartGo() 调用 BOTC_OpeningMarkSync() 统一结算。
@@ -42649,6 +42724,8 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
         g_tokOn[(((g_teller * 14) + seat) * 256) + 13] = false;
         g_tokOn[(((g_teller * 14) + seat) * 256) + 49] = false;
         g_tokOn[(((g_teller * 14) + seat) * 256) + 70] = false;
+        // 【是食人族 97 · 已弃用】（用户 2026-12-17）：不再自动放置，只保留兼容与手动使用；
+        //   换身份时仍按旧口径清掉，避免旧存档 / 手动打上的标记残留到新身份上。
         g_tokOn[(((g_teller * 14) + seat) * 256) + 97] = false;
         g_tokOn[(((g_teller * 14) + seat) * 256) + 118] = false;
         g_tokOn[(((g_teller * 14) + seat) * 256) + 123] = false;
@@ -45305,6 +45382,11 @@ bool BOTC_TokHidden (int t, int ob) {
     if (t == 206) {
         return !(BOTC_CannSeat() > 0 || BOTC_CannAbilitySeat() > 0);
     }
+    // 【是隐士（174）179】（用户 2026-12-17）：隐士只经自定义剧本 / Rs 出现，不在固定板子里，
+    //   照下面的板子过滤会把整枚 token 藏掉（同圣洁之魂 107）→ 本局有隐士（在场或板上）就放行。
+    if (t == 179) {
+        return !(BOTC_RoleInPlay(174) || BOTC_RoleOnBoard(174));
+    }
     // 【失忆者（73）在本剧本 → token 全开】（用户 2026-11-06）：失忆者能获得任意角色能力，
     //   不管他是否已经拿到、是否在场，玩家标记面板都要能打上任意角色的 token；
     //   已经打上的 token 也要能在圆桌小格里显示出来。
@@ -45377,6 +45459,11 @@ bool BOTC_IsHiddenTok (int t) {
     //   场上没有食人族（真实角色或借用食人族能力者）时只记账、不在圆桌小格里显示。
     if (t == 206) {
         return !(BOTC_CannSeat() > 0 || BOTC_CannAbilitySeat() > 0);
+    }
+    // 【是隐士（174）179】（用户 2026-12-17）：和 BOTC_TokHidden 同一口径 ----
+    //   隐士不在固定板子里，按板子过滤会把圆桌小格整枚藏掉。
+    if (t == 179) {
+        return !(BOTC_RoleInPlay(174) || BOTC_RoleOnBoard(174));
     }
     // 【是恶魔（小怪宝）134】（用户 2026-10-13 改）：同上 ---- 板子里有小怪宝就一直列出来
     if (t == 134) {
@@ -66101,7 +66188,8 @@ void BOTC_KlutzPick (int p, int q) {
 }
 
 // 【认知覆盖：换身份时整包跟着走】（用户 2026-10-19）：
-//   4 个认知覆盖 ---- 酒鬼(14) token 8 / 疯子(38) token 49 / 提线木偶(93) token 118 / 悟道者(118) token 140。
+//   5 个认知覆盖 ---- 酒鬼(14) token 8 / 疯子(38) token 49 / 提线木偶(93) token 118 /
+//   悟道者(118) token 140 / 隐士(174) token 179（用户 2026-12-17 补隐士）。
 //   被「换身份」时，要把他「以为的身份」（魔典上那张卡）+ 那枚认知 token 一起换给对面；
 //   对面拿到的是「他以为的那张卡」（比如哲学家），不是「酒鬼 / 提线木偶」本体。
 int BOTC_CogTokOf (int tr) {
@@ -66109,12 +66197,21 @@ int BOTC_CogTokOf (int tr) {
     if (tr == 38) { return 49; }
     if (tr == 93) { return 118; }
     if (tr == 118) { return 140; }
+    if (tr == 174) { return 179; }
     return -1;
 }
 
 void BOTC_PutCogCover (int q, int card, int tok) {
     if (q < 2 || q > 13 || card < 0 || card > 172 || tok < 0) {
         return;
+    }
+    // 【隐士（174）· 认知整包】（用户 2026-12-17）：换身份时 BOTC_SetSeatRole 已按「旧身份离场」
+    //   清掉 g_hermitSeat / g_hermitBelieveRole，这里要按新的「以为的角色」重新写回，
+    //   否则玩家本人看到的是「隐士」，BOTC_SeatTrueRole 也只靠 179 读回 174。
+    //   先写记录再算玩家视角，BOTC_PlayerRoleView 才不会读到上一次残留的认知身份。
+    if (tok == 179) {
+        g_hermitSeat = q;
+        g_hermitBelieveRole[q] = card;
     }
     g_mark[(g_teller * 14) + q] = card + 1;
     g_mark[(g_who[q] * 14) + q] = BOTC_PlayerRoleView(q, card) + 1;
@@ -81652,6 +81749,7 @@ void BOTC_CannRevert () {
     if (g_cannKind > 0 || g_tokOn[(((g_teller * 14) + cs) * 256) + 97]) {
         BOTC_SetSeatRole(g_teller, cs, 74);
         g_tokOn[(((g_teller * 14) + cs) * 256) + 49] = false;
+        // 【是食人族 97 · 已弃用】（用户 2026-12-17）：不再自动放置，只保留兼容与手动使用。
         g_tokOn[(((g_teller * 14) + cs) * 256) + 97] = false;
         g_cannLun[cs] = false;
         g_cannLunDemon[cs] = -1;
