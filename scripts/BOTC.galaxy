@@ -1833,6 +1833,17 @@ int         g_specPickSlot;   // 当前正在选第几个身份（0..5）
 int         g_specInfoOk;     // 玩家号 + 身份：发送
 int         g_specInfoClear;  // 玩家号 + 身份：清空
 int         g_specClose;
+// 【博学小助手】（用户 2026-12-17）：说书人工具面板里的只读信息面板，本轮只做展示与关闭。
+//   不参与博学者玩法：不发送信息、不做选两条、不做真假确认。
+int         g_scholarBtn;     // 【博学小助手】入口按钮（说书人工具第三行）
+int         g_scholarDlg;     // 博学者常用信息面板
+int         g_scholarTitle;
+int         g_scholarHint;
+int[10]     g_scholarCatLbl;  // 10 个分类标题
+int[40]     g_scholarItemLbl; // 40 条候选信息
+int         g_scholarClose;   // 面板右下角【关闭】
+string[10]  g_scholarCat;     // 分类标题文案
+string[40]  g_scholarItem;    // 候选信息文案
 // 【发送不在场身份】（用户 2026-11-04）：从【发送特定信息】面板进入，先选 3 个角色，再点座位选收件人，最后发送
 bool        g_specBluffOn;    // 身份网格当前是不是「发送不在场身份」在用
 int         g_specMode;      // 0=关闭；1=自定义文本等收件人；2=玩家号+身份等收件人；3=编辑玩家号+身份；4=正在选身份；5=发送互认等收件人
@@ -3722,6 +3733,9 @@ void   BOTC_SendRecognize ();                 // 【发送互认】：先选收�
 void   BOTC_QuickRecognize ();                // 【快捷发送互认】：自动向全场恶魔 / 爪牙互认（不含提线木偶）
 bool   BOTC_DevPlayer (int p);                 // 测试入口总开关（当前正式版固定关闭）
 void   BOTC_BuildSpec ();                     // 【发送特定信息】面板（用户 2026-10-10）
+void   BOTC_BuildScholar ();                  // 【博学小助手】只读信息面板（用户 2026-12-17）
+void   BOTC_ScholarOpen ();                   // 点说书人工具里的【博学小助手】
+void   BOTC_ScholarClose ();                  // 面板右下角【关闭】：收面板并返回说书人工具
 void   BOTC_BuildRecog ();                    // 手动互认输入面板
 void   BOTC_SpecOpen ();                      // 点【发送特定信息】按钮
 void   BOTC_SpecPickSeat (int q);             // 选好收件人之后弹输入框
@@ -15517,6 +15531,19 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
             g_legMid = true;
             g_legPage = 0;
             BOTC_LegacyPanelRender();
+        }
+        return true;
+    }
+    // 【博学小助手】（用户 2026-12-17）：说书人工具里的只读入口 + 面板右下角【关闭】。
+    if (c == g_scholarBtn) {
+        if (p == g_teller) {
+            BOTC_ScholarOpen();
+        }
+        return true;
+    }
+    if (c == g_scholarClose) {
+        if (p == g_teller) {
+            BOTC_ScholarClose();
         }
         return true;
     }
@@ -35919,6 +35946,9 @@ void BOTC_BuildSpec () {
     // 【按钮加宽】（用户 2026-12-14）：同名按钮原 255 宽同样被截成省略号，向右加宽到 300；
     //   第三行只有这一颗按钮，右边缘 330 远小于面板宽度 1170，不会压到其他控件。
     g_specLegacyBtn = BOTC_NewButton(g_specDlg, 300, 56, 30, 266, "添加传奇/奇遇角色");
+    // 【博学小助手】（用户 2026-12-17）：第三行左侧第二颗，只打开只读信息面板，不改博学者玩法。
+    //   宽度 240 收在 x=345..585，与左侧传奇按钮（30..330）和右侧测试按钮（600..855）各留 15 间隔。
+    g_scholarBtn = BOTC_NewButton(g_specDlg, 240, 56, 345, 266, "博学小助手");
     // 【测试模式 / 代理座位】（用户 2026-12-16）：只在人数不足补出假座位的测试局出现；
     //   正常多人局两颗按钮都不显示，避免把测试入口暴露给线上玩家。
     g_specTestBtn = BOTC_NewButton(g_specDlg, 255, 56, 600, 266, "测试模式：关闭");
@@ -35945,6 +35975,110 @@ void BOTC_BuildSpec () {
     DialogControlSetVisible(g_specInfoClear, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specInfoOk, PlayerGroupAll(), false);
     g_specClose = BOTC_NewButton(g_specDlg, 200, 44, 940, 790, "关闭");
+}
+
+// ==================================================================================================
+// 【博学小助手】（用户 2026-12-17）
+//   说书人工具面板里的只读参考面板：标题 + 一行说明 + 10 个分类 / 40 条候选信息，右下角【关闭】。
+//   本轮只做展示与关闭：不发送信息、不做选两条、不做真假确认，也不改动博学者玩法。
+//   版面：左右两栏各 5 个分类；分类标题 26 高、每条信息 26 高、分类行距 150，
+//   40 条一次全部可见，不翻页、不滚动、不缩小字号。
+// ==================================================================================================
+void BOTC_BuildScholar () {
+    int i;
+    int j;
+    int col;
+    int y;
+    g_scholarCat[0] = "1 阵营分布";
+    g_scholarCat[1] = "2 座位关系";
+    g_scholarCat[2] = "3 角色构成";
+    g_scholarCat[3] = "4 人数统计";
+    g_scholarCat[4] = "5 醉酒与中毒";
+    g_scholarCat[5] = "6 夜间行动";
+    g_scholarCat[6] = "7 死亡与处决";
+    g_scholarCat[7] = "8 能力交互";
+    g_scholarCat[8] = "9 复合约束";
+    g_scholarCat[9] = "10 历史与公开事件";
+    g_scholarItem[0] = "· 你的两名邻座阵营不同。";
+    g_scholarItem[1] = "· 至少两名邪恶玩家相邻。";
+    g_scholarItem[2] = "· 当前死者全是善良玩家。";
+    g_scholarItem[3] = "· 至少一名镇民是邪恶的。";
+    g_scholarItem[4] = "· 恶魔坐在两名镇民之间。";
+    g_scholarItem[5] = "· 按最短座位路径，你与恶魔之间恰好隔一人。";
+    g_scholarItem[6] = "· 2号和3号玩家的阵营相同。";
+    g_scholarItem[7] = "· 至少一名爪牙与恶魔拥有同一名邻座。";
+    g_scholarItem[8] = "· 钟表匠在场。";
+    g_scholarItem[9] = "· 3号玩家是一名外来者。";
+    g_scholarItem[10] = "· 当前至少两名玩家拥有相同角色。";
+    g_scholarItem[11] = "· 恶魔最初拿到的伪装中有外来者。";
+    g_scholarItem[12] = "· 游戏开始时恰好有一名外来者。";
+    g_scholarItem[13] = "· 当前恰好有一名爪牙存活。";
+    g_scholarItem[14] = "· 存活善良人数至少是存活邪恶人数的两倍。";
+    g_scholarItem[15] = "· 已死亡的外来者和爪牙人数相同。";
+    g_scholarItem[16] = "· 昨晚至少有一名镇民中毒。";
+    g_scholarItem[17] = "· 当前所有外来者都清醒且健康。";
+    g_scholarItem[18] = "· 当前有人因自身能力而醉酒。";
+    g_scholarItem[19] = "· 昨晚有醉酒或中毒的镇民获得了正确信息。";
+    g_scholarItem[20] = "· 昨晚恶魔选择了你的邻座之一。";
+    g_scholarItem[21] = "· 昨晚有一名善良玩家选择了自己。";
+    g_scholarItem[22] = "· 昨晚有人被两种角色的能力选中。";
+    g_scholarItem[23] = "· 昨晚首位因自身能力被唤醒的玩家是善良的。";
+    g_scholarItem[24] = "· 首位被处决的玩家是外来者。";
+    g_scholarItem[25] = "· 昨晚有玩家因镇民能力而免于死亡。";
+    g_scholarItem[26] = "· 昨晚有人在未被恶魔选中的情况下死亡。";
+    g_scholarItem[27] = "· 本局至少一次处决未杀死被处决者。";
+    g_scholarItem[28] = "· 钟表匠首夜获得的信息是正确的。";
+    g_scholarItem[29] = "· 昨晚僧侣保护的玩家被恶魔选择了。";
+    g_scholarItem[30] = "· 昨晚有玩家因麻脸巫婆的能力改变了角色。";
+    g_scholarItem[31] = "· 某名死者的能力仍可影响存活玩家。";
+    g_scholarItem[32] = "· 3号、5号、7号玩家中至少包含两种角色类型。";
+    g_scholarItem[33] = "· 3号与6号阵营不同，且善良的那人与你相邻。";
+    g_scholarItem[34] = "· 每名外来者都与至少一名邪恶玩家相邻。";
+    g_scholarItem[35] = "· 至少一名存活爪牙与死者相邻。";
+    g_scholarItem[36] = "· 本局有人改变过阵营。";
+    g_scholarItem[37] = "· 当前至少有一名存活玩家曾经死亡。";
+    g_scholarItem[38] = "· 昨天首位公开提名的玩家是善良的。";
+    g_scholarItem[39] = "· 昨天最后投出赞成票的玩家是邪恶的。";
+    DialogCreate(1180, 920, c_anchorCenter, 0, 0, false);
+    g_scholarDlg = DialogLastCreated();
+    DialogSetVisible(g_scholarDlg, PlayerGroupAll(), false);
+    g_scholarTitle = BOTC_NewLabel(g_scholarDlg, 1140, 34, 20, 8, StringToText("血染钟楼｜博学者常用信息"));
+    libNtve_gf_SetDialogItemStyle(g_scholarTitle, "ModLeftSize20", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_scholarTitle, false, PlayerGroupAll());
+    g_scholarHint = BOTC_NewLabel(g_scholarDlg, 1140, 26, 20, 46, StringToText("按魔典选两条，确认一真一假。邻座按原座位。"));
+    libNtve_gf_SetDialogItemStyle(g_scholarHint, "ModLeftSize16", PlayerGroupAll());
+    libNtve_gf_SetDialogItemAcceptMouse(g_scholarHint, false, PlayerGroupAll());
+    for (i = 0; i < 10; i += 1) {
+        if (i < 5) {
+            col = 20;
+        }
+        else {
+            col = 600;
+        }
+        y = 84 + ((i % 5) * 150);
+        g_scholarCatLbl[i] = BOTC_NewLabel(g_scholarDlg, 540, 26, col, y, StringToText(g_scholarCat[i]));
+        libNtve_gf_SetDialogItemStyle(g_scholarCatLbl[i], "ModLeftSize20", PlayerGroupAll());
+        libNtve_gf_SetDialogItemAcceptMouse(g_scholarCatLbl[i], false, PlayerGroupAll());
+        for (j = 0; j < 4; j += 1) {
+            g_scholarItemLbl[(i * 4) + j] = BOTC_NewLabel(g_scholarDlg, 540, 26, col + 12, y + 28 + (j * 26), StringToText(g_scholarItem[(i * 4) + j]));
+            libNtve_gf_SetDialogItemStyle(g_scholarItemLbl[(i * 4) + j], "ModLeftSize16", PlayerGroupAll());
+            libNtve_gf_SetDialogItemAcceptMouse(g_scholarItemLbl[(i * 4) + j], false, PlayerGroupAll());
+        }
+    }
+    g_scholarClose = BOTC_NewButton(g_scholarDlg, 160, 40, 1000, 860, "关闭");
+}
+
+// 点【博学小助手】：收起说书人工具面板再摊开这份只读面板，避免两块大面板互相压住。
+void BOTC_ScholarOpen () {
+    BOTC_SpecClose();
+    BOTC_TellerFocus();
+    DialogSetVisible(g_scholarDlg, PlayerGroupSingle(g_teller), true);
+}
+
+// 面板右下角【关闭】：收面板并回到说书人工具。
+void BOTC_ScholarClose () {
+    DialogSetVisible(g_scholarDlg, PlayerGroupAll(), false);
+    BOTC_SpecOpen();
 }
 
 void BOTC_BuildRecog () {
@@ -36266,6 +36400,8 @@ bool BOTC_SpecToolCancel () {
 
 void BOTC_SpecOpen () {
     int i;
+    // 【博学小助手】与说书人工具互斥：打开工具面板就收掉博学面板（反向见 BOTC_ScholarOpen）。
+    DialogSetVisible(g_scholarDlg, PlayerGroupAll(), false);
     // 【再点【说书人工具】= 关闭面板】（用户 2026-11-08）：面板已经打开时再点按钮直接收起，
     //   不再重复打开；面板处于收件人 / 独立面板等待状态时按原有取消逻辑处理。
     if (DialogIsVisible(g_specDlg, g_teller)) {
@@ -36304,6 +36440,7 @@ void BOTC_SpecOpen () {
     DialogControlSetVisible(g_specQuickBtn, PlayerGroupAll(), true);
     DialogControlSetVisible(g_specGrantBtn, PlayerGroupAll(), true);
     DialogControlSetVisible(g_specLegacyBtn, PlayerGroupAll(), true);
+    DialogControlSetVisible(g_scholarBtn, PlayerGroupAll(), true);
     BOTC_TestSoloRender();
     // 【锁定胜负】（用户 2026-12-13）：按当前 g_winLocked 刷新按钮文本。
     if (g_winLocked) {
@@ -37357,6 +37494,7 @@ void BOTC_SpecSeatShow (int q) {
     DialogControlSetVisible(g_specQuickBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specGrantBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_specLegacyBtn, PlayerGroupAll(), false);
+    DialogControlSetVisible(g_scholarBtn, PlayerGroupAll(), false);
     DialogControlSetVisible(g_fakeOpenBtn, PlayerGroupAll(), false);
     for (i = 0; i < 6; i += 1) {
         DialogControlSetVisible(g_specSeatEdit[i], PlayerGroupAll(), true);
@@ -86196,6 +86334,7 @@ void BOTC_HideAllUI () {
     DialogSetVisible(g_taotieDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_tokDlg, PlayerGroupAll(), false);
     DialogSetVisible(g_specDlg, PlayerGroupAll(), false);   // 【发送特定信息】（用户 2026-10-10）
+    DialogSetVisible(g_scholarDlg, PlayerGroupAll(), false); // 【博学小助手】（用户 2026-12-17）只读面板
     DialogSetVisible(g_recogDlg, PlayerGroupAll(), false);  // 手动互认输入面板
     DialogSetVisible(g_cultDlg, PlayerGroupAll(), false);   // 【教派投票】（用户 2026-10-10）
     // 【计时器】（用户 2026-10-04 截图：选板子时露出一个「展开计时」）：它原来是建完就挂给说书人、
@@ -117117,6 +117256,7 @@ void BOTC_Init () {
     BOTC_BuildCopyAsk();        // 【是否抄录魔典】（用户 2026-11-06）：间谍 / 寡妇看完真魔典后选择
     BOTC_BuildFakeAsk();        // 【伪造魔典】中毒 / 醉酒间谍或寡妇看魔典时的二选一
     BOTC_BuildSpec();           // 【发送特定信息】面板（用户 2026-10-10）
+    BOTC_BuildScholar();        // 【博学小助手】只读信息面板（用户 2026-12-17）
     BOTC_BuildRecog();          // 【发送互认】手动填写面板
     BOTC_BuildMBluff();         // 【手动发送不在场身份】独立面板（用户 2026-11-04）
     BOTC_BuildGrant();          // 【赋予能力】说书人测试面板
