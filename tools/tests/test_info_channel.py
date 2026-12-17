@@ -100,16 +100,16 @@ class InfoChannelTests(unittest.TestCase):
         self.assertIn("if (!BOTC_BoardValid(b)) {", block)
 
     def test_role_prefixed_receipts_present(self) -> None:
-        for literal in (
-            "【寡妇】已告诉",
-            "【食人族】已告诉",
-            "【落难少女】已告诉",
-            "【天使追责】已告诉",
-            "【狂热者】已告诉",
+        # 手写回执已迁到 BOTC_InfoSend 的 srcTag；角色前缀由统一回执模板拼出。
+        for src_tag in (
+            '"寡妇");',
+            '"食人族");',
+            '"落难少女");',
+            '"天使追责");',
+            '"狂热者");',
+            '"麻脸巫婆");',
+            '"蛊雕");',
         ):
-            self.assertTrue(literal in self.text, literal)
-        # 由 BOTC_InfoSend 的 srcTag 动态拼出回执前缀
-        for src_tag in ('"麻脸巫婆");', '"蛊雕");'):
             self.assertTrue(src_tag in self.text, src_tag)
 
 
