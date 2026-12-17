@@ -64,9 +64,9 @@ class MathematicianMalfTimingTests(unittest.TestCase):
         self.assertIn("BOTC_MalfNote(seat, \"占卜师的答案和真身不符\");", yesno)
         first_night = _function_body(self.text, "BOTC_MiFnSend")
         self.assertIn("BOTC_MalfNote(seat, \"首夜信息位报的身份和真身都不符\");", first_night)
-        # 打标必须发生在真正发送信息的那条路径上
+        # 打标必须发生在真正发送信息的那条路径上（P1 起正文走 BOTC_InfoSend）
         self.assertLess(
-            first_night.index("BOTC_InfoSeat(seat, \"【信息】你得知\""),
+            first_night.index("BOTC_InfoSend(seat, \"【信息】你得知\""),
             first_night.index("BOTC_MalfNote(seat, \"首夜信息位报的身份和真身都不符\");"),
         )
 
