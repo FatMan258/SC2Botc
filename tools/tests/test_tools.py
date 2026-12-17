@@ -853,7 +853,7 @@ class LegionRecognitionTests(unittest.TestCase):
         function = source[start:end]
 
         self.assertIn("BOTC_SeatAlign(q) != 0", function)
-        self.assertIn("BOTC_InfoSeat(q, msg);", function)
+        self.assertIn("BOTC_InfoSend(q, msg, \"军团\");", function)
         self.assertIn("BOTC_SeatTrueRole(q) != 94", function)
         self.assertIn(", 19);", function)
         self.assertIn("g_lgPend = true;", function)
@@ -1347,8 +1347,8 @@ class MergeRegressionTests(unittest.TestCase):
         # 牙噶巴卜（133）白天没说秘密短语时，夜序跳过必须在夜序提示里写明原因，
         # 不能只留调试日志让说书人猜「没触发还是 bug」。
         self.assertIn("if (!BOTC_HasAbility(q, 133)) {", wake_hint)
-        self.assertIn("今日未公开说出关键词「", wake_hint)
-        self.assertIn("牙噶巴卜本夜不唤醒", wake_hint)
+        self.assertIn("今日未说出关键词「", wake_hint)
+        self.assertIn("本夜不唤醒", wake_hint)
         # 首夜那一步要发秘密短语，本来就要唤醒，不得被这条跳过提示误报。
         self.assertIn("if (g_nightNum <= g_seatFirstNight[q]) {", wake_hint)
         # 提示只读今天的次数，不能提前清零，否则后面的 BOTC_YaggaNightReport 读不到次数。

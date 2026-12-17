@@ -5,6 +5,9 @@
 ## 2026-12-17
 
 ### 界面与操作
+- 【文档 · 说书人提示简化方案】新增 `docs/agents/storyteller-notice-plan.md`：盘点 1,829 条说书人侧提示调用（540 个函数、66 组同函数双通道、65 条 ≥45 字），按唤醒 / 行动 / 取消 / 结算 / 私聊回执归类，列出重复与冗长示例、简化前后对照、P1 文案合并 / P2 删提示 / P3 保留三期建议及逐角色回归清单；方案要求收敛到现有 `BOTC_InfoSend`、`BOTC_TellAlignChange`、`BOTC_MalfNote`、`BOTC_Notice*` 与 P0 镜像，不新增通道。该方案的 P1 / P2 已于同日落地，文档标记为已落地并补附录 C 记录实际合并与保留项。
+- 【说书人提示简化 · P1 文案合并】`BOTC_WakeApply`、`BOTC_SkillCancel`、`BOTC_NonWakeOrderStep`、`BOTC_UtPickOpen` 等 48 组同函数同收件人的 `Notice*` + `PmStore` 双写合并为一条（需要留痕走 `NoticeKeep`，全同文案保留 `NoticeSub` 去重）；58 条手写「已告诉 / 已发给」回执迁到 `BOTC_InfoSend` 的 `srcTag`，`BOTC_TellAlignChange` 自带「阵营转变」回执并删除三处手写回执；8 处「恶魔必须选择目标」收口到 `BOTC_DemonMustChooseText()`，14 处通用「先点一名玩家 / 先点一个目标座位」统一为「请先选择目标。」；压缩 `BOTC_WakeBlockStr`、`BOTC_WakeListHint`、`BOTC_NonWakeNodeDesc` 与测试模式等规则复述。玩家情报正文、公开公告与结算逻辑未改。
+- 【说书人提示简化 · P2 删提示】常规自动唤醒 / 自动收回不再写“已唤醒 / 收回”回执，手动、自定义、代理与单人测试假座位仍保留一条；`BOTC_WakeListHint` 的「今夜不唤醒」逐座位提示合并为一条，非唤醒节点说明只在首夜完整展示；删除 `BOTC_NightGo` 的 token 到期提示、`BOTC_AutoWakeNext` 的“已结束手动唤醒”过程提示；`BOTC_GuideOpen` 私聊只留自动检测结论；带 `srcTag` 的 `BOTC_InfoSend` 发送期间抑制 `-pmirror` 调试镜像，P0 假座位镜像不受影响。非法目标拦截、恶魔目标锁定、唤醒冷却、未完成弹窗拦截、不可逆操作警告、数学家记账、玩家情报审计回执与 P0 镜像逐项保留，`tools/tests/test_storyteller_notice_plan.py` 补 20 条静态守卫。
 - 【提名次数用完 · 公聊提醒】当日提名次数用尽（`g_nomDayCount >= BOTC_NomDayMax()`）时，新增 `BOTC_NomFullNotice()` 向全体玩家公聊播报「【提名阶段】今日提名次数已用完，不能再发起提名。」，走与其它阶段公告相同的 `BOTC_PubAnnounce()`（公聊 + 字幕 + 公告日志）。触发点是最后一次成功提名的计数处（`BOTC_NomPick()`），并在 `BOTC_NomWant()` / `BOTC_NomPick()` 的上限兜底和再次进入提名环节（`BOTC_NomOpen()`）时复用同一判定；`g_nomFullSaid` 保证同一天重复点击、重复判定只发一次，`BOTC_NomReset()` 跨天 / 入夜 / 新局与 `g_nomDayCount` 一起清回，次日再次用尽还会再发。补 `tools/tests/test_nomination_notice.py` 覆盖用尽发一次、当天不重复、次日重置后可再发及调用点 / 重置接线。
 
 ### Bug 修复
