@@ -5,6 +5,9 @@
 ## 2026-12-17
 
 ### 界面与操作
+- 【随机不在场身份 · 抽取顺序重写】`BOTC_BluffRoll()` 不再按「持续信息位优先 + 其它镇民 + 外来者兜底」分层，改为固定三段：先抽 3 个不在场的镇民 → 不在场镇民不足时用不在场的外来者补齐 → 补完仍不足 3 个则剩余位置留空（`g_bluffPick` 写 0）。候选必须同时通过 `BOTC_BluffRoleValid()` 与新增的 `BOTC_RoleAllowedOnBoard(b, r)`（官方 / 自定义 / DLC 剧本各用自己的区间），并保持原有黑名单（无神论者 83、酒鬼 14、疯子 38、悟道者 118、戏子（改）169、书生 152、国王 104）、认知偏差排除与去重；无神论者局不再放行在场角色，任何情况下都不会拿在场角色或剧本池外角色凑数。恶魔、疯子、告密者、手动面板与首夜弹窗仍共用这一个函数。
+- 【不在场身份 · 空位处理】新增 `BOTC_BluffPickCount()` / `BOTC_BluffPickReady()`（至少 1 个即可发送），`BOTC_BluffSlotWrite()` 把 0 渲染成空白图标与空名字，`BOTC_BluffRoleNames()` 跳过空位（不再出现连续逗号，也不会越界读 `g_roleName[-1]`），`BOTC_BluffGiveTo()` 接受部分空位且一个有效身份都没有时不发空面板，并在不足 3 个时私聊说明；`BOTC_BluffSendAt()`、`BOTC_BluffSendStart()`、`BOTC_BluffSendToDemons()`、`BOTC_BluffSendToAllMinions()`、`BOTC_BluffSendToAllLunatics()`、`BOTC_BluffAskSend()`、`BOTC_SpecBluffSend()`、`BOTC_MBluffSend()` 的「必须选满 3 个」判断统一改为「至少 1 个」，提示文案同步调整。
+- 【文档与测试】`docs/agents/game-flow.md`、`docs/agents/roles.md` 更新抽取顺序与空位口径；新增 `tools/tests/test_bluff_roll.py` 与测试用 Galaxy 片段解释器 `tools/tests/galaxy_lite.py`，直接执行脚本里的 `BOTC_BluffRoll()` 覆盖镇民足够、外来者补齐、补完留空、绝不选在场角色、绝不选池外角色、自定义 / DLC 剧本、去重与黑名单，并对留空后的显示 / 拼接 / 发送做结构断言。
 - 【提名次数用完 · 公聊提醒】当日提名次数用尽（`g_nomDayCount >= BOTC_NomDayMax()`）时，新增 `BOTC_NomFullNotice()` 向全体玩家公聊播报「【提名阶段】今日提名次数已用完，不能再发起提名。」，走与其它阶段公告相同的 `BOTC_PubAnnounce()`（公聊 + 字幕 + 公告日志）。触发点是最后一次成功提名的计数处（`BOTC_NomPick()`），并在 `BOTC_NomWant()` / `BOTC_NomPick()` 的上限兜底和再次进入提名环节（`BOTC_NomOpen()`）时复用同一判定；`g_nomFullSaid` 保证同一天重复点击、重复判定只发一次，`BOTC_NomReset()` 跨天 / 入夜 / 新局与 `g_nomDayCount` 一起清回，次日再次用尽还会再发。补 `tools/tests/test_nomination_notice.py` 覆盖用尽发一次、当天不重复、次日重置后可再发及调用点 / 重置接线。
 
 ### Bug 修复

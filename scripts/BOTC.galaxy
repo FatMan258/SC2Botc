@@ -3233,7 +3233,7 @@ int         g_bluffAskQn;
 int[176]     g_avail;
 int         g_availN;
 // 给恶魔 / 疯子 / 告密者抽 3 个不在场身份时的候选池：
-//   A = 候选角色（1 基索引，0 = 已取走）；B = 对应优先级（0 持续信息位、1 夜间 / 白天能力、2 一次性信息 / 死亡能力 / 无主动能力、3 外来者兜底）
+//   A = 候选角色（1 基索引，0 = 已取走 / 空位）；B = 团队（0 镇民、1 外来者），抽取时先取镇民再取外来者
 int[1001]     g_bfA;
 int[1001]     g_bfB;
 
@@ -3705,6 +3705,8 @@ bool   BOTC_AlignCanChange (int q);            // 这个座位自己能不能被
 bool   BOTC_TargetLeft (int q);                // 这个座位上的玩家是不是已经退出（不能作为技能 / 声称目标）
 void   BOTC_CannLockCheck (int dead);          // 处决后：食人族阵营锁定判定（用户 2026-11-10）
 void   BOTC_BluffGiveTo (int q, int r1, int r2, int r3);   // 【不在场身份·统一发送】（用户 2026-11-04）：最新一份覆盖旧的，并私聊提醒说书人
+int    BOTC_BluffPickCount ();                 // 【不在场身份·空位口径】（用户 2026-12-17）：g_bluffPick 里真正选中的个数（0 = 空位）
+bool   BOTC_BluffPickReady ();                 // 【不在场身份·空位口径】（用户 2026-12-17）：至少有 1 个身份才算可发送
 void   BOTC_BluffSendStart ();
 void   BOTC_BluffSendAt (int q);
 bool   BOTC_BountyTrigger ();
@@ -37680,22 +37682,28 @@ void BOTC_MBluffRoll () {
 void BOTC_MBluffSend () {
     int i;
     int v;
+    int pickN;
     // 【游戏正式开始前不允许发送】（用户 2026-11-08）
     if (!g_started) {
         BOTC_Notice(g_teller, "游戏正式开始后才能发送不在场身份。");
         return;
     }
+    // 【空位可发】（用户 2026-12-17）：本剧本不在场身份不足 3 个时，只发已选中的那几格。
+    pickN = 0;
     for (i = 0; i < 3; i += 1) {
         v = g_specRoleSel[i];
-        if (!BOTC_BluffRoleValid(v)) {
-            BOTC_Notice(g_teller, "请先把 3 个不在场身份选满（第 " + IntToString(i + 1) + " 个还是空的）。");
-            return;
+        if (BOTC_BluffRoleValid(v)) {
+            pickN = pickN + 1;
         }
+    }
+    if (pickN <= 0) {
+        BOTC_Notice(g_teller, "请先选出不在场身份（可以点【随机 3 个】）。");
+        return;
     }
     g_specMode = 7;
     g_mbOn = false;
     DialogSetVisible(g_mbDlg, PlayerGroupAll(), false);
-    BOTC_NoticeKeep(g_teller, "【发送不在场身份】已选好 3 个身份：点一名玩家的座位即可发送；不想发送就再点【说书人工具】取消。");
+    BOTC_NoticeKeep(g_teller, "【发送不在场身份】已选好身份：点一名玩家的座位即可发送；不想发送就再点【说书人工具】取消。");
 }
 
 void BOTC_MBluffCancel () {
@@ -37742,6 +37750,7 @@ void BOTC_SpecBluffRoll () {
 void BOTC_SpecBluffSend () {
     int i;
     int v;
+    int pickN;
     // 【游戏正式开始前不允许发送】（用户 2026-11-08）
     if (!g_started) {
         BOTC_Notice(g_teller, "游戏正式开始后才能发送不在场身份。");
@@ -37751,12 +37760,17 @@ void BOTC_SpecBluffSend () {
         BOTC_Notice(g_teller, "还没有选择收件人：点一个玩家的座位。");
         return;
     }
+    // 【空位可发】（用户 2026-12-17）：本剧本不在场身份不足 3 个时，只发已选中的那几格。
+    pickN = 0;
     for (i = 0; i < 3; i += 1) {
         v = g_specRoleSel[i];
-        if (!BOTC_BluffRoleValid(v)) {
-            BOTC_Notice(g_teller, "请先把 3 个不在场身份选满（第 " + IntToString(i + 1) + " 个还是空的）。");
-            return;
+        if (BOTC_BluffRoleValid(v)) {
+            pickN = pickN + 1;
         }
+    }
+    if (pickN <= 0) {
+        BOTC_Notice(g_teller, "请先选出不在场身份（可以点【随机 3 个】）。");
+        return;
     }
     for (i = 0; i < 3; i += 1) {
         g_bluffPick[i] = g_specRoleSel[i];
@@ -81358,29 +81372,30 @@ bool BOTC_BluffRoleValid (int v) {
     return BOTC_RsSelectableRole(v - 1);
 }
 
+// 【不在场身份·空位口径】（用户 2026-12-17）：随机池不足 3 个时 g_bluffPick 会留 0。
+//   0 = 空位：不显示、不拼接、不发送，绝不当成 0 号角色使用。
+int BOTC_BluffPickCount () {
+    int i;
+    int c;
+    c = 0;
+    for (i = 0; i < 3; i += 1) {
+        if (BOTC_BluffRoleValid(g_bluffPick[i])) {
+            c = c + 1;
+        }
+    }
+    return c;
+}
+
+bool BOTC_BluffPickReady () {
+    return BOTC_BluffPickCount() > 0;
+}
+
+// 只拼接真正选中的身份；空位跳过，不会出现连续逗号或越界读 g_roleName[-1]。
 string BOTC_BluffRoleNames (int r1, int r2, int r3) {
-    return g_roleName[r1 - 1] + "," + g_roleName[r2 - 1] + "," + g_roleName[r3 - 1];
-}
-
-void BOTC_BluffSlotWrite (int who, int slot, int v) {
-    libNtve_gf_SetDialogItemImage(g_bluffIcon[slot], BOTC_IconName(v - 1), PlayerGroupSingle(who));
-    libNtve_gf_SetDialogItemText(g_bluffName[slot], StringToText(g_roleName[v - 1]), PlayerGroupSingle(who));
-    libNtve_gf_SetDialogItemStyle(g_bluffName[slot], "ModLeftSize20", PlayerGroupSingle(who));
-}
-
-void BOTC_BluffGiveTo (int q, int r1, int r2, int r3) {
     int i;
     int v;
-    int who;
-    bool replaced;
-    if (q < 2 || q > 13) {
-        return;
-    }
-    if (!BOTC_BluffRoleValid(r1) || !BOTC_BluffRoleValid(r2) || !BOTC_BluffRoleValid(r3)) {
-        return;
-    }
-    who = g_who[q];
-    replaced = g_bluffGiveRole[(who * 3)] > 0;
+    string s;
+    s = "";
     for (i = 0; i < 3; i += 1) {
         if (i == 0) {
             v = r1;
@@ -81391,18 +81406,94 @@ void BOTC_BluffGiveTo (int q, int r1, int r2, int r3) {
         else {
             v = r3;
         }
+        if (!BOTC_BluffRoleValid(v)) {
+            continue;
+        }
+        if (s != "") {
+            s = s + ",";
+        }
+        s = s + g_roleName[v - 1];
+    }
+    return s;
+}
+
+void BOTC_BluffSlotWrite (int who, int slot, int v) {
+    if (!BOTC_BluffRoleValid(v)) {
+        // 空位：留空白图标和空名字，不能拿 0 去索引角色名 / 图标。
+        libNtve_gf_SetDialogItemImage(g_bluffIcon[slot], "botc_blank.dds", PlayerGroupSingle(who));
+        libNtve_gf_SetDialogItemText(g_bluffName[slot], StringToText(""), PlayerGroupSingle(who));
+        libNtve_gf_SetDialogItemStyle(g_bluffName[slot], "ModLeftSize20", PlayerGroupSingle(who));
+        return;
+    }
+    libNtve_gf_SetDialogItemImage(g_bluffIcon[slot], BOTC_IconName(v - 1), PlayerGroupSingle(who));
+    libNtve_gf_SetDialogItemText(g_bluffName[slot], StringToText(g_roleName[v - 1]), PlayerGroupSingle(who));
+    libNtve_gf_SetDialogItemStyle(g_bluffName[slot], "ModLeftSize20", PlayerGroupSingle(who));
+}
+
+void BOTC_BluffGiveTo (int q, int r1, int r2, int r3) {
+    int i;
+    int v;
+    int who;
+    int n;
+    bool replaced;
+    if (q < 2 || q > 13) {
+        return;
+    }
+    // 【空位可发】（用户 2026-12-17）：本剧本不在场身份不足 3 个时只发有值的那几格，
+    //   但一个有效身份都没有时不发空面板。
+    n = 0;
+    for (i = 0; i < 3; i += 1) {
+        if (i == 0) {
+            v = r1;
+        }
+        else if (i == 1) {
+            v = r2;
+        }
+        else {
+            v = r3;
+        }
+        if (BOTC_BluffRoleValid(v)) {
+            n = n + 1;
+        }
+    }
+    if (n <= 0) {
+        return;
+    }
+    who = g_who[q];
+    replaced = false;
+    for (i = 0; i < 3; i += 1) {
+        if (g_bluffGiveRole[(who * 3) + i] > 0) {
+            replaced = true;
+        }
+    }
+    for (i = 0; i < 3; i += 1) {
+        if (i == 0) {
+            v = r1;
+        }
+        else if (i == 1) {
+            v = r2;
+        }
+        else {
+            v = r3;
+        }
+        if (!BOTC_BluffRoleValid(v)) {
+            v = 0;                     // 空位统一存 0，下游按空位显示 / 跳过
+        }
         g_bluffGiveRole[(who * 3) + i] = v;
         BOTC_BluffSlotWrite(who, i, v);
     }
     DialogSetVisible(g_bluffDlg, PlayerGroupSingle(who), true);
     g_bluffGot[who] = true;
     if (replaced) {
-        BOTC_Notice(who, "说书人重新给了你 3 个不在场身份，以这次为准，看右下角面板。");
-        BOTC_PmStore(g_teller, "【不在场身份】已发给 " + BOTC_NameStr(q) + "：" + BOTC_BluffRoleNames(r1, r2, r3) + "（覆盖了上一次发给他的 3 个身份）。");
+        BOTC_Notice(who, "说书人重新给了你不在场身份，以这次为准，看右下角面板。");
+        BOTC_PmStore(g_teller, "【不在场身份】已发给 " + BOTC_NameStr(q) + "：" + BOTC_BluffRoleNames(r1, r2, r3) + "（覆盖了上一次发给他的身份）。");
     }
     else {
-        BOTC_Notice(who, "说书人给了你 3 个不在场身份，看右下角面板。");
+        BOTC_Notice(who, "说书人给了你不在场身份，看右下角面板。");
         BOTC_PmStore(g_teller, "【不在场身份】已发给 " + BOTC_NameStr(q) + "：" + BOTC_BluffRoleNames(r1, r2, r3) + "。");
+    }
+    if (n < 3) {
+        BOTC_PmStore(g_teller, "【不在场身份】本剧本不在场的善良角色只有 " + IntToString(n) + " 个，已按空位发送（剩余位置留空）。");
     }
 }
 
@@ -112639,7 +112730,7 @@ void BOTC_BluffRender () {
 //==================================================================================================
 // 【疯子（38）的第二套不在场身份】（用户 2026-09-20）：
 //   跟恶魔那套同一个右下角锚点、往上一格（y=252），按钮叫【随机 3 个（疯子）】【发送给疯子】；
-//   抽的池子 = **当前板子里的镇民 / 外来者**且本局不在场；**有 25% 概率掺一个假的**（其实在场）。
+//   抽的池子 = **当前板子里的镇民 / 外来者**且本局不在场（与恶魔那套同一个 BOTC_BluffRoll）。
 //==================================================================================================
 bool BOTC_BoardHasRole (int r) {
     int i;
@@ -112681,6 +112772,11 @@ void BOTC_SettingAdjustRollbackHint (int oldR, int newR, int seat) {
 }
 
 
+// 【随机不在场身份 · 抽取顺序】（用户 2026-12-17）：与随机配板完全解耦。
+//   1. 先抽 3 个不在场的镇民；
+//   2. 不在场镇民不足 3 个时，用不在场的外来者补齐；
+//   3. 外来者补完仍不足 3 个，剩余位置留空（g_bluffPick 写 0，不拿任何角色凑数）；
+//   4. 任何情况下都不抽在场角色，也不抽不在本剧本角色池里的角色。
 void BOTC_BluffRoll () {
     int b;
     int r;
@@ -112689,19 +112785,10 @@ void BOTC_BluffRoll () {
     int k;
     int t;
     int idx;
-    int best;
-    int bestTier;
-    int pick0;
-    int infN;
-    int infWant;
     bool dup;
-    bool hasCustomBluff;
     for (i = 0; i < 3; i += 1) {
         g_bluffPick[i] = 0;
     }
-    // 【随机不在场身份 · 独立分层】（用户 2026-11-25）：与随机配板完全解耦。
-    //   0 = 持续信息位，优先保证 1～2 个；1 = 其他镇民，随机补位；
-    //   2 = 外来者，只在镇民候选不足时凑满 3 个。
     n = 0;
     b = g_board;
     if (!BOTC_BoardValid(b)) {
@@ -112713,7 +112800,13 @@ void BOTC_BluffRoll () {
         if (!BOTC_BluffRoleValid(r + 1)) {
             continue;
         }
-        if (BOTC_RoleTeam(r) != 0 && BOTC_RoleTeam(r) != 1) {
+        // 【不得超出本剧本角色池】（用户 2026-12-17）：官方 / 自定义 / DLC 剧本各用自己的允许区间，
+        //   旧数据或越界条目即使还留在 g_boardRole 里，也不会被抽成不在场身份。
+        if (!BOTC_RoleAllowedOnBoard(b, r)) {
+            continue;
+        }
+        t = BOTC_RoleTeam(r);
+        if (t != 0 && t != 1) {
             continue;                  // 只从镇民 / 外来者里抽
         }
         if (r == 83) {
@@ -112735,24 +112828,10 @@ void BOTC_BluffRoll () {
         if (b != 7 && BOTC_RoleCogSeenInPlay(r)) {
             continue;
         }
-        // 【无神论者局 · 允许在场角色】（用户 2026-11-12）：无神论者在场时，随机不在场身份
-        //   可以抽到本局已经在场的镇民 / 外来者。无神论者本人仍然不参与。
-        //   【自定义剧本恢复在场校验】（用户 2026-12-13）：自定义剧本也走这条校验，
-        //   随机 3 个身份要求「一定真不在场」，不再可抽到本局已经在场的角色。
-        if (!BOTC_AtheistOn() && BOTC_RoleInPlay(r)) {
+        // 【任何情况下都不抽在场角色】（用户 2026-12-17）：包含无神论者局；
+        //   无神论者本人由上面的黑名单排除，这里只保证发出去的 3 个身份都真的不在场。
+        if (BOTC_RoleInPlay(r)) {
             continue;
-        }
-        if (BOTC_RoleTeam(r) == 1) {
-            t = 2;                     // 外来者：只在镇民不足时兜底
-        }
-        // 【自定义角色保护】（用户 2026-12-05）：g_roleInfoClass 是按内置角色 0..174 设计的数组（[175] 大小），
-        //   自定义角色 r=301..500 没有信息分类数据，访问会越界；直接归「其他镇民」层（t=1），
-        //   不走「持续信息位」判定。
-        else if (r <= 174 && g_roleInfoClass[r] == 2) {
-            t = 0;                     // 持续信息位：优先保证 1～2 个
-        }
-        else {
-            t = 1;                     // 其余镇民等概率随机
         }
         // 【不在场身份不重复】（用户 2026-11-24）：即使剧本清单里出现重复条目，3 个身份也不会重复。
         dup = false;
@@ -112768,7 +112847,7 @@ void BOTC_BluffRoll () {
         g_bfB[n] = t;
         n = n + 1;
     }
-    // 同一优先级内部随机：先整体洗牌，再按优先级从低到高取满 3 个
+    // 同一团队内部随机：先整体洗牌，再按「镇民 → 外来者」的顺序取满 3 个。
     for (k = n - 1; k > 0; k -= 1) {
         idx = RandomInt(0, k);
         t = g_bfA[k];
@@ -112778,87 +112857,24 @@ void BOTC_BluffRoll () {
         g_bfB[k] = g_bfB[idx];
         g_bfB[idx] = t;
     }
-    // 【自定义剧本 · 随机不在场身份简化】（用户 2026-12-13）：
-    //   自定义剧本中存在任意数量自定义角色时，随机 3 个不在场身份不再需要满足
-    //   持续信息位优先规则——只要求是不在场的善良角色（包括认知偏差的角色）即可，
-    //   从洗牌后的候选池里直接随机取 3 个。
-    hasCustomBluff = false;
-    for (k = 0; k < n; k += 1) {
-        if (g_bfA[k] >= 1001) {
-            hasCustomBluff = true;
-            break;
+    // 1) 先取 3 个不在场的镇民。
+    i = 0;
+    for (k = 0; k < n && i < 3; k += 1) {
+        if (g_bfB[k] != 0) {
+            continue;
         }
+        g_bluffPick[i] = g_bfA[k];
+        i = i + 1;
     }
-    if (hasCustomBluff) {
-        for (i = 0; i < 3; i += 1) {
-            best = -1;
-            for (k = 0; k < n; k += 1) {
-                if (g_bfA[k] > 0) {
-                    best = k;
-                    break;
-                }
-            }
-            if (best < 0) {
-                break;
-            }
-            g_bluffPick[i] = g_bfA[best];
-            g_bfA[best] = 0;
+    // 2) 镇民不足时，用不在场的外来者补齐。
+    for (k = 0; k < n && i < 3; k += 1) {
+        if (g_bfB[k] != 1) {
+            continue;
         }
-        BOTC_BluffRender();
-        return;
+        g_bluffPick[i] = g_bfA[k];
+        i = i + 1;
     }
-    // 先从洗牌后的持续信息位中保证 1～2 个；只有 1 个候选时必发 1 个，
-    // 有 2 个及以上候选时等概率发 1 个或 2 个。
-    infN = 0;
-    for (k = 0; k < n; k += 1) {
-        if (g_bfB[k] == 0) {
-            infN = infN + 1;
-        }
-    }
-    infWant = 0;
-    if (infN == 1) {
-        infWant = 1;
-    }
-    else if (infN >= 2) {
-        infWant = RandomInt(1, 2);
-    }
-    pick0 = 0;
-    for (i = 0; i < infWant; i += 1) {
-        best = -1;
-        for (k = 0; k < n; k += 1) {
-            if (g_bfA[k] > 0 && g_bfB[k] == 0) {
-                best = k;
-                break;
-            }
-        }
-        if (best < 0) {
-            break;
-        }
-        g_bluffPick[i] = g_bfA[best];
-        g_bfA[best] = 0;
-        pick0 = pick0 + 1;
-    }
-
-    // 剩余位置先从其他镇民随机补满，镇民不够再取外来者；不再增加持续信息位，
-    // 因此即使候选池只剩持续信息位，也不会超过前面确定的 1～2 个。
-    for (i = pick0; i < 3; i += 1) {
-        best = -1;
-        bestTier = 9;
-        for (k = 0; k < n; k += 1) {
-            if (g_bfA[k] <= 0 || g_bfB[k] == 0) {
-                continue;
-            }
-            if (g_bfB[k] < bestTier) {
-                bestTier = g_bfB[k];
-                best = k;
-            }
-        }
-        if (best < 0) {
-            break;
-        }
-        g_bluffPick[i] = g_bfA[best];
-        g_bfA[best] = 0;
-    }
+    // 3) 外来者补完仍不足 3 个：剩余位置保持 0，由面板显示空位、发送时跳过。
     BOTC_BluffRender();
 }
 
@@ -113702,8 +113718,7 @@ void BOTC_BluffSendToDemons () {
     int n;
     for (i = 0; i < 3; i += 1) {
         if (g_bluffPick[i] == 0) {
-            BOTC_Notice(g_teller, "请先把 3 个不在场身份选满（可以点【随机 3 个】）。");
-            return;
+            continue;                  // 空位：本剧本不在场身份不足 3 个，跳过这一格
         }
         // 只有发给恶魔 / 爪牙必须是真实不在场身份；手动指定玩家和疯子不受此限制。
         // 【索引口径修正】（用户 2026-12-04）：g_bluffPick 存的是 1-based（角色索引 + 1），
@@ -113712,6 +113727,10 @@ void BOTC_BluffSendToDemons () {
             BOTC_Notice(g_teller, "第 " + IntToString(i + 1) + " 个身份已在场，或属于认知偏差玩家看到的身份，不能发送给恶魔，请重新选择。");
             return;
         }
+    }
+    if (!BOTC_BluffPickReady()) {
+        BOTC_Notice(g_teller, "请先选出不在场身份（可以点【随机 3 个】）。");
+        return;
     }
     n = 0;
     for (q = 2; q <= 13; q += 1) {
@@ -113752,8 +113771,7 @@ void BOTC_BluffSendToAllMinions () {
     int n;
     for (i = 0; i < 3; i += 1) {
         if (g_bluffPick[i] == 0) {
-            BOTC_Notice(g_teller, "请先把 3 个不在场身份选满（可以点【随机 3 个】）。");
-            return;
+            continue;                  // 空位：本剧本不在场身份不足 3 个，跳过这一格
         }
         // 只有发给恶魔 / 爪牙必须是真实不在场身份；手动指定玩家和疯子不受此限制。
         // 【索引口径修正】（用户 2026-12-04）：g_bluffPick 存的是 1-based（角色索引 + 1），
@@ -113762,6 +113780,10 @@ void BOTC_BluffSendToAllMinions () {
             BOTC_Notice(g_teller, "第 " + IntToString(i + 1) + " 个身份已在场，或属于认知偏差玩家看到的身份，不能发送给爪牙，请重新选择。");
             return;
         }
+    }
+    if (!BOTC_BluffPickReady()) {
+        BOTC_Notice(g_teller, "请先选出不在场身份（可以点【随机 3 个】）。");
+        return;
     }
     n = 0;
     for (q = 2; q <= 13; q += 1) {
@@ -113788,16 +113810,13 @@ void BOTC_BluffSendToAllMinions () {
     BOTC_PmStore(g_teller, "【不在场身份】已发给 " + IntToString(n) + " 名爪牙（逐条记录见上）。");
 }
 
-// 【发送给所有疯子】（用户 2026-11-06）：真疯子 + 带「是疯子」的哲学家都算，统一发当前 3 个身份。
+// 【发送给所有疯子】（用户 2026-11-06）：真疯子 + 带「是疯子」的哲学家都算，统一发当前已选身份。
 void BOTC_BluffSendToAllLunatics () {
-    int i;
     int q;
     int n;
-    for (i = 0; i < 3; i += 1) {
-        if (g_bluffPick[i] == 0) {
-            BOTC_Notice(g_teller, "请先把 3 个不在场身份选满（可以点【随机 3 个】）。");
-            return;
-        }
+    if (!BOTC_BluffPickReady()) {
+        BOTC_Notice(g_teller, "请先选出不在场身份（可以点【随机 3 个】）。");
+        return;
     }
     n = 0;
     for (q = 2; q <= 13; q += 1) {
@@ -113848,36 +113867,30 @@ void BOTC_BluffTgtClose () {
 }
 
 void BOTC_BluffSendStart () {
-    int i;
     if (g_bluffPickSeat) {
         g_bluffPickSeat = false;
         BOTC_Notice(g_teller, "已取消发送不在场身份。");
         return;
     }
-    for (i = 0; i < 3; i += 1) {
-        if (g_bluffPick[i] == 0) {
-            BOTC_Notice(g_teller, "请先把 3 个不在场身份选满（可以点【随机 3 个】）。");
-            return;
-        }
+    if (!BOTC_BluffPickReady()) {
+        BOTC_Notice(g_teller, "请先选出不在场身份（可以点【随机 3 个】）。");
+        return;
     }
     g_bluffPickSeat = true;
     BOTC_GrimRender(g_teller);
     DialogSetVisible(g_grimDlg, PlayerGroupSingle(g_teller), true);
     g_grimOn[g_teller] = true;
-    BOTC_Notice(g_teller, "点一个座位：把这 3 个不在场身份发给他。");
+    BOTC_Notice(g_teller, "点一个座位：把这些不在场身份发给他。");
 }
 
 void BOTC_BluffSendAt (int q) {
-    int i;
     g_bluffPickSeat = false;
     if (q < 2 || q > 13) {
         return;
     }
-    for (i = 0; i < 3; i += 1) {
-        if (g_bluffPick[i] == 0) {
-            BOTC_Notice(g_teller, "请先把 3 个不在场身份选满（可以点【随机 3 个】）。");
-            return;
-        }
+    if (!BOTC_BluffPickReady()) {
+        BOTC_Notice(g_teller, "请先选出不在场身份（可以点【随机 3 个】）。");
+        return;
     }
     BOTC_BluffGiveTo(q, g_bluffPick[0], g_bluffPick[1], g_bluffPick[2]);
 }
@@ -114048,16 +114061,14 @@ void BOTC_BluffAskPick (int slot) {
 }
 
 void BOTC_BluffAskSend () {
-    int i;
     int q;
     if (!g_bluffAskOn) {
         return;
     }
-    for (i = 0; i < 3; i += 1) {
-        if (!BOTC_BluffRoleValid(g_bluffPick[i])) {
-            BOTC_Notice(g_teller, "请先选满 3 个不在场身份（可以点【随机 3 个】）。");
-            return;
-        }
+    // 【空位可发】（用户 2026-12-17）：本剧本不在场身份不足 3 个时也可以发送。
+    if (!BOTC_BluffPickReady()) {
+        BOTC_Notice(g_teller, "请先选出不在场身份（可以点【随机 3 个】）。");
+        return;
     }
     q = g_bluffAskQ[g_bluffAskQi];
     if (q == 0) {
