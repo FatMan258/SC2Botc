@@ -2120,6 +2120,11 @@ string[14]  g_wraithLastAns;    // 最后一条答案（同一答案去重）
 bool[14]    g_wraithCancelTold; // 本次唤醒已推送「取消使用技能」（重复取消去重）
 int[14]     g_wraithSess;       // 本次唤醒给亡魂加入的私聊号（按被唤醒座位记；0 = 没有）
 int[14]     g_wraithMine;       // 被亡魂拉进私聊的玩家 → 私聊号（按玩家记，退聊时精确移除）
+// 【亡魂 · 自己决定睁眼】（用户 2026-12-18 规则核对）：睁眼由亡魂本人发起、时长自己决定 ----
+//   玩家发送 -睁眼 / -闭眼（或 -eyes / -shut）开关；只有睁着眼时才收到实时推送、才会被拉进
+//   邪恶唤醒的私聊。死亡的亡魂拒绝睁眼；中毒 / 醉酒时当晚由说书人明确告知「不能睁眼」。
+bool[14]    g_wraithEye;        // 今晚这个座位是否睁着眼（自主动作；跨夜 / 天亮清空）
+bool[14]    g_wraithEyeTold;    // 今晚已经告知过「中毒 / 醉酒不能睁眼」（同一夜只告知一次）
 // 【复活 · 重新进场】（用户 2026-09-20）：这个座位的「首夜」是第几夜 ----
 //   默认 1；被复活之后 = 下一个夜晚（所以首夜信息位复活后能再被唤醒一次、信息再给一次）。
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
@@ -3451,6 +3456,14 @@ void   BOTC_NoticeKeep (int p, string s);      // 跟 Notice 一样，但"点界
 void   BOTC_NoticeBox (int p, string s);       // 只进私聊框、不进日志页（同时弹字幕；点按钮那类即时反馈用它）
 void   BOTC_PmStore (int p, string s);
 void   BOTC_WraithReset ();               // 【亡魂（180）】跨夜 / 新局清空实时推送与入聊状态
+void   BOTC_WraithEyeCmd (int p, bool open);   // 【亡魂（180）】玩家自己睁眼 / 闭眼（聊天指令）
+void   BOTC_WraithNightTell ();             // 【亡魂（180）】入夜：中毒 / 醉酒由说书人当晚告知不能睁眼
+void   BOTC_WraithDeath (int q);            // 【亡魂（180）】死亡：闭眼并退出所有私聊
+void   BOTC_WraithGroupWake (int ses, string s);   // 【亡魂（180）】邪恶玩家集体唤醒（军团求死）同步入聊
+void   BOTC_WraithExecRemind (int q);       // 【亡魂（180）× 魔术师】处决后提醒公开猜测的相克规则
+int    BOTC_WraithEyeCheck (int q);         // 【亡魂（180）】能不能睁眼（0 可以 / 1 不是亡魂 / 2 不在夜晚 / 3 死亡 / 4 中毒醉酒）
+void   BOTC_WraithCloseEyes (int q);        // 【亡魂（180）】闭眼收口：清状态并退出所有私聊
+int    BOTC_WraithAliveMagician ();         // 【亡魂（180）× 魔术师】场上存活的魔术师座位（0 = 没有）
 bool   BOTC_PmOff ();                    // 剧本以外（选板页 / 取名页 / 自定义剧本页）禁用私聊与关键词上色
 bool   BOTC_PlayerHere (int p);
 void   BOTC_MezeListen (int p, string msg);    // 【灵言师】关键词监听（公聊 / 含说书人的私聊，定义在聊天区之后）
@@ -16831,6 +16844,16 @@ bool BOTC_ChatDo (bool testConds, bool runActions) {
         BOTC_KickPickStart(p);
         return true;
     }
+    // 【亡魂（180）· 自己决定睁眼】（用户 2026-12-18 规则核对）：-睁眼 / -闭眼 由亡魂本人发起，
+    //   时长自己决定。不是亡魂的座位在这里静默无回应，避免被拿来试探身份。
+    if (msg == "-睁眼" || msg == "/睁眼" || msg == "-eyes" || msg == "/eyes" || msg == "-open") {
+        BOTC_WraithEyeCmd(p, true);
+        return true;
+    }
+    if (msg == "-闭眼" || msg == "/闭眼" || msg == "-shut" || msg == "/shut" || msg == "-close") {
+        BOTC_WraithEyeCmd(p, false);
+        return true;
+    }
     // 玩家1 自己打字了 → 他百分之百是真人（电脑不会打字）。
     // 【调试】三条现场调试指令（只有玩家1 / 玩家2 能用）：
     //   style <样式名>  → 换「大提示」的字体样式并立刻弹一条「夜晚 1」试看
@@ -21144,6 +21167,8 @@ void BOTC_NightGo () {
         }
         // 【亡魂（180）】新的一夜：清空实时推送 / 入聊去重状态。
         BOTC_WraithReset();
+        // 【亡魂（180）】中毒 / 醉酒的亡魂：由说书人当晚明确告知「不能睁眼」（不是静默失败）。
+        BOTC_WraithNightTell();
         // 【陌客 / 间谍跨夜晚重掷】（用户 2026-12-14）：每一夜开始时清空「观察者 × 座位」的登记缓存，
         //   让陌客 / 间谍 / 半兽人失足 / 蛊雕蛊毒的伪装判定在新一夜重新掷骰。
         BOTC_PairClearNightly();
@@ -21707,7 +21732,7 @@ void BOTC_GameStart () {
     }
     // 戏子（改）的互斥适用于所有板子（含自定义剧本），不能沿用上面的 board == 7 跳过。
     if (BOTC_RoleInPlay(169) && BOTC_ActorJinxConflict(169, 0)) {
-        BOTC_NoticeKeep(g_teller, "【克星互斥】戏子（改）不能与间谍 / 镜像双子 / 寡妇 / 召唤师 / 蛊雕同时在场。请换掉其中一个，再开始游戏。");
+        BOTC_NoticeKeep(g_teller, "【克星互斥】戏子（改）不能与间谍 / 镜像双子 / 寡妇 / 召唤师 / 蛊雕 / 亡魂同时在场。请换掉其中一个，再开始游戏。");
         return;
     }
     // 步骤三：必须由说书人点过【确认发放】---- 不然玩家自己那份魔典里不会有身份，
@@ -44019,6 +44044,8 @@ void BOTC_ExecToggleAt (int q, int rpsOpp) {
     libNtve_gf_SetDialogItemText(g_execBtn, StringToText("处决标记"), PlayerGroupSingle(g_teller));
     // 【公主（179）】首个白天本人提名 + 被提名者被处决 → 记账并放置「没有死亡」
     BOTC_PrincessExecCheck(q);
+    // 【魔术师 × 亡魂】处决后提醒说书人：存活的魔术师可以公开猜测一名存活玩家是亡魂。
+    BOTC_WraithExecRemind(q);
     // 【恐惧之灵(102)】（用户 2026-10-04，官方口径）：恐惧之灵**本人提名**了他当前选中的那名玩家，
     //   而今天处决的正是那个人 → **那个人的阵营落败、游戏立刻结束**。
     //   ⚠ 官方明说「处决后没有死亡，他的阵营仍然会落败」，所以这一段必须放在最前面：
@@ -44389,6 +44416,9 @@ bool BOTC_GuhuoRoleAllowed (int r) {
     if (r == 93 || r == 99 || r == 141) {
         return false;                       // 相克：提线木偶 / 哥布林 / 维齐尔 不能获得
     }
+    if (r == 180) {
+        return false;                       // 相克：亡魂保留能力，姑获鸟不获得（见 BOTC_GuhuoExecCheck）
+    }
     return true;
 }
 
@@ -44437,6 +44467,12 @@ void BOTC_GuhuoExecCheck (int q) {
     g_guhuoDeadSeat = q;
     g_guhuoDeadRole = r;
     g_guhuoPickSeat = 0;
+    // 【姑获鸟 × 亡魂】（INDEX 180）：本应获得亡魂能力时，改为亡魂保留能力 → 姑获鸟这次不获得，
+    //   也不消耗「每局一次」的机会，改为只提醒说书人。
+    if (r == 180) {
+        BOTC_PmStore(g_teller, "【姑获鸟×亡魂】" + BOTC_NameStr(q) + " 是亡魂：按相克规则改为亡魂保留能力，姑获鸟不获得这个能力（不消耗本局机会）。");
+        return;
+    }
     if (BOTC_GuhuoRoleAllowed(r)) {
         // 清醒的姑获鸟：先记账，等今晚她行动时只问「是否获得被处决爪牙的能力」。
         g_guhuoPendingSeat = seat;
@@ -44625,16 +44661,16 @@ void BOTC_LimaoSpyPick (int role) {
 }
 
 // 【戏子（改）· 在场互斥】目前已实装：间谍 18 / 教父 39 / 镜像双子 64 / 麻脸巫婆 67 / 寡妇 75 /
-//   提线木偶 93 / 堤丰之首 111 / 召唤师 150 / 卡扎力 135 / 蛊雕 162。
-// 亡魂、暴乱尚未有可确认的角色 ID，不能凭空套用其他身份。
+//   提线木偶 93 / 堤丰之首 111 / 召唤师 150 / 卡扎力 135 / 蛊雕 162 / 亡魂 180。
+// 暴乱（181）仍待接入。
 bool BOTC_ActorJinxRole (int r) {
-    return r == 18 || r == 39 || r == 64 || r == 67 || r == 75 || r == 93 || r == 111 || r == 135 || r == 150 || r == 162;
+    return r == 18 || r == 39 || r == 64 || r == 67 || r == 75 || r == 93 || r == 111 || r == 135 || r == 150 || r == 162 || r == 180;
 }
 
 bool BOTC_ActorJinxConflict (int r, int exceptSeat) {
     int j;
     if (r == 169) {
-        for (j = 0; j <= 174; j += 1) {
+        for (j = 0; j <= 181; j += 1) {
             if (BOTC_ActorJinxRole(j) && BOTC_RoleInPlayOther(j, exceptSeat)) {
                 return true;
             }
@@ -44650,7 +44686,7 @@ bool BOTC_ActorJinxConflict (int r, int exceptSeat) {
 bool BOTC_ActorJinxPickConflict (int r) {
     int j;
     if (r == 169) {
-        for (j = 0; j <= 174; j += 1) {
+        for (j = 0; j <= 181; j += 1) {
             if (BOTC_ActorJinxRole(j) && g_rsPick[j]) {
                 return true;
             }
@@ -44664,7 +44700,7 @@ bool BOTC_ActorJinxPickConflict (int r) {
 bool BOTC_ActorJinxUsedConflict (int r) {
     int j;
     if (r == 169) {
-        for (j = 0; j <= 174; j += 1) {
+        for (j = 0; j <= 181; j += 1) {
             if (BOTC_ActorJinxRole(j) && g_scrUsed[j]) {
                 return true;
             }
@@ -47456,6 +47492,8 @@ void BOTC_MarkDeadPlainCore (int q) {
         BOTC_SourceGoneCleanup(q, true);
     }
     BOTC_PlagueDoctorDeath(q);
+    // 【亡魂（180）】死亡的亡魂不能在夜晚睁眼：立刻闭眼并退出所有私聊。
+    BOTC_WraithDeath(q);
     // 【记下死掉的是哪只恶魔】（用户 2026-11-29）：红叉类死亡（痢蛭宿主死亡、普通红叉等）
     //   不经过 BOTC_MarkDeathRowTok，g_demonKind 会停在旧值（新局默认小恶魔），
     //   红唇女郎 / 传位接位就会错误地变成小恶魔。这里按实际死掉的这一格补记。
@@ -47775,6 +47813,8 @@ void BOTC_MarkDeathRowTokCore (int q, int row, int tok, bool pierce, bool forceA
         BOTC_SourceGoneCleanup(q, true);
     }
     BOTC_PlagueDoctorDeath(q);
+    // 【亡魂（180）】死亡的亡魂不能在夜晚睁眼：夜间死亡（恶魔刀 / 技能）同样闭眼并退出私聊。
+    BOTC_WraithDeath(q);
     if (row >= 0 && row < g_deathN && g_deathKind[row] == 1 && BOTC_HasAbility(q, 80) && !g_levJinxLost[q]) {
         g_farmPending[q] = true;
         BOTC_PmStore(g_teller, "【农夫】" + BOTC_NameStr(q) + " 夜间死亡 → 等到农夫夜序节点再选择新的农夫。");
@@ -48402,6 +48442,8 @@ void BOTC_DWLegionOpen () {
         }
     }
     g_dwLegSess = s;
+    // 【亡魂（180）】军团集体被唤醒也是一次「邪恶玩家被唤醒」：睁着眼的亡魂同步加入这个统一私聊。
+    BOTC_WraithGroupWake(s, "【亡魂】军团全体被唤醒。");
     if (s >= 1 && s <= 13 && g_sessAlive[s]) {
         BOTC_PmStore(g_teller, "【军团 · 想要死亡】已唤醒 " + IntToString(n) + " 名军团并建立统一私聊。请选择【决定全部军团死亡】或【取消并继续正常刀人】；两种选择都会解散频道。");
     }
@@ -51266,9 +51308,9 @@ void BOTC_PlagueDoctorPick (int role) {
         BOTC_PlagueDoctorSeatAsk();
         return;
     }
-    // 相克 · 恐惧之灵 / 哥布林 / 红唇女郎 / 间谍 / 赶尸人 / 狐媚娘 / 蛊雕：
+    // 相克 · 恐惧之灵 / 哥布林 / 红唇女郎 / 间谍 / 赶尸人 / 狐媚娘 / 蛊雕 / 亡魂：
     //   改为一名爪牙玩家获得此能力，且他会得知此事。
-    if (role == 102 || role == 99 || role == 19 || role == 18 || role == 126 || role == 153 || role == 162) {
+    if (role == 102 || role == 99 || role == 19 || role == 18 || role == 126 || role == 153 || role == 162 || role == 180) {
         g_pdJinxKind = 5;
         g_pdJinxRole = role + 1;
         if (!BOTC_PlagueDoctorMinionAlive()) {
@@ -52533,6 +52575,9 @@ void BOTC_WraithReset () {
         g_wraithCancelTold[i] = false;
         g_wraithSess[i] = 0;
         g_wraithMine[i] = 0;
+        // 【亡魂 · 睁眼】天黑 / 天亮 / 新局都不带睁眼状态：每夜由亡魂本人重新决定。
+        g_wraithEye[i] = false;
+        g_wraithEyeTold[i] = false;
     }
 }
 
@@ -52547,6 +52592,11 @@ void BOTC_WraithPush (int skipSeat, string s) {
             continue;
         }
         if (!BOTC_WraithWorks(w)) {
+            continue;
+        }
+        // 【睁眼才有信息】（用户 2026-12-18 规则核对）：睁眼由亡魂本人发起、时长自己决定，
+        //   没睁眼的亡魂收不到任何夜色推送（闭眼 = 什么都没看见）。
+        if (!g_wraithEye[w]) {
             continue;
         }
         // 私聊日志按**玩家**记：格子 w 上现在坐的是 g_who[w]。
@@ -52706,6 +52756,10 @@ void BOTC_WraithJoinChat (int q) {
         if (!BOTC_WraithWorks(w)) {
             continue;
         }
+        // 【自己睁眼才入聊】（用户 2026-12-18 规则核对）：闭着眼 / 死亡的亡魂不加入任何私聊。
+        if (!g_wraithEye[w]) {
+            continue;
+        }
         pw = g_who[w];
         if (pw < 1 || pw > 13) {
             continue;
@@ -52753,6 +52807,245 @@ void BOTC_WraithWakeEnd (int q) {
     }
     g_wraithAwakeNow[q] = false;
     BOTC_WraithLeaveChat(q);
+}
+
+// -------------------------------------------------------------------------------------------------
+// 【亡魂 · 睁眼 / 闭眼】（用户 2026-12-18 规则核对）
+//   规则原文：亡魂可以在夜晚的任何时候睁眼，睁眼的时长由亡魂自己决定；死亡的亡魂不能在夜晚睁眼；
+//   中毒或醉酒时，说书人在当晚告知他不能睁眼。所以这里做成玩家自主动作（聊天指令 -睁眼 / -闭眼），
+//   只有睁着眼的时候才收夜色推送、才会被拉进邪恶唤醒的私聊；不是亡魂的座位一律静默无回应，
+//   避免任何玩家用这两条指令试探出谁是亡魂（善良玩家看见亡魂睁眼也不该有任何能力影响）。
+// -------------------------------------------------------------------------------------------------
+void BOTC_WraithEyeTell (int q, string s) {
+    int pl;
+    if (q < 2 || q > 13) {
+        return;
+    }
+    pl = g_who[q];
+    if (pl < 1 || pl > 13) {
+        return;
+    }
+    BOTC_PmStore(pl, s);
+}
+
+// 闭眼 / 死亡 / 换局统一收口：把所有被亡魂拉进去的私聊退干净（不动别人的会话）。
+void BOTC_WraithLeaveAll () {
+    int p;
+    int s;
+    for (p = 1; p <= 13; p += 1) {
+        s = g_wraithMine[p];
+        g_wraithMine[p] = 0;
+        if (s < 1 || s > 13) {
+            continue;
+        }
+        if (!g_sessAlive[s] || g_mySess[p] != s || !g_member[(s * 14) + p]) {
+            continue;
+        }
+        BOTC_Leave(p);
+    }
+    for (p = 0; p <= 13; p += 1) {
+        g_wraithSess[p] = 0;
+    }
+    BOTC_RefreshSessListAll();
+}
+
+// 能不能睁眼：0 = 可以；1 = 不是亡魂（对任何玩家都静默）；2 = 不在夜晚；3 = 已经死亡；4 = 中毒 / 醉酒。
+//   单独拆出来是为了让单测能直接执行判定（不含任何字符串）。
+int BOTC_WraithEyeCheck (int q) {
+    if (q < 2 || q > 13) {
+        return 1;
+    }
+    if (!BOTC_HasAbility(q, 180)) {
+        return 1;
+    }
+    if (!g_started || !g_isNight) {
+        return 2;
+    }
+    // 死亡的亡魂不能在夜晚睁眼。
+    if (BOTC_SeatDead(q)) {
+        return 3;
+    }
+    // 中毒 / 醉酒：当晚由说书人明确告知不能睁眼，不是静默失败。
+    if (!BOTC_AbilityWorks(q, 180)) {
+        return 4;
+    }
+    return 0;
+}
+
+void BOTC_WraithEyeOn (int q) {
+    int w;
+    int st;
+    st = BOTC_WraithEyeCheck(q);
+    if (st == 1) {
+        return;                          // 不是亡魂：静默，不能被拿来试探身份
+    }
+    if (st == 2) {
+        BOTC_WraithEyeTell(q, "【亡魂】只有夜晚才能睁眼。");
+        return;
+    }
+    if (st == 3) {
+        BOTC_WraithEyeTell(q, "【亡魂】你已经死亡，死亡的亡魂不能在夜晚睁眼。");
+        return;
+    }
+    if (st == 4) {
+        g_wraithEyeTold[q] = true;
+        BOTC_WraithEyeTell(q, "【说书人】你今晚中毒或醉酒，不能睁眼。");
+        return;
+    }
+    if (g_wraithEye[q]) {
+        BOTC_WraithEyeTell(q, "【亡魂】你已经睁着眼了（发送 -闭眼 结束）。");
+        return;
+    }
+    g_wraithEye[q] = true;
+    BOTC_WraithEyeTell(q, "【亡魂】你睁开了眼：之后谁被唤醒、选择了谁、说书人给他的答案都会实时发到这里；发送 -闭眼 结束。");
+    // 此刻已经有邪恶玩家醒着 → 立刻加入他与说书人的私聊，满足「多名玩家同时睁眼可以互相交流」。
+    for (w = 2; w <= 13; w += 1) {
+        if (w == q || !g_awake[w] || !g_seatOn[w] || BOTC_SeatDead(w)) {
+            continue;
+        }
+        if (BOTC_SeatAlign(w) != 1) {
+            continue;
+        }
+        BOTC_WraithJoinChat(w);
+    }
+}
+
+// 闭眼收口：清掉睁眼状态并退出所有被拉进去的私聊（不含任何字符串，单测直接执行）。
+void BOTC_WraithCloseEyes (int q) {
+    if (q < 2 || q > 13) {
+        return;
+    }
+    g_wraithEye[q] = false;
+    BOTC_WraithLeaveAll();
+}
+
+void BOTC_WraithEyeOff (int q) {
+    if (q < 2 || q > 13) {
+        return;
+    }
+    if (!BOTC_HasAbility(q, 180)) {
+        return;                          // 不是亡魂：静默
+    }
+    if (!g_wraithEye[q]) {
+        BOTC_WraithEyeTell(q, "【亡魂】你现在没有睁眼（发送 -睁眼 开始）。");
+        return;
+    }
+    BOTC_WraithCloseEyes(q);
+    BOTC_WraithEyeTell(q, "【亡魂】你闭上了眼，之后不会再收到夜色信息。");
+}
+
+// 聊天指令入口：p = 玩家号，座位按 BOTC_PosOf 换成格子；不是亡魂的座位在 EyeOn / EyeOff 里静默。
+void BOTC_WraithEyeCmd (int p, bool open) {
+    int q;
+    if (p < 1 || p > 13) {
+        return;
+    }
+    q = BOTC_PosOf(p);
+    if (open) {
+        BOTC_WraithEyeOn(q);
+    }
+    else {
+        BOTC_WraithEyeOff(q);
+    }
+}
+
+// 入夜：中毒 / 醉酒的亡魂由说书人当晚告知「不能睁眼」（每人每夜一次，不静默失败）。
+void BOTC_WraithNightTell () {
+    int q;
+    if (!g_started) {
+        return;
+    }
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q] || BOTC_SeatDead(q)) {
+            continue;
+        }
+        if (!BOTC_HasAbility(q, 180)) {
+            continue;
+        }
+        if (BOTC_AbilityWorks(q, 180)) {
+            continue;
+        }
+        if (g_wraithEyeTold[q]) {
+            continue;
+        }
+        g_wraithEyeTold[q] = true;
+        BOTC_WraithEyeTell(q, "【说书人】你今晚中毒或醉酒，不能睁眼。");
+    }
+}
+
+// 死亡：死亡的亡魂不能在夜晚睁眼 —— 立刻闭眼并退出所有私聊。
+void BOTC_WraithDeath (int q) {
+    if (q < 2 || q > 13) {
+        return;
+    }
+    if (!BOTC_HasAbility(q, 180)) {
+        return;
+    }
+    BOTC_WraithCloseEyes(q);
+}
+
+// 场上存活的魔术师座位（0 = 没有）—— 单独拆出来方便单测。
+int BOTC_WraithAliveMagician () {
+    int i;
+    int m;
+    m = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i] || BOTC_SeatDead(i)) {
+            continue;
+        }
+        if (BOTC_HasAbility(i, 136)) {
+            m = i;
+        }
+    }
+    return m;
+}
+
+// 【魔术师 × 亡魂】（INDEX 180）：每次处决后，存活的魔术师可以公开猜测一名存活玩家是亡魂：
+//   如果猜对了，恶魔当晚必须选择亡魂。项目里没有魔术师的公开猜测流程，按蛊雕同口径只提醒说书人
+//   手工结算（不凭空造新的猜测面板 / 强制刀流程）。
+void BOTC_WraithExecRemind (int q) {
+    int m;
+    if (q < 2 || q > 13) {
+        return;
+    }
+    if (!g_started || g_isNight) {
+        return;
+    }
+    if (!BOTC_RoleInPlay(136) || !BOTC_RoleInPlay(180)) {
+        return;
+    }
+    m = BOTC_WraithAliveMagician();
+    if (m < 2) {
+        return;                             // 场上没有存活的魔术师 → 这条相克不触发
+    }
+    BOTC_PmStore(g_teller, "【魔术师×亡魂】今天处决了 " + BOTC_NameStr(q) + "：存活的魔术师 " + BOTC_NameStr(m) + " 可以公开猜测一名存活玩家是亡魂；猜对了，恶魔今晚必须选择亡魂。");
+}
+
+// 邪恶玩家集体被唤醒（军团「想要死亡」）：睁着眼的亡魂加入他们的统一私聊，并收到一条唤醒提示。
+void BOTC_WraithGroupWake (int ses, string s) {
+    int w;
+    int pl;
+    if (ses < 1 || ses > 13 || !g_sessAlive[ses]) {
+        return;
+    }
+    for (w = 2; w <= 13; w += 1) {
+        if (!BOTC_WraithWorks(w)) {
+            continue;
+        }
+        if (!g_wraithEye[w]) {
+            continue;
+        }
+        pl = g_who[w];
+        if (pl < 1 || pl > 13) {
+            continue;
+        }
+        BOTC_PmStore(pl, s);
+        if (g_mySess[pl] != ses) {
+            BOTC_JoinSess(pl, ses);
+        }
+        g_wraithMine[pl] = ses;
+    }
+    BOTC_RefreshSessListAll();
 }
 
 void BOTC_WraithNoteTarget (int p) {
@@ -105920,12 +106213,18 @@ void BOTC_AlcBorrowOpen (int p) {
     if (BOTC_RoleInPlay(162)) {
         BOTC_PmStore(g_teller, "【炼金术士×蛊雕】若炼金本应获得蛊雕能力，改为蛊雕一定在场；每次处决后炼金可公开猜测蛊雕，猜对则恶魔当晚必须选择蛊雕。");
     }
+    // 【炼金术士 × 亡魂】（INDEX 180）：本应获得亡魂能力时不会拥有该能力，改为亡魂一定在场；
+    //   每次处决后存活的炼金术士可以公开猜测一名存活玩家是亡魂，猜对则恶魔当晚必须选择亡魂。
+    //   项目里没有自动结算这条猜测的流程（与蛊雕同口径），这里只提醒说书人手工处理。
+    if (BOTC_RoleInPlay(180)) {
+        BOTC_PmStore(g_teller, "【炼金术士×亡魂】若炼金本应获得亡魂能力，他不获得该能力，改为亡魂一定在场；每次处决后存活的炼金术士可以公开猜测一名存活玩家是亡魂，猜对则恶魔当晚必须选择亡魂（请按这条手工结算）。");
+    }
     // 【炼金术士 × 主谋】（INDEX 047）：本应获得主谋能力时，改为主谋一定不在场。
     if (BOTC_RoleInPlay(42)) {
         BOTC_PmStore(g_teller, "【炼金术士×主谋】若炼金本应获得主谋能力，改为主谋一定不在场（请说书人确保恶魔不是主谋）。");
     }
     for (q = 0; q < 64; q += 1) {
-        if (BOTC_RoleTeam(g_gridSlot[q]) != 2 || g_gridSlot[q] == 18 || g_gridSlot[q] == 75 || g_gridSlot[q] == 162) {
+        if (BOTC_RoleTeam(g_gridSlot[q]) != 2 || g_gridSlot[q] == 18 || g_gridSlot[q] == 75 || g_gridSlot[q] == 162 || g_gridSlot[q] == 180) {
             DialogControlSetVisible(g_pickBtn[q], PlayerGroupSingle(g_teller), false);
             DialogControlSetVisible(g_pickIcon[q], PlayerGroupSingle(g_teller), false);
             DialogControlSetVisible(g_pickName[q], PlayerGroupSingle(g_teller), false);

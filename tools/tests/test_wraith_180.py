@@ -1,15 +1,22 @@
-"""亡魂（180）实时唤醒推送 / 邪恶唤醒临时入聊单测。
+"""亡魂（180）实时唤醒推送 / 邪恶唤醒临时入聊 / 自己睁眼 / 相克单测。
 
-2026-12-18 用户口径：
+2026-12-18 用户口径（第一版）：
     · 真实阵营邪恶的玩家夜间被唤醒时，亡魂同步进同一私聊，不弹技能面板；
       该次唤醒结束（说书人收回 / 唤醒下一个）时亡魂立刻退出，不留会话；
     · 当晚所有被唤醒玩家（善良 + 邪恶）的唤醒 / 目标 / 答案都实时推给亡魂；
     · 推送身份只用「座位号 + 玩家名」（BOTC_NameStr），不出现任何魔典 / 真实角色名；
     · 死亡、中毒 / 醉酒、多次唤醒、无唤醒按现有能力判定处理。
 
+2026-12-18 规则核对（第二版）：按角色规则原文补齐
+    · 睁眼由亡魂本人发起、时长自己决定（-睁眼 / -闭眼），闭眼 / 死亡收不到推送；
+    · 死亡的亡魂拒绝睁眼；中毒 / 醉酒当晚由说书人明确告知不能睁眼（不静默失败）；
+    · 不是亡魂的座位发睁眼指令静默无回应（善良玩家看见亡魂睁眼没有任何能力影响）。
+
 行为用例直接执行 scripts/BOTC.galaxy 的真实函数体（BOTC_WraithWorks /
-BOTC_WraithTargetMask / BOTC_WraithLeaveChat / BOTC_WraithJoinChat），
-不另抄算法；推送内容、接线与去重、胜负口径用结构断言锁定。
+BOTC_WraithTargetMask / BOTC_WraithLeaveChat / BOTC_WraithJoinChat / BOTC_WraithPush /
+BOTC_WraithEyeOn / BOTC_WraithEyeOff / BOTC_WraithEyeCmd / BOTC_WraithNightTell /
+BOTC_WraithDeath / BOTC_WraithExecRemind），不另抄算法；推送内容、接线与去重、胜负口径
+用结构断言锁定。
 """
 
 import sys
@@ -162,6 +169,7 @@ class WraithChatHarness:
             "g_sessAlive": Array(14, "g_sessAlive"),
             "g_wraithSess": Array(14, "g_wraithSess"),
             "g_wraithMine": Array(14, "g_wraithMine"),
+            "g_wraithEye": Array(14, "g_wraithEye"),
             "g_who": Array(14, "g_who"),
             "g_teller": 1,
         }
@@ -269,6 +277,9 @@ class WraithJoinChatTests(unittest.TestCase):
         h.sit(7, 7)
         h.sit(8, 8)
         h.wraiths = set(wraiths)
+        for w in h.wraiths:
+            # 只有睁着眼的亡魂才入聊（睁眼由亡魂本人发起）。
+            h.scope["g_wraithEye"].set(w, True)
 
         def leave(q):
             h.leave_calls.append(q)
@@ -333,6 +344,250 @@ class WraithJoinChatTests(unittest.TestCase):
         self.assertEqual(h.tell_calls, [])
 
 
+class WraithPushTests(unittest.TestCase):
+    """只有睁着眼、能力生效的亡魂才收到夜色推送（睁眼由亡魂本人发起）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.body = function_body(cls.text, "BOTC_WraithPush")
+
+    def harness(self, wraiths=(7,), open_seats=(7,), dead=()):
+        scope = {
+            "g_who": Array(14, "g_who"),
+            "g_wraithEye": Array(14, "g_wraithEye"),
+            "skipSeat": 5,
+            "s": "【亡魂】玩家2 被唤醒。",
+        }
+        for seat in range(2, 14):
+            scope["g_who"].set(seat, seat)
+        for seat in open_seats:
+            scope["g_wraithEye"].set(seat, True)
+        delivered = []
+        funcs = {
+            "BOTC_WraithWorks": lambda w: w in wraiths and w not in dead,
+            "BOTC_PmStore": lambda p, s: delivered.append((p, s)),
+            "StringLength": len,
+        }
+        return scope, funcs, delivered
+
+    def test_open_wraith_receives_push(self) -> None:
+        scope, funcs, delivered = self.harness()
+        run_function_body(self.body, scope, funcs)
+        self.assertEqual(delivered, [(7, "【亡魂】玩家2 被唤醒。")])
+
+    def test_closed_wraith_receives_nothing(self) -> None:
+        scope, funcs, delivered = self.harness(open_seats=())
+        run_function_body(self.body, scope, funcs)
+        self.assertEqual(delivered, [])
+
+    def test_dead_wraith_receives_nothing(self) -> None:
+        scope, funcs, delivered = self.harness(dead=(7,))
+        run_function_body(self.body, scope, funcs)
+        self.assertEqual(delivered, [])
+
+    def test_acting_seat_is_skipped(self) -> None:
+        scope, funcs, delivered = self.harness(open_seats=(5, 7), wraiths=(5, 7))
+        run_function_body(self.body, scope, funcs)
+        self.assertEqual([p for p, _ in delivered], [7])
+
+
+class WraithEyeCheckTests(unittest.TestCase):
+    """能不能睁眼：0 可以 / 1 不是亡魂 / 2 不在夜晚 / 3 死亡 / 4 中毒醉酒。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.body = function_body(cls.text, "BOTC_WraithEyeCheck")
+
+    def check(self, seat, wraiths=(7,), dead=(), impaired=(), night=True, started=True) -> int:
+        scope = {"q": seat, "g_started": started, "g_isNight": night}
+        funcs = {
+            "BOTC_HasAbility": lambda q, role: role == WRAITH and q in wraiths,
+            "BOTC_SeatDead": lambda q: q in dead,
+            "BOTC_AbilityWorks": lambda q, role: role == WRAITH and q not in impaired,
+        }
+        return int(run_function_body(self.body, scope, funcs))
+
+    def test_healthy_wraith_may_open(self) -> None:
+        self.assertEqual(self.check(7), 0)
+
+    def test_non_wraith_is_silent(self) -> None:
+        self.assertEqual(self.check(7, wraiths=()), 1)
+        self.assertEqual(self.check(1), 1)
+        self.assertEqual(self.check(14), 1)
+
+    def test_outside_night_is_rejected(self) -> None:
+        self.assertEqual(self.check(7, night=False), 2)
+        self.assertEqual(self.check(7, started=False), 2)
+
+    def test_dead_wraith_is_rejected(self) -> None:
+        self.assertEqual(self.check(7, dead=(7,)), 3)
+
+    def test_poisoned_or_drunk_wraith_is_rejected(self) -> None:
+        self.assertEqual(self.check(7, impaired=(7,)), 4)
+
+
+class WraithCloseEyesTests(unittest.TestCase):
+    """闭眼收口：清掉睁眼状态并退出所有私聊。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.body = function_body(cls.text, "BOTC_WraithCloseEyes")
+
+    def harness(self, seat: int):
+        scope = {"q": seat, "g_wraithEye": Array(14, "g_wraithEye")}
+        scope["g_wraithEye"].set(seat, True)
+        left = []
+        funcs = {"BOTC_WraithLeaveAll": lambda: left.append(1)}
+        return scope, funcs, left
+
+    def test_closes_and_leaves(self) -> None:
+        scope, funcs, left = self.harness(7)
+        run_function_body(self.body, scope, funcs)
+        self.assertFalse(scope["g_wraithEye"].get(7))
+        self.assertEqual(left, [1])
+
+    def test_out_of_range_keeps_state(self) -> None:
+        scope, funcs, left = self.harness(1)
+        run_function_body(self.body, scope, funcs)
+        self.assertEqual(left, [])
+        self.assertTrue(scope["g_wraithEye"].get(1))
+
+
+class WraithDeathTests(unittest.TestCase):
+    """死亡的亡魂不能在夜晚睁眼：死亡入口调用闭眼收口。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.body = function_body(cls.text, "BOTC_WraithDeath")
+
+    def run_death(self, seat: int, wraiths=(7,)):
+        scope = {"q": seat}
+        closed = []
+        funcs = {
+            "BOTC_HasAbility": lambda q, role: role == WRAITH and q in wraiths,
+            "BOTC_WraithCloseEyes": lambda q: closed.append(q),
+        }
+        run_function_body(self.body, scope, funcs)
+        return closed
+
+    def test_wraith_death_closes_the_eyes(self) -> None:
+        self.assertEqual(self.run_death(7), [7])
+
+    def test_other_seat_death_is_ignored(self) -> None:
+        self.assertEqual(self.run_death(8), [])
+
+
+class WraithLeaveAllTests(unittest.TestCase):
+    """闭眼 / 死亡时只撤亡魂，不动别人的会话。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.body = function_body(cls.text, "BOTC_WraithLeaveAll")
+
+    def test_removes_only_wraith_members(self) -> None:
+        scope = {
+            "g_wraithMine": Array(14, "g_wraithMine"),
+            "g_wraithSess": Array(14, "g_wraithSess"),
+            "g_mySess": Array(14, "g_mySess"),
+            "g_member": Array(196, "g_member"),
+            "g_sessAlive": Array(14, "g_sessAlive"),
+        }
+        scope["g_sessAlive"].set(3, True)
+        scope["g_member"].set(3 * 14 + 1, True)
+        scope["g_member"].set(3 * 14 + 5, True)
+        scope["g_member"].set(3 * 14 + 7, True)
+        scope["g_mySess"].set(5, 3)
+        scope["g_mySess"].set(7, 3)
+        scope["g_wraithMine"].set(7, 3)
+        scope["g_wraithSess"].set(5, 3)
+        left = []
+        funcs = {
+            "BOTC_Leave": lambda p: left.append(p),
+            "BOTC_RefreshSessListAll": lambda: None,
+        }
+        run_function_body(self.body, scope, funcs)
+        self.assertEqual(left, [7])
+        self.assertEqual(scope["g_wraithMine"].get(7), 0)
+        self.assertEqual(scope["g_wraithSess"].get(5), 0)
+
+
+class WraithAliveMagicianTests(unittest.TestCase):
+    """魔术师 × 亡魂：处决后只有存活魔术师才触发提醒。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.body = function_body(cls.text, "BOTC_WraithAliveMagician")
+
+    def alive(self, magicians=(4,), dead=()):
+        scope = {"g_seatOn": Array(14, "g_seatOn")}
+        for seat in range(2, 14):
+            scope["g_seatOn"].set(seat, True)
+        funcs = {
+            "BOTC_SeatDead": lambda q: q in dead,
+            "BOTC_HasAbility": lambda q, role: role == 136 and q in magicians,
+        }
+        return int(run_function_body(self.body, scope, funcs))
+
+    def test_returns_alive_magician(self) -> None:
+        self.assertEqual(self.alive(), 4)
+
+    def test_dead_magician_returns_zero(self) -> None:
+        self.assertEqual(self.alive(dead=(4,)), 0)
+
+    def test_no_magician_returns_zero(self) -> None:
+        self.assertEqual(self.alive(magicians=()), 0)
+
+
+class WraithEyeMessageTests(unittest.TestCase):
+    """睁眼 / 闭眼 / 入夜告知 / 相克提醒的文案与接线（脚本里带中文，按原文断言）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+
+    def raw(self, name: str) -> str:
+        return function_body(self.text, name, raw=True)
+
+    def test_open_uses_the_check_and_explains_each_case(self) -> None:
+        body = self.raw("BOTC_WraithEyeOn")
+        self.assertIn("BOTC_WraithEyeCheck(q)", body)
+        self.assertIn("只有夜晚", body)
+        self.assertIn("已经死亡", body)
+        self.assertIn("不能睁眼", body)
+        self.assertIn("g_wraithEye[q] = true;", body)
+        # 睁眼时正有邪恶玩家醒着 → 立刻入聊（多名玩家同时睁眼可以互相交流）
+        self.assertIn("g_awake[w]", body)
+        self.assertIn("BOTC_SeatAlign(w) != 1", body)
+        self.assertIn("BOTC_WraithJoinChat(w);", body)
+
+    def test_close_reports_and_clears(self) -> None:
+        body = self.raw("BOTC_WraithEyeOff")
+        self.assertIn("没有睁眼", body)
+        self.assertIn("BOTC_WraithCloseEyes(q);", body)
+
+    def test_cmd_routes_both_directions(self) -> None:
+        body = self.raw("BOTC_WraithEyeCmd")
+        self.assertIn("BOTC_PosOf(p)", body)
+        self.assertIn("BOTC_WraithEyeOn(q);", body)
+        self.assertIn("BOTC_WraithEyeOff(q);", body)
+
+    def test_night_tell_explains_the_impairment(self) -> None:
+        body = self.raw("BOTC_WraithNightTell")
+        self.assertIn("不能睁眼", body)
+        self.assertIn("g_wraithEyeTold[q]", body)
+
+    def test_exec_remind_states_the_jinx(self) -> None:
+        body = self.raw("BOTC_WraithExecRemind")
+        self.assertIn("BOTC_WraithAliveMagician()", body)
+        self.assertIn("必须选择亡魂", body)
+
+
 class WraithWiringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -351,6 +606,15 @@ class WraithWiringTests(unittest.TestCase):
             "BOTC_WraithNoteTarget",
             "BOTC_WraithNoteCancel",
             "BOTC_WraithNoteAnswer",
+            "BOTC_WraithEyeTell",
+            "BOTC_WraithLeaveAll",
+            "BOTC_WraithEyeOn",
+            "BOTC_WraithEyeOff",
+            "BOTC_WraithEyeCmd",
+            "BOTC_WraithNightTell",
+            "BOTC_WraithDeath",
+            "BOTC_WraithGroupWake",
+            "BOTC_WraithExecRemind",
         ]
         cls.helpers = "\n".join(function_body(cls.text, n) for n in cls.helper_names)
         cls.raw_helpers = "\n".join(
@@ -510,8 +774,58 @@ class WraithWiringTests(unittest.TestCase):
             "g_wraithCancelTold",
             "g_wraithSess",
             "g_wraithMine",
+            "g_wraithEye",
+            "g_wraithEyeTold",
         ):
             self.assertIn(name, reset)
+
+    def test_eye_state_is_gated_everywhere(self) -> None:
+        # 睁眼由亡魂本人发起：没睁眼收不到推送、也不会被拉进私聊。
+        self.assertIn("g_wraithEye[w]", self.body("BOTC_WraithPush"))
+        self.assertIn("g_wraithEye[w]", self.body("BOTC_WraithJoinChat"))
+        self.assertIn("g_wraithEye[w]", self.body("BOTC_WraithGroupWake"))
+
+    def test_chat_commands_route_to_the_wraith(self) -> None:
+        body = function_body(self.text, "BOTC_ChatDo", raw=True)
+        self.assertIn('msg == "-睁眼"', body)
+        self.assertIn('msg == "-闭眼"', body)
+        self.assertIn("BOTC_WraithEyeCmd(p, true);", body)
+        self.assertIn("BOTC_WraithEyeCmd(p, false);", body)
+
+    def test_night_start_tells_impaired_wraith(self) -> None:
+        body = self.body("BOTC_NightGo")
+        self.assertIn("BOTC_WraithNightTell();", body)
+        self.assertLess(body.index("BOTC_WraithReset();"), body.index("BOTC_WraithNightTell();"))
+        tell = function_body(self.text, "BOTC_WraithNightTell", raw=True)
+        self.assertIn("不能睁眼", tell)
+        self.assertIn("g_wraithEyeTold[q]", tell)
+
+    def test_death_closes_the_eyes(self) -> None:
+        # 红叉死亡与夜间死亡 token 两条落账路径都要闭眼。
+        self.assertIn("BOTC_WraithDeath(q);", self.body("BOTC_MarkDeadPlainCore"))
+        self.assertIn("BOTC_WraithDeath(q);", self.body("BOTC_MarkDeathRowTokCore"))
+        death = self.body("BOTC_WraithDeath")
+        self.assertIn("BOTC_WraithCloseEyes(q);", death)
+        close = self.body("BOTC_WraithCloseEyes")
+        self.assertIn("g_wraithEye[q] = false;", close)
+        self.assertIn("BOTC_WraithLeaveAll();", close)
+
+    def test_group_wake_is_covered(self) -> None:
+        # 军团「想要死亡」也是邪恶玩家被唤醒 → 睁眼的亡魂同步入聊。
+        self.assertIn("BOTC_WraithGroupWake(s,", self.body("BOTC_DWLegionOpen"))
+
+    def test_jinx_wiring(self) -> None:
+        raw = lambda name: function_body(self.text, name, raw=True)
+        # 瘟疫医生：改为一名爪牙玩家获得亡魂能力。
+        self.assertIn("role == 180", self.body("BOTC_PlagueDoctorPick"))
+        # 炼金术士：不获得亡魂能力 + 说书人提示。
+        self.assertIn("g_gridSlot[q] == 180", self.body("BOTC_AlcBorrowOpen"))
+        self.assertIn("炼金术士×亡魂", raw("BOTC_AlcBorrowOpen"))
+        # 姑获鸟：改为亡魂保留能力。
+        self.assertIn("r == 180", self.body("BOTC_GuhuoRoleAllowed"))
+        self.assertIn("姑获鸟×亡魂", raw("BOTC_GuhuoExecCheck"))
+        # 戏子（改）：互为克星，同一时间只能有一个在场。
+        self.assertIn("r == 180", self.body("BOTC_ActorJinxRole"))
 
     def test_wraith_is_not_added_to_night_order_or_board(self) -> None:
         self.assertNotIn("g_roleAct[180]", self.text)

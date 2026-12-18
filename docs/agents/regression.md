@@ -129,13 +129,19 @@
 
 ### 亡魂（180）
 
-- 真实阵营邪恶的玩家夜间被唤醒时，亡魂加入该玩家与说书人的同一私聊；没有现成会话时由 `BOTC_TellerPmTo()` 建一条，再 `BOTC_JoinSess(g_who[w], s)`。善良玩家被唤醒只推送、不入聊。
+- 睁眼由亡魂本人发起、时长自己决定：玩家发送 `-睁眼` / `-闭眼`（别名 `-eyes` / `-shut` / `-open` / `-close`）→ `BOTC_ChatDo` → `BOTC_WraithEyeCmd`；判定集中在 `BOTC_WraithEyeCheck`（0 可以 / 1 不是亡魂 / 2 不在夜晚 / 3 死亡 / 4 中毒醉酒）。没睁眼时收不到任何夜色推送、也不会被拉进任何私聊；闭眼走 `BOTC_WraithCloseEyes` → `BOTC_WraithLeaveAll`，只撤亡魂、不动别人的会话。
+- 不是亡魂的座位发这两条指令必须完全静默（不能被用来试探身份）；善良玩家看见亡魂睁眼没有任何能力影响。
+- 死亡的亡魂不能再睁眼：`BOTC_MarkDeadPlainCore()` 与 `BOTC_MarkDeathRowTokCore()`（红叉死亡 / 夜间死亡 token 两条落账路径）都调 `BOTC_WraithDeath` → `BOTC_WraithCloseEyes` 自动闭眼并退出私聊；之后再 `-睁眼` 明确拒绝。
+- 中毒 / 醉酒不是静默失败：入夜 `BOTC_NightGo()` → `BOTC_WraithNightTell()` 由说书人当晚私聊告知「不能睁眼」，每人每夜一次（`g_wraithEyeTold` 去重）；当晚再尝试睁眼同样明确告知。
+- 真实阵营邪恶的玩家夜间被唤醒时，睁着眼的亡魂加入该玩家与说书人的同一私聊；没有现成会话时由 `BOTC_TellerPmTo()` 建一条，再 `BOTC_JoinSess(g_who[w], s)`。善良玩家被唤醒只推送、不入聊。军团「想要死亡」的集体唤醒由 `BOTC_DWLegionOpen()` → `BOTC_WraithGroupWake()` 同步入聊。
 - 说书人结束这次唤醒（`BOTC_WakeApply()` 收回分支 / 唤醒下一个）时，`BOTC_WraithWakeEnd()` → `BOTC_WraithLeaveChat()` 必须把整个唤醒专用房解散：说书人、该邪恶玩家、亡魂一起结束会话，不保留 1:1 房间；房里有别的成员（恶人频道 / 茶会等）时只撤亡魂，不拆别人的会话。房间已解散、人已不在、座位越界都静默跳过，不报错。多名邪恶同夜先后唤醒时，每次加入都在本次结束时收掉，最后不留会话。
 - 所有玩家（善良 + 邪恶）的每次唤醒都推送「谁被唤醒」；每次确认目标都推送本次目标（读当前 `g_skillT1/T2/T3`，多阶段 / 多次确认按顺序各推一条，只有与上一条完全相同的目标才去重）；玩家点【取消】时由 `BOTC_SkillCancel()` → `BOTC_WraithNoteCancel()` 单独推一条「谁取消了技能」，不混进目标 / 答案，同一次唤醒只报一次，面板已关闭 / 玩家不在 / 说书人面板取消不报错；`BOTC_PmInfo()` 的【信息】/【结果】即时推送答案原文；不做夜间结束合并，也不推送「你被唤醒了 / 说书人收回了你的技能」。
 - 身份格式只用 `BOTC_NameStr()`（座位号 + 玩家名，渲染时按 `g_who` 取当前玩家名），不得出现 `g_mark` / `BOTC_SeatTrueRole` / `BOTC_SeatRoleStr` 的角色名，也不发角色卡；换座后推送里的姓名必须跟着变。
 - 亡魂死亡、中毒 / 醉酒、无 180 能力、座位无人时 `BOTC_WraithWorks()` 返回 false：不推送、不入聊；能力恢复后下一夜重新生效。退聊只按 `g_wraithMine` / `g_mySess` 记账执行，死亡后仍要能退出已经加入的房间。
 - 同一座位同一夜重复唤醒由 `g_wraithAwakeNow` 去重，收回后可再次推送 / 再次入聊；同一目标 `g_wraithLastTgt`、同一答案 `g_wraithLastAns`、重复取消 `g_wraithCancelTold` 去重；无邪恶唤醒时善良唤醒仍推送。
-- `BOTC_WraithReset()` 在入夜、`BOTC_ResetGameVars()` 与 `BOTC_GrimInitData()` 清空七个状态数组；换局、取消开局、第二局不得残留上一夜的唤醒 / 目标 / 取消 / 答案去重与私聊记账。
+- `BOTC_WraithReset()` 在入夜、`BOTC_ResetGameVars()` 与 `BOTC_GrimInitData()` 清空九个状态数组（含 `g_wraithEye` / `g_wraithEyeTold`）；换局、取消开局、第二局不得残留上一夜的唤醒 / 目标 / 取消 / 答案去重、睁眼状态与私聊记账。
+- 相克：瘟疫医生把 180 当「改为爪牙获得」；炼金术士不能借用 180 并获得「亡魂一定在场」提示；姑获鸟对 180 不获得（亡魂保留能力）；戏子（改）与亡魂互斥；魔术师 / 炼金术士的「处决后公开猜测、猜对则恶魔当晚必须选择亡魂」由 `BOTC_ExecToggleAt()` → `BOTC_WraithExecRemind()` 提示说书人手工结算（项目没有自动猜测 / 强制刀流程，与蛊雕同口径）。
+
 ### 暴乱（181）
 
 - 第三夜结束、进入第三天黎明时，`BOTC_RiotDawnCheck()` 必须在 `BOTC_DawnResolve()` 之前执行；只把存活、未退出、真身阵营为爪牙（2）的座位改成 181，第三夜已死爪牙、已退出玩家、143..146 占位身份和暴乱本体不变身；暴乱不在场或 `g_dayNum != 3` 时不启动。
