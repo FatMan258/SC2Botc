@@ -638,7 +638,7 @@ class WraithStepFreezeTests(unittest.TestCase):
 
 
 class WraithStepOrderTests(unittest.TestCase):
-    """夜序位置：第 1 位，且排在同为第 1 位的投毒者之前。"""
+    """夜序位置：首夜第 3 位（卡扎力之后、科学怪人之前）/ 其他夜晚第 1 位（黄昏之后第一个）。"""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -648,13 +648,28 @@ class WraithStepOrderTests(unittest.TestCase):
     def score(self, ord_value: int) -> int:
         return int(run_function_body(self.body, {}, {"BOTC_NightOrder": lambda r: ord_value}))
 
-    def test_score_is_first_position_and_before_any_wake(self) -> None:
-        # 夜序表里 180 与投毒者同为第 1 位；亡魂这一步必须严格小于该位的任何唤醒分：
-        # 正常唤醒 +5 = 15、疯子 +0 = 10，亡魂取 9，所以先于投毒者执行。
-        self.assertEqual(self.score(1), 9)
-        self.assertLess(self.score(1), 1 * 10 + 5)
-        self.assertLess(self.score(1), 1 * 10 + 0)
+    def test_score_is_strictly_before_the_wake_at_same_position(self) -> None:
+        # 排序分 = 位次 * 10 - 1，必须严格小于同位次的任何唤醒分（正常 +5、疯子 +0）。
+        for ord_value in (1, 3):
+            self.assertEqual(self.score(ord_value), ord_value * 10 - 1)
+            self.assertLess(self.score(ord_value), ord_value * 10 + 5)
+            self.assertLess(self.score(ord_value), ord_value * 10 + 0)
         self.assertEqual(self.score(0), -1)   # 没有夜序位时不会被选中（ord <= 0 提前返回）
+
+    def test_table_positions(self) -> None:
+        # 首夜第 3 位：卡扎力（2）与科学怪人（4）之间；其他夜晚第 1 位：黄昏之后第一个。
+        self.assertIn("g_noAllFirst[180] = 3;", self.text)
+        self.assertIn("g_noAllOther[180] = 1;", self.text)
+        self.assertNotIn("g_noAllFirst[180] = 1;", self.text)
+        # 首夜实测顺序：堤丰之首（1）→ 卡扎力（2）→ 亡魂（3）→ 科学怪人（4）。
+        self.assertEqual(self.score(2), 19)   # 卡扎力：20
+        self.assertEqual(self.score(3), 29)   # 亡魂：29
+        self.assertEqual(self.score(4), 39)   # 科学怪人：40
+        self.assertLess(self.score(2), self.score(3))
+        self.assertLess(self.score(3), self.score(4))
+        # 其他夜晚实测顺序：亡魂（1）→ 失忆者（2）→ 哲学家（3）→ 帽匠（4）。
+        self.assertLess(self.score(1), 2 * 10 + 0)
+        self.assertLess(self.score(1), 2 * 10 + 5)
 
     def test_step_is_wired_before_other_nodes(self) -> None:
         wake = function_body(self.text, "BOTC_AutoWakeNext")
@@ -908,9 +923,9 @@ class WraithWiringTests(unittest.TestCase):
             )
 
     def test_wraith_has_its_own_night_step(self) -> None:
-        # 夜序里补了亡魂的第 1 位非唤醒节点：到点判定一次并固定，不唤醒本人。
+        # 夜序里补了亡魂的非唤醒节点（首夜第 3 位 / 其他夜晚第 1 位）：到点判定一次并固定，不唤醒本人。
         table = self.body("BOTC_NightOrderInit") if "BOTC_NightOrderInit" in self.text else ""
-        self.assertIn("g_noAllFirst[180] = 1;", self.text)
+        self.assertIn("g_noAllFirst[180] = 3;", self.text)
         self.assertIn("g_noAllOther[180] = 1;", self.text)
         wake = self.body("BOTC_AutoWakeNext")
         self.assertIn("BOTC_WraithStep(stepOrd)", wake)
@@ -947,7 +962,7 @@ class WraithWiringTests(unittest.TestCase):
 
     def test_wraith_is_a_non_wake_night_node_but_not_on_boards(self) -> None:
         # 夜序只补一个非唤醒节点（判定今晚能不能发动），不占 g_roleAct、不进唤醒面板。
-        self.assertIn("g_noAllFirst[180] = 1;", self.text)
+        self.assertIn("g_noAllFirst[180] = 3;", self.text)
         self.assertIn("g_noAllOther[180] = 1;", self.text)
         self.assertNotIn("g_roleAct[180]", self.text)
         # 仍然不进板池 / 随机配板 / 追忆 / token 表。

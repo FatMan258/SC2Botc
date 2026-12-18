@@ -245,7 +245,8 @@ class RiotStructureTests(unittest.TestCase):
 
     def test_transform_only_on_day_three_and_living_minions(self) -> None:
         body = self.body("BOTC_RiotDayBegin")
-        self.assertIn("g_dayNum != 3", body)
+        # 从第三天起算（g_dayNum < 3 直接返回）；顺延后的生效日可以是第四天或更晚。
+        self.assertIn("g_dayNum < 3", body)
         self.assertIn("BOTC_RiotInPlay()", body)
         self.assertIn("BOTC_SeatDead(q)", body)
         self.assertIn("BOTC_RoleTeam(r) != 2", body)
@@ -749,6 +750,79 @@ class RiotJinxStructureTests(unittest.TestCase):
         self.assertIn("j <= 181", pick)
         used = self.body("BOTC_ActorJinxUsedConflict")
         self.assertIn("j <= 181", used)
+
+
+class RiotPoisonDeferralTests(unittest.TestCase):
+    """【中毒 / 醉酒顺延】暴乱当天能力无效 → 整条暴乱日顺延到之后第一个能力有效的白天。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = SCRIPT.read_bytes().decode("utf-8-sig")
+        cls.clean = mask_galaxy_comments_and_strings(cls.text)
+        cls.works_body = function_body(cls.clean, cls.clean, "BOTC_RiotWorksSeat")
+
+    def body(self, name: str) -> str:
+        return function_body(self.text, self.clean, name)
+
+    def works(self, roles: dict[int, int], dead=(), impaired=(), granted=()):
+        scope = {
+            "g_seatOn": Array(14, "g_seatOn"),
+            "g_grantRoleBy": Array(14, "g_grantRoleBy"),
+        }
+        for q in range(2, 14):
+            scope["g_seatOn"].set(q, True)
+            scope["g_grantRoleBy"].set(q, 182 if q in granted else 0)
+        funcs = {
+            "BOTC_SeatDead": lambda q: q in dead,
+            "BOTC_SeatTrueRole": lambda q: roles.get(q, -1),
+            "BOTC_AbilityWorks": lambda q, r: q not in impaired and r == 181,
+        }
+        return int(run_function_body(self.works_body, scope, funcs))
+
+    def test_works_seat_returns_zero_when_impaired(self) -> None:
+        # 中毒 / 醉酒（AbilityWorks 为假）→ 0：今天无效，整日顺延。
+        self.assertEqual(self.works({"2": 181}, impaired=(2,)), 0)
+
+    def test_works_seat_returns_live_riot(self) -> None:
+        self.assertEqual(self.works({5: 181}), 5)
+
+    def test_works_seat_skips_dead_and_granted_riot(self) -> None:
+        # 死掉的暴乱不算；【赋予能力】给到的 181 同样算有效。
+        self.assertEqual(self.works({5: 181, 7: 181}, dead=(5,)), 7)
+        self.assertEqual(self.works({}, granted=(9,)), 9)
+
+    def test_day_begin_defers_before_transform(self) -> None:
+        body = self.body("BOTC_RiotDayBegin")
+        # 从第三天起算，但不再写死「必须正好第三天」：顺延后的生效日可以是第四天或更晚。
+        self.assertIn("g_dayNum < 3", body)
+        self.assertNotIn("g_dayNum != 3", body)
+        self.assertIn("BOTC_RiotWorksSeat() <= 0", body)
+        works = body.index("BOTC_RiotWorksSeat() <= 0")
+        flag = body.index("g_riotDay = true;")
+        transform = body.index("BOTC_SetSeatRole(g_teller, q, 181);")
+        # 顺序：能力有效判定 → 置 g_riotDay → 变身。
+        self.assertLess(works, flag)
+        self.assertLess(flag, transform)
+        # 顺延：只写一次说书人提醒（g_riotDeferDay 防同日重复），然后直接 return。
+        defer = body[works:flag]
+        self.assertIn("g_riotDeferDay = g_dayNum;", defer)
+        self.assertIn("return;", defer)
+        self.assertIn("顺延到之后第一个暴乱能力有效的白天", defer)
+
+    def test_deferral_keeps_normal_day_and_no_dusk_win(self) -> None:
+        # 顺延日 g_riotDay 保持假：普通提名照常、入夜不结算邪恶胜。
+        dusk = self.body("BOTC_RiotDuskCheck")
+        self.assertIn("if (!g_riotDay || g_gameOver) {", dusk)
+        pick = self.body("BOTC_NomPick")
+        self.assertIn("g_riotDay", pick)
+        # 重置点清掉顺延提醒标记。
+        self.assertIn("g_riotDeferDay = 0;", self.body("BOTC_RiotReset"))
+
+    def test_deferral_is_documented_in_spec(self) -> None:
+        spec = (PROJECT_ROOT / "roles" / "role_181_riot.json").read_text(encoding="utf-8")
+        self.assertIn("riot_poison_drunk_deferral", spec)
+        self.assertIn("BOTC_RiotWorksSeat", spec)
+        self.assertIn("g_riotDeferDay", spec)
 
 
 if __name__ == "__main__":

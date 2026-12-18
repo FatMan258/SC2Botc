@@ -456,8 +456,8 @@ int[14]     g_todoTag;
 int         g_todoSeat;
 int         g_todoVotes;
 bool        g_todoNew;
-// 【暴乱（181）】第三个白天的提名链：被提名者立即死亡，并须在 3 秒内再次提名。
-bool        g_riotDay;         // 第三天且暴乱在场 → 提名链生效（第三天提名阶段开始时置真）
+// 【暴乱（181）】暴乱日的提名链：被提名者立即死亡，并须在 3 秒内再次提名。
+bool        g_riotDay;         // 暴乱链生效当天（>= 第三天且暴乱能力有效；提名阶段开始时置真，中毒/醉酒则顺延）
 bool        g_riotOn;          // 提名链已经由第一次提名启动
 int         g_riotWait;        // 当前必须在 3 秒内再次提名的座位（0 = 无）
 bool        g_riotAsk;         // 正在等当前座位提名（3 秒倒数进行中）
@@ -478,6 +478,8 @@ bool        g_riotVoteOn;      // 正在跑暴乱的「说书人是否即将被�
 int         g_riotMayorSeat;   // 正在询问是否停止提名链的镇长座位（0 = 没有）
 int         g_riotAtheistBy;   // 提名说书人的玩家座位（0 = 没有）
 int         g_sageViaRiot;     // 【暴乱×贤者】正在按暴乱相克打开贤者面板的座位（0 = 没有）
+// 【暴乱（181）· 中毒 / 醉酒顺延】暴乱当天能力无效时，整个暴乱日（变身 + 提名链）顺延到下一个能力有效的白天。
+int         g_riotDeferDay;    // 已经为哪一天写过「顺延」提醒（0 = 还没写过；只防同一天重复刷私聊）
 
 int         g_nomBtnDlg;
 int         g_nomBtn;
@@ -5269,12 +5271,13 @@ void   BOTC_SpeechAdvance (bool force);
 void   BOTC_VoteSet (int p, int v);
 void   BOTC_VoteDone ();
 void   BOTC_NomReset ();
-// 【暴乱（181）】第三天提名链（定义在 BOTC_NomReset 之后）
+// 【暴乱（181）】暴乱日提名链（定义在 BOTC_NomReset 之后）
 bool   BOTC_RiotInPlay ();
 int    BOTC_RiotLivingCount ();
 bool   BOTC_RiotTargetOk (int from, int to);
 bool   BOTC_RiotHasTarget (int from);
 void   BOTC_RiotReset ();
+int    BOTC_RiotWorksSeat ();      // 【暴乱（181）】今天暴乱能力是否有效（中毒 / 醉酒 / 失去能力 → 0，整日顺延）
 void   BOTC_RiotDayBegin ();
 void   BOTC_RiotDuskCheck ();
 void   BOTC_RiotNom (int p, int q, bool byTeller);
@@ -21118,7 +21121,7 @@ void BOTC_NightGo () {
         // 【白天阶段保留当前窗口】（用户 2026-11-26）：不再自动关闭或展开魔典，也不抢占阅读类窗口。
     }
     else {
-        // 【暴乱（181）】第三天入夜前收尾：暴乱仍存活 → 邪恶胜；不再进入第四天。
+        // 【暴乱（181）】链生效当天入夜前收尾：暴乱仍存活 → 邪恶胜；不再进入下一天。
         if (g_riotDay && !g_gameOver) {
             BOTC_RiotDuskCheck();
             if (g_gameOver) {
@@ -35118,9 +35121,10 @@ g_roleAct[90] = 6;   // 赏金猎人：首夜报一名邪恶；之后「得知�
     g_noAllFirst[167] = 0;          // 梼杌：首夜跳过恶魔信息与行动
     g_noAllFirst[168] = 0;          // 姑获鸟：首夜不行动
     g_noAllFirst[170] = 0;          // 狸猫：首夜不行动
-    // 【亡魂（180）】夜序第 1 位：只做「今晚能不能发动」的非唤醒判定，排在同为第 1 位的投毒者之前
-    //   （见 BOTC_WraithStepScore）；不唤醒本人、不弹技能面板。
-    g_noAllFirst[180] = 1;
+    // 【亡魂（180）】只做「今晚能不能发动」的非唤醒判定（见 BOTC_WraithStepScore），不唤醒本人、不弹技能面板。
+    //   首夜第 3 位：卡扎力（2）之后、科学怪人（4）之间。
+    //   其他夜晚第 1 位：黄昏之后第一个（本表其他夜晚列的黄昏本身不登记角色，1 位空出来给亡魂）。
+    g_noAllFirst[180] = 3;
     g_noAllOther[180] = 1;
     g_noAllFirst[111] = 1;          // 堤丰之首
     g_noAllFirst[135] = 2;          // 卡扎力
@@ -43982,7 +43986,7 @@ void BOTC_ForceNomSubmit () {
     g_nomPickSec[a] = 0;
     BOTC_PhaseSet(2);
     BOTC_NomPick(a, b, true);
-    // 【暴乱（181）】第三天成功后停在 phase 2 的 3 秒窗口，不能按普通“选人失败”回退；
+    // 【暴乱（181）】暴乱链成功后停在 phase 2 的 3 秒窗口，不能按普通“选人失败”回退；
     //   目标不合法时 BOTC_RiotNom 已自行退回 phase 1 并提示。
     if (g_phase == 2 && !g_riotDay) {
         // 没能正常发起（例如目标刚被提名过）：退回自由提名，不留选人状态
@@ -49091,7 +49095,7 @@ bool BOTC_DemonGoneCheck () {
             demonSeat = q;
         }
     }
-    // 【暴乱（181）】第三天的暴乱各自独立，不走红唇女郎接位 / 传位；全部死亡由判胜层处理。
+    // 【暴乱（181）】链生效当天的暴乱各自独立，不走红唇女郎接位 / 传位；全部死亡由判胜层处理。
     if (g_riotDay) {
         return false;
     }
@@ -53066,14 +53070,17 @@ bool BOTC_WraithJudgeTonight (int q) {
     return BOTC_AbilityWorks(q, 180);
 }
 
-// 排序分：第 1 位，且比同为第 1 位的任何唤醒都小（疯子 +0 / 正常 +5），所以亡魂这一步最先执行。
+// 排序分：位次 * 10 - 1，比同位次的任何唤醒都小（疯子 +0 / 正常 +5），所以亡魂这一步先于本位次执行。
 //   既然判定在投毒者之前，当夜投毒者下的毒不会体现在这位亡魂身上（结论已固定），这是规则允许的。
 int BOTC_WraithStepScore () {
+    // 排序分 = 位次 * 10 - 1：首夜第 3 位（卡扎力之后、科学怪人之前）、其他夜晚第 1 位（黄昏之后第一个），
+    //   都严格小于同位的普通唤醒分（位次 * 10 + 5），因此判定在本位次的任何唤醒之前执行。
     return (BOTC_NightOrder(180) * 10) - 1;
 }
 
-// 【亡魂 · 夜序第 1 位】到自己的夜序位算一次「今晚能不能发动」，把结论固定进 g_wraithCanSee
+// 【亡魂 · 夜序非唤醒节点】到自己的夜序位算一次「今晚能不能发动」，把结论固定进 g_wraithCanSee
 //   并私聊告知本人（能 / 不能）。此后即使再中毒 / 醉酒也不影响当晚结论；死亡的亡魂直接判不能。
+//   位次：首夜第 3 位（卡扎力之后、科学怪人之前）/ 其他夜晚第 1 位（黄昏之后第一个）；
 //   夜序表里 180 只占这个非唤醒节点，不唤醒本人、不弹技能面板。
 bool BOTC_WraithStep (int beforeOrd) {
     int q;
@@ -67806,7 +67813,7 @@ bool BOTC_DeadClaimDayOK (int q) {
 //   · 只要能力持有者死亡公开（真身 / 哲学家 / 食人族等借来的能力，HasAbility 成立即可），
 //     无论是否中毒 / 醉酒，都立刻自动弹出他自己的技能面板：得知死亡 → 马上选择。
 //   · 普通死亡：60 秒（120 拍）内不确认 → 收起面板，改由说书人点座位代选。
-//   · 暴乱（181）第三天的被提名致死：窗口只有 3 秒（6 拍），与暴乱提名倒数同一节奏；
+//   · 暴乱（181）链生效当天的被提名致死：窗口只有 3 秒（6 拍），与暴乱提名倒数同一节奏；
 //     选择结束（确认 / 超时后说书人代选）后，由 BOTC_DeathChoiceEnd() 把 3 秒提名倒数接上。
 //   · 中毒 / 醉酒只让「选择结果」无效，不影响弹窗与流程：确认或代选后由
 //     BOTC_KlutzPick / BOTC_MoonChildDeclare 按能力层判无效，并私聊说书人标明本次选择无效。
@@ -75051,7 +75058,7 @@ void BOTC_AutoWakeNext () {
         BOTC_WakeRender();
         return;
     }
-    // 【亡魂（180）】到自己的夜序位（第 1 位，排在投毒者之前）：只判定今晚能不能发动，
+    // 【亡魂（180）】到自己的夜序位（首夜第 3 位 / 其他夜晚第 1 位）：只判定今晚能不能发动，
     //   把结论固定并私聊告知本人。
     if (BOTC_WraithStep(stepOrd)) {
         BOTC_WakeRender();
@@ -118502,10 +118509,10 @@ void BOTC_NomOpen () {
     else {
         BOTC_NomFreeSet(30);
     }
-    // 【暴乱（181）】第三天：开环节时提醒玩家与说书人，第一次提名也要走死亡链。
+    // 【暴乱（181）】链生效当天：开环节时提醒玩家与说书人，第一次提名也要走死亡链。
     if (g_riotDay && !g_riotOn) {
-        BOTC_PubAnnounce("【暴乱】第三个白天：任何提名都会让被提名者立即死亡，并须在 3 秒内再次提名一名存活玩家。");
-        BOTC_NoticeKeep(g_teller, "【暴乱】第三天：若无人发起提名，请用【强制玩家发起提名】发起第一次提名；提名链不能提前结束。");
+        BOTC_PubAnnounce("【暴乱】第 " + IntToString(g_dayNum) + " 个白天：任何提名都会让被提名者立即死亡，并须在 3 秒内再次提名一名存活玩家。");
+        BOTC_NoticeKeep(g_teller, "【暴乱】第 " + IntToString(g_dayNum) + " 天：若无人发起提名，请用【强制玩家发起提名】发起第一次提名；提名链不能提前结束。");
     }
 }
 
@@ -118596,8 +118603,8 @@ bool BOTC_NomFreeFunc (bool testConds, bool runActions) {
         //   没有待处决直接提示进入夜晚。
         // 【暴乱（181）】第三天无人提名：不提示入夜，改为提示说书人强制发起第一次提名。
         if (g_riotDay && !g_gameOver) {
-            BOTC_PmStore(g_teller, "【暴乱】第三天无人提名 → 请点【强制玩家发起提名】发起第一次提名。");
-            BOTC_PubAnnounce("【暴乱】第三天无人提名，等待说书人发起第一次提名。");
+            BOTC_PmStore(g_teller, "【暴乱】第 " + IntToString(g_dayNum) + " 天无人提名 → 请点【强制玩家发起提名】发起第一次提名。");
+            BOTC_PubAnnounce("【暴乱】第 " + IntToString(g_dayNum) + " 天无人提名，等待说书人发起第一次提名。");
             return true;
         }
         if (BOTC_LegionOn()) {
@@ -119203,15 +119210,17 @@ void BOTC_NomReset () {
 }
 
 //--------------------------------------------------------------------------------------------------
-// 【暴乱（181）】第三个白天的提名链
-//   · 第三天【进入提名环节】那一刻，所有存活爪牙变成暴乱（死爪牙不唤醒、不变身）。
+// 【暴乱（181）】暴乱日的提名链
+//   · 【进入提名环节】那一刻，所有存活爪牙变成暴乱（死爪牙不唤醒、不变身）。
 //     官方口径「Minions may change into Riot as the nomination phase begins on the 3rd day」，
 //     所以变身挂在 BOTC_NomOpen()，不再提前到第三夜结束 / 第三天黎明。
-//   · 第三天的每一次提名都跳过发言 / 投票：被提名者立即死亡，并在公开的 3 秒倒数内
+//   · 从第三天起算：暴乱当天中毒 / 醉酒 / 失去能力时本日按普通白天进行（不变身、不开链，
+//     提名 / 投票 / 处决全部照常），整条暴乱日效果顺延到之后第一个「暴乱能力有效」的白天。
+//   · 链生效当天的每一次提名都跳过发言 / 投票：被提名者立即死亡，并在公开的 3 秒倒数内
 //     再次提名一名存活且今天未被提名过的玩家；超时由说书人点座位代提名。
 //   · 弄臣 / 茶艺师：被提名时不会死亡，但仍然必须再次提名（免死在通用死亡链之前挡）。
 //   · 链在「所有暴乱死亡」或「没有可提名对象」时结束；所有暴乱死亡 → 善良胜，
-//     仍存活暴乱且无法继续 → 邪恶胜。第三天入夜前仍未结算的，也按此口径收尾。
+//     仍存活暴乱且无法继续 → 邪恶胜。链生效当天入夜前仍未结算的，也按此口径收尾。
 //   · 181 不进板池 / 夜序表；只能通过说书人改身份或【赋予能力】进入，作为验收路径。
 //--------------------------------------------------------------------------------------------------
 
@@ -119227,6 +119236,28 @@ void BOTC_RiotReset () {
     g_riotMayorSeat = 0;
     g_riotAtheistBy = 0;
     g_riotVoteOn = false;
+    g_riotDeferDay = 0;
+}
+
+// 【暴乱（181）· 中毒 / 醉酒顺延】今天暴乱的能力是否有效：
+//   只看活着的真身 181 / 说书人【赋予能力】给到的 181；中毒 / 醉酒 / 通用 224「失去能力」都算无效。
+//   返回第一个有效座位（0 = 今天无效，整条暴乱日顺延）。
+int BOTC_RiotWorksSeat () {
+    int q;
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_SeatDead(q)) {
+            continue;
+        }
+        if (BOTC_SeatTrueRole(q) == 181 || g_grantRoleBy[q] == 182) {
+            if (BOTC_AbilityWorks(q, 181)) {
+                return q;
+            }
+        }
+    }
+    return 0;
 }
 
 // 当前是否有一名活着的暴乱（真身 181，或说书人【赋予能力】给到的 181）。
@@ -119617,9 +119648,12 @@ void BOTC_RiotAtheistVoteDone () {
     BOTC_NoticeKeep(g_teller, "【暴乱×无神论者】请点一名存活、今天未被提名过的玩家，作为重新发起提名的目标。");
 }
 
-// 第三天【进入提名环节】时调用（BOTC_NomOpen 开头）：把存活爪牙变成 181。
+// 【暴乱日】进入提名环节时调用（BOTC_NomOpen 开头）：把存活爪牙变成 181。
 //   「提名阶段开始才变身」是官方口径，第三夜结束的黎明不再变身；重复进入提名环节只变一次。
-//   死爪牙、已退出玩家、第三夜已死的爪牙都不变身；只把活着的爪牙改成 181。
+//   死爪牙、已退出玩家、已经死掉的爪牙都不变身；只把活着的爪牙改成 181。
+//   【中毒 / 醉酒顺延】暴乱当天能力无效（中毒 / 醉酒 / 失去能力）→ 本日什么都不做：
+//     不变身、不开链，提名 / 投票 / 处决按普通白天照常进行；之后每个白天的提名环节开头
+//     重新判一次，直到第一个「暴乱能力有效」的白天才变身并开链。
 void BOTC_RiotDayBegin () {
     int q;
     int n;
@@ -119627,13 +119661,22 @@ void BOTC_RiotDayBegin () {
     if (!g_started || g_gameOver) {
         return;
     }
-    if (g_dayNum != 3) {
+    // 最早从第三天起算；顺延后的生效日可以是第四天或更晚。
+    if (g_dayNum < 3) {
         return;
     }
     if (g_riotDay) {
         return;
     }
     if (!BOTC_RiotInPlay()) {
+        return;
+    }
+    // 【中毒 / 醉酒顺延】能力无效 → 本日按普通白天进行，整条暴乱日顺延到之后第一个有效白天。
+    if (BOTC_RiotWorksSeat() <= 0) {
+        if (g_riotDeferDay != g_dayNum) {
+            g_riotDeferDay = g_dayNum;
+            BOTC_PmStore(g_teller, "【暴乱】第 " + IntToString(g_dayNum) + " 天暴乱中毒 / 醉酒 / 失去能力：本日不变身、不开提名链，提名 / 投票 / 处决按普通白天进行；顺延到之后第一个暴乱能力有效的白天。");
+        }
         return;
     }
     g_riotDay = true;
@@ -119672,11 +119715,11 @@ void BOTC_RiotDayBegin () {
         }
     }
     if (n > 0) {
-        BOTC_PubAnnounce("【暴乱】第三个白天：所有存活爪牙变成了暴乱！");
-        BOTC_PmStore(g_teller, "【暴乱】" + IntToString(n) + " 名存活爪牙已变成暴乱。第三天每次提名都会让被提名者立即死亡，并须在 3 秒内再次提名。");
+        BOTC_PubAnnounce("【暴乱】第 " + IntToString(g_dayNum) + " 个白天：所有存活爪牙变成了暴乱！");
+        BOTC_PmStore(g_teller, "【暴乱】" + IntToString(n) + " 名存活爪牙已变成暴乱。今天每次提名都会让被提名者立即死亡，并须在 3 秒内再次提名。");
     }
     else {
-        BOTC_PmStore(g_teller, "【暴乱】第三个白天没有存活的爪牙，未发生变身。");
+        BOTC_PmStore(g_teller, "【暴乱】第 " + IntToString(g_dayNum) + " 个白天没有存活的爪牙，未发生变身。");
     }
     BOTC_GrimRender(g_teller);
 }
