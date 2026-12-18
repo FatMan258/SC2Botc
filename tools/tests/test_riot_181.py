@@ -1,8 +1,9 @@
 """181 暴乱（Riot）第三天提名链的单测。
 
-覆盖口径（2026-12-18）：
-    · 第三个夜晚结束、进入第三天黎明时，只让存活爪牙变成暴乱；
+覆盖口径（2026-12-18 规则核对）：
+    · 第三天【进入提名环节】那一刻，只让存活爪牙变成暴乱（不再提前到第三夜结束 / 黎明）；
     · 第三天提名链：被提名者立即死亡，并在 3 秒内再次提名；
+    · 弄臣 / 茶艺师被提名时不会死亡，但仍然必须再次提名；
     · 超时由说书人点座位代提名；自提名只在第一次提名（还没被提名过）时允许；
     · 无可提名对象 / 所有暴乱死亡 / 第三天入夜边界；
     · <=172 / <=174 的旧角色索引守卫不能把 181 误判成「非恶魔」。
@@ -233,13 +234,17 @@ class RiotStructureTests(unittest.TestCase):
     def body(self, name: str) -> str:
         return function_body(self.text, self.clean, name)
 
-    def test_dawn_transform_runs_before_dawn_resolve(self) -> None:
+    def test_transform_runs_when_nomination_phase_opens(self) -> None:
+        # 官方口径：爪牙在第三天的「提名阶段开始时」变成暴乱，不再在第三夜结束 / 黎明变身。
+        nom_open = self.body("BOTC_NomOpen")
+        self.assertIn("BOTC_RiotDayBegin();", nom_open)
+        self.assertLess(nom_open.index("if (g_gameOver)"), nom_open.index("BOTC_RiotDayBegin();"))
         night = self.body("BOTC_NightGo")
-        self.assertIn("BOTC_RiotDawnCheck();", night)
-        self.assertLess(night.index("BOTC_RiotDawnCheck();"), night.index("BOTC_DawnResolve();"))
+        self.assertNotIn("BOTC_RiotDayBegin();", night)
+        self.assertNotIn("BOTC_RiotDawnCheck();", night)
 
     def test_transform_only_on_day_three_and_living_minions(self) -> None:
-        body = self.body("BOTC_RiotDawnCheck")
+        body = self.body("BOTC_RiotDayBegin")
         self.assertIn("g_dayNum != 3", body)
         self.assertIn("BOTC_RiotInPlay()", body)
         self.assertIn("BOTC_SeatDead(q)", body)
@@ -257,11 +262,24 @@ class RiotStructureTests(unittest.TestCase):
 
     def test_riot_nomination_kills_then_prompts(self) -> None:
         body = self.body("BOTC_RiotNom")
+        # 弄臣 / 茶艺师免死必须先于通用死亡链判定，否则免死会被红叉覆盖。
+        self.assertIn('BOTC_DeathBlocker(q, 2, 0, false)', body)
+        self.assertIn("BOTC_FoolSave(q)", body)
+        self.assertIn("不会死亡（茶艺师）", body)
+        self.assertLess(body.index("BOTC_DeathBlocker(q, 2, 0, false)"), body.index("BOTC_DeathToggle(q, 2, 0, 181)"))
         self.assertIn("BOTC_DeathToggle(q, 2, 0, 181)", body)
         self.assertIn("g_nomTargeted[q] = true", body)
         self.assertIn("BOTC_RiotLivingCount() <= 0", body)
         self.assertIn("BOTC_RiotHasTarget(q)", body)
         self.assertIn("BOTC_RiotPrompt(q)", body)
+
+    def test_blocked_nominee_still_must_nominate(self) -> None:
+        # 被弄臣 / 茶艺师挡下（或维齐尔等白天免死）时不死亡，但流程仍然打开 3 秒窗口。
+        body = self.body("BOTC_RiotNom")
+        self.assertIn("被提名了，但并没有死亡；他仍然必须在 3 秒内再次提名", body)
+        self.assertGreater(body.index("BOTC_RiotPrompt(q)"), body.index("被提名了，但并没有死亡"))
+        prompt = self.body("BOTC_RiotPrompt")
+        self.assertIn("你已被提名：请在 3 秒内点一名存活玩家再次提名", prompt)
 
     def test_three_second_countdown_and_timeout(self) -> None:
         prompt = self.body("BOTC_RiotPrompt")

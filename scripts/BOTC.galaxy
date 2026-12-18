@@ -457,7 +457,7 @@ int         g_todoSeat;
 int         g_todoVotes;
 bool        g_todoNew;
 // 【暴乱（181）】第三个白天的提名链：被提名者立即死亡，并须在 3 秒内再次提名。
-bool        g_riotDay;         // 第三天且暴乱在场 → 提名链生效（黎明变身时置真）
+bool        g_riotDay;         // 第三天且暴乱在场 → 提名链生效（第三天提名阶段开始时置真）
 bool        g_riotOn;          // 提名链已经由第一次提名启动
 int         g_riotWait;        // 当前必须在 3 秒内再次提名的座位（0 = 无）
 bool        g_riotAsk;         // 正在等当前座位提名（3 秒倒数进行中）
@@ -5220,7 +5220,7 @@ int    BOTC_RiotLivingCount ();
 bool   BOTC_RiotTargetOk (int from, int to);
 bool   BOTC_RiotHasTarget (int from);
 void   BOTC_RiotReset ();
-void   BOTC_RiotDawnCheck ();
+void   BOTC_RiotDayBegin ();
 void   BOTC_RiotDuskCheck ();
 void   BOTC_RiotNom (int p, int q, bool byTeller);
 void   BOTC_RiotPrompt (int seat);
@@ -21006,8 +21006,6 @@ void BOTC_NightGo () {
             BOTC_ChatModeSet(2);       // 还没正式开始：默认公聊（用户 2026-09-17）
         }
         BOTC_DayMusicRefresh(4.0);
-        // 【暴乱（181）】第三个夜晚结束 → 第三天黎明：先完成爪牙变身，再由 DawnResolve 结算死亡与判胜。
-        BOTC_RiotDawnCheck();
         // 天亮结算：小恶魔的刀在这里生效、播报昨晚的死亡（僧侣的保护同时失效）
         BOTC_DawnResolve();
         // 【利维坦（127）】只在进入白天后公开；中毒 / 醉酒 / 死亡当天不通知。
@@ -117496,6 +117494,9 @@ void BOTC_NomOpen () {
         BOTC_Notice(g_teller, "游戏已结算：不能再进入提名阶段。");
         return;
     }
+    // 【暴乱（181）】（2026-12-18 规则核对）：爪牙在第三天「提名阶段开始时」变成暴乱，
+    //   不再提前到第三夜结束 / 第三天黎明。g_dayNum 不是 3、暴乱不在场或已经变过身都不做事。
+    BOTC_RiotDayBegin();
     // 【进入提名前强制收尾】（用户 2026-11-08）：取消所有人还开着的弹窗和正在选座位的状态
     BOTC_PhaseUiForceClose(true);
     // 【教派投票兜底】（用户 2026-11-08）：万一教派投票还挂着，先作废再开提名，
@@ -118257,15 +118258,18 @@ void BOTC_NomReset () {
     else {
         BOTC_NomUI();
     }
-    // 【暴乱（181）】跨天 / 新局清掉第三天的提名链状态；第三天黎明由 BOTC_RiotDawnCheck 重新置位。
+    // 【暴乱（181）】跨天 / 新局清掉第三天的提名链状态；第三天提名阶段开始时由 BOTC_RiotDayBegin 重新置位。
     BOTC_RiotReset();
 }
 
 //--------------------------------------------------------------------------------------------------
 // 【暴乱（181）】第三个白天的提名链
-//   · 第三个夜晚结束、进入第三天黎明时，所有存活爪牙变成暴乱（死爪牙不唤醒、不变身）。
+//   · 第三天【进入提名环节】那一刻，所有存活爪牙变成暴乱（死爪牙不唤醒、不变身）。
+//     官方口径「Minions may change into Riot as the nomination phase begins on the 3rd day」，
+//     所以变身挂在 BOTC_NomOpen()，不再提前到第三夜结束 / 第三天黎明。
 //   · 第三天的每一次提名都跳过发言 / 投票：被提名者立即死亡，并在公开的 3 秒倒数内
 //     再次提名一名存活且今天未被提名过的玩家；超时由说书人点座位代提名。
+//   · 弄臣 / 茶艺师：被提名时不会死亡，但仍然必须再次提名（免死在通用死亡链之前挡）。
 //   · 链在「所有暴乱死亡」或「没有可提名对象」时结束；所有暴乱死亡 → 善良胜，
 //     仍存活暴乱且无法继续 → 邪恶胜。第三天入夜前仍未结算的，也按此口径收尾。
 //   · 181 不进板池 / 夜序表；只能通过说书人改身份或【赋予能力】进入，作为验收路径。
@@ -118350,9 +118354,10 @@ bool BOTC_RiotHasTarget (int from) {
     return false;
 }
 
-// 第三个夜晚结束、进入第三天黎明：在 BOTC_DawnResolve() 之前调用。
+// 第三天【进入提名环节】时调用（BOTC_NomOpen 开头）：把存活爪牙变成 181。
+//   「提名阶段开始才变身」是官方口径，第三夜结束的黎明不再变身；重复进入提名环节只变一次。
 //   死爪牙、已退出玩家、第三夜已死的爪牙都不变身；只把活着的爪牙改成 181。
-void BOTC_RiotDawnCheck () {
+void BOTC_RiotDayBegin () {
     int q;
     int n;
     int r;
@@ -118460,7 +118465,7 @@ void BOTC_RiotPrompt (int seat) {
     g_nomPickSec[seat] = 0;            // 不用普通提名的 10 秒自动取消
     BOTC_PhaseSet(2);
     BOTC_PubAnnounce("【暴乱】" + BOTC_NameStr(seat) + " 必须在 3 秒内再次提名一名存活玩家。");
-    BOTC_Notice(BOTC_SeatPid(seat), "你已被提名并立即死亡：请在 3 秒内点一名存活玩家再次提名。");
+    BOTC_Notice(BOTC_SeatPid(seat), "你已被提名：请在 3 秒内点一名存活玩家再次提名。");
     BOTC_NoticeKeep(g_teller, "【暴乱】" + BOTC_NameStr(seat) + " 需要在 3 秒内再次提名；超时后由你点一名合法玩家代其提名。");
     BOTC_BigNoticeC("3", Color(255, 60, 60));
     if (g_leftKeepP[g_who[seat]]) {
@@ -118526,6 +118531,8 @@ void BOTC_RiotTick () {
 // 暴乱提名链的单次结算：记录提名 → 被提名者立即死亡 → 判胜 / 打开下一次 3 秒窗口。
 //   first = !g_riotOn 表示这是第三天的第一次提名（提名者还活着，允许自提名）。
 void BOTC_RiotNom (int p, int q, bool byTeller) {
+    string blk;
+    bool saved;
     if (g_gameOver || !g_riotDay) {
         return;
     }
@@ -118568,7 +118575,42 @@ void BOTC_RiotNom (int p, int q, bool byTeller) {
         BOTC_PubLine("【提名】" + BOTC_NameStr(p) + " 提名 " + BOTC_NameStr(q));
     }
     // 被提名者立即死亡：白天死亡（非处决），不触发处决类能力。
-    BOTC_DeathToggle(q, 2, 0, 181);
+    // 【弄臣（34）/ 茶艺师（32）】（2026-12-18 规则核对）：这两类免死要在通用死亡链之前挡，
+    //   否则 DeathToggle 会照补红叉、触发月之子 / 呆瓜等「公开死亡」技能。被挡下的人不会死亡，
+    //   但仍然必须立即再次提名（官方：「我提名弄臣玩家」「玩家没有死亡，你要提名谁？3…2…1…」）。
+    //   其余免死（水手 / 旅店老板 / 维齐尔 / 通用免死等）不在这里拦：暴乱只影响提名，
+    //   它们的夜间保护口径由各自相克规则决定，本实现不为它们新增免死。
+    blk = BOTC_DeathBlocker(q, 2, 0, false);
+    saved = false;
+    if (blk != "" && !(g_teaDieOk[q] && blk == "不会死亡（茶艺师）")) {
+        if (blk == "首次未死（弄臣）") {
+            BOTC_FoolSave(q);                  // 用掉弄臣这一局的首次免死
+            saved = true;
+        }
+        else {
+            if (blk == "不会死亡（茶艺师）") {
+                if (BOTC_IsDisguiseAbility(q)) {
+                    // 间谍 / 陌客能力者是否算茶艺师的善良邻居由说书人裁定：这里不替他决定，
+                    //   只提醒一次；无论死没死，他都要在 3 秒内再次提名。
+                    BOTC_PmStore(g_teller, "【暴乱】" + BOTC_NameStr(q) + " 是茶艺师邻居、也是间谍 / 陌客能力者：按茶艺师口径这次可以不死，请自行裁定（判定不死就点座位撤掉红叉）。");
+                }
+                else {
+                    saved = true;
+                }
+            }
+        }
+    }
+    if (saved) {
+        BOTC_PubAnnounce("【暴乱】" + BOTC_NameStr(q) + " 被提名了，但并没有死亡；他仍然必须在 3 秒内再次提名。");
+        BOTC_PmStore(g_teller, "【暴乱】" + BOTC_NameStr(q) + " 带着【" + blk + "】→ 这次没有死亡，但仍须再次提名。");
+    }
+    else {
+        BOTC_DeathToggle(q, 2, 0, 181);
+        if (!g_gameOver && !BOTC_PublicDead(q)) {
+            // 维齐尔白天免死等其它拦截：公屏不能一声不吭，仍然要他再次提名。
+            BOTC_PubAnnounce("【暴乱】" + BOTC_NameStr(q) + " 被提名了，但并没有死亡；他仍然必须在 3 秒内再次提名。");
+        }
+    }
     if (g_gameOver) {
         return;
     }
