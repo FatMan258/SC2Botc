@@ -5291,6 +5291,7 @@ bool   BOTC_RiotJinxNightOn ();
 bool   BOTC_RiotTanukiNightOn ();
 int    BOTC_RiotLivingSeat ();
 void   BOTC_RiotSpecialSync ();
+bool   BOTC_RiotPanelRowAt (int col, int pos);
 void   BOTC_RiotJinxTrigger (int q);
 int    BOTC_RiotHeshangBefore (int p, int q);
 bool   BOTC_RiotNominationJinx (int p, int q, int heshang);
@@ -19376,6 +19377,14 @@ void BOTC_NightOrderRender (int p) {
             }
             if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
                 BOTC_NightOrderRow(p, 1, row - g_noShift[p], r);
+            }
+            row = row + 1;
+        }
+        // 【暴乱（181）· 夜序面板】（用户 2026-12-18）：181 不在两张夜序表里，
+        //   只在今晚确实有暴乱的夜间动作（位次 14 的四人相克 / 狸猫「选太子」）时才补这一行。
+        if (BOTC_RiotPanelRowAt(1, o)) {
+            if ((row - g_noShift[p]) >= 0 && (row - g_noShift[p]) < 11) {
+                BOTC_NightOrderRow(p, 1, row - g_noShift[p], 181);
             }
             row = row + 1;
         }
@@ -119398,6 +119407,32 @@ void BOTC_RiotSpecialSync () {
     }
     g_roleTargets[181] = 1;
     g_roleAct[181] = 2;
+}
+
+// 【暴乱 · 夜序面板】（用户 2026-12-18）：181 不写进两张夜序表，夜序面板改为按「当晚是否真的有动作」显示。
+//   · 首夜：暴乱没有夜间动作（位次 14 的四人相克走其他夜晚列，狸猫「选太子」从第二夜起），首夜列不显示；
+//   · 其他夜晚：当晚确实有动作才在对应位次显示 181 这一行 ——
+//     位次 14 的四人相克选人（8 / 59 / 80 / 131）、狸猫 170 的「选太子」步骤（与狸猫同位次、排在其后）。
+//   判定与 BOTC_NoOtherOf(181) / BOTC_AutoWakeNext 的插入条件共用同一组布尔函数，避免面板与结算脱节。
+bool BOTC_RiotPanelRowAt (int col, int pos) {
+    if (pos <= 0) {
+        return false;
+    }
+    // 左栏是首夜顺序；暴乱在首夜没有任何夜间动作。
+    if (col != 1) {
+        return false;
+    }
+    // 当晚是首夜时也没有动作（BOTC_NightOrder 在 g_nightNum <= 1 时只读首夜表）。
+    if (g_nightNum <= 1) {
+        return false;
+    }
+    if (BOTC_RiotJinxNightOn() && pos == BOTC_NoOtherOf(181)) {
+        return true;
+    }
+    if (BOTC_RiotTanukiNightOn() && pos == BOTC_NoOtherOf(170)) {
+        return true;
+    }
+    return false;
 }
 
 // 暴乱选中守鸦人 / 贤者 / 农夫 / 报丧女妖：能力生效，但前三种不死亡。

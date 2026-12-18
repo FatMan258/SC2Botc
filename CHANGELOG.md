@@ -5,6 +5,7 @@
 ## 2026-12-18
 
 ### 角色与机制
+- 【暴乱（181）· 夜序面板按当晚动作显示】`181` 仍不写进 `g_noAllFirst` / `g_noAllOther`，夜序视图改由新增 `BOTC_RiotPanelRowAt(col, pos)` 判定是否补行：只有右栏「第二夜起」、`g_nightNum >= 2`，且当晚确实有动作时才显示——四人相克成立时在位次 14（`BOTC_NoOtherOf(181)`）补一行，狸猫「选太子」成立时在位次 `BOTC_NoOtherOf(170)`（与狸猫同位次、排在其后）补一行。首夜列、当晚没有暴乱夜间动作的夜晚都不显示；判定与 `BOTC_AutoWakeNext()` 的插入条件共用同一组布尔函数，面板与实际结算不会脱节。同步 `roles/role_181_riot.json`、`docs/agents/game-flow.md`、`docs/agents/role-index.md` 与 `tools/tests/test_riot_181.py` 新增 7 条面板用例。
 - 【暴乱（181）· 中毒 / 醉酒顺延】`BOTC_RiotDayBegin()` 现在从第三天起每个白天都判一次：`g_dayNum >= 3` 且 `BOTC_RiotInPlay()` 之后先调新增 `BOTC_RiotWorksSeat()`（只认活着且 `BOTC_AbilityWorks(q, 181)` 的真身 181 /【赋予能力】181），有效才置 `g_riotDay` 并变身。能力无效（中毒 / 醉酒 / 通用 224）时本日不变身、不开链，提名 / 投票 / 处决按普通白天进行（顺延当天仍可被提名、被处决），说书人只收到一次「第 N 天顺延」私聊（新增 `g_riotDeferDay` 防同日重复，`BOTC_RiotReset()` 清零）；之后每个白天的提名环节重新判定，第一个能力有效的白天整条暴乱日才生效。顺延日 `BOTC_RiotDuskCheck()` 因 `g_riotDay` 为假不结算，暴乱在顺延期间死亡则 `BOTC_RiotInPlay()` 变假、不再触发。相关提醒文案改成按 `g_dayNum` 播报实际天数。
 - 【亡魂（180）· 夜序位次重排】`g_noAllFirst[180]` 由 1 改为 3（卡扎力 2 之后、科学怪人 4 之前），`g_noAllOther[180]` 保持 1（黄昏之后第一个；本表其他夜晚列的黄昏不登记角色，1 位空给亡魂）。排序分仍是 `位次 × 10 − 1`，所以在本位次的一切唤醒之前执行；实测首夜「堤丰之首 → 卡扎力 → 亡魂判定 → 科学怪人 → 投毒者」、其他夜晚「亡魂判定 → 失忆者 → 哲学家」。此前 180 与堤丰之首 111 同占首夜第 1 位导致的 `role audit` 报错（位次 1 被多个角色占用）随之清零。
 - 【公主（179）· 首个白天免死】接入 `BOTC_PrincessExecCheck()`：只在公主本人（`g_nomFromOf[]`）于自己的首个白天（新增 `g_seatFirstDay[14]`）提名、且被提名者当天被处决（`g_nomTargeted[]`）时触发；公主死亡、重复点击处决（`g_execUsedToday`）、第二天、已触发过都不算，A 被免死挡下或已是尸体仍算「被处决」。公主中毒 / 醉酒时不放置 token、不记账，当晚恶魔照常造成死亡。

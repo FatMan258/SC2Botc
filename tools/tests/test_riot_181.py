@@ -825,5 +825,67 @@ class RiotPoisonDeferralTests(unittest.TestCase):
         self.assertIn("g_riotDeferDay", spec)
 
 
+class RiotNightPanelTests(unittest.TestCase):
+    """夜序面板：只有当晚确实有暴乱的夜间动作时才显示 181 这一行（用户 2026-12-18）。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = SCRIPT.read_bytes().decode("utf-8-sig")
+        cls.clean = mask_galaxy_comments_and_strings(cls.text)
+
+    def body(self, name: str) -> str:
+        return function_body(self.text, self.clean, name)
+
+    def panel_row(self, col: int, pos: int, night: int, jinx: bool, tanuki: bool) -> bool:
+        """执行真实函数体：BOTC_RiotPanelRowAt 的显示判定。"""
+        scope = {"col": col, "pos": pos, "g_nightNum": night}
+        funcs = {
+            "BOTC_RiotJinxNightOn": lambda: jinx,
+            "BOTC_RiotTanukiNightOn": lambda: tanuki,
+            "BOTC_NoOtherOf": lambda r: 14 if r == 181 else (20 if r == 170 else 0),
+        }
+        return run_function_body(function_body(self.clean, self.clean, "BOTC_RiotPanelRowAt"), scope, funcs)
+
+    def test_first_night_column_never_shows_riot(self) -> None:
+        # 首夜没有暴乱的夜间动作（四人相克走其他夜晚列、狸猫步骤从第二夜起）。
+        for pos in (1, 14, 20):
+            self.assertFalse(self.panel_row(0, pos, 2, True, True), pos)
+
+    def test_night_one_hides_riot_even_with_jinx(self) -> None:
+        self.assertFalse(self.panel_row(1, 14, 1, True, True))
+
+    def test_other_night_shows_row_at_jinx_position(self) -> None:
+        self.assertTrue(self.panel_row(1, 14, 2, True, False))
+        self.assertFalse(self.panel_row(1, 13, 2, True, False))
+        self.assertFalse(self.panel_row(1, 14, 2, False, False))
+
+    def test_other_night_shows_row_at_tanuki_position(self) -> None:
+        self.assertTrue(self.panel_row(1, 20, 2, False, True))
+        self.assertFalse(self.panel_row(1, 14, 2, False, True))
+        self.assertFalse(self.panel_row(1, 20, 2, False, False))
+
+    def test_invalid_positions_never_show(self) -> None:
+        self.assertFalse(self.panel_row(1, 0, 2, True, True))
+        self.assertFalse(self.panel_row(1, -1, 2, True, True))
+
+    def test_renderer_adds_row_only_in_other_night_column(self) -> None:
+        render = self.body("BOTC_NightOrderRender")
+        split = render.index("右栏：第二夜起")
+        left = render[:split]
+        right = render[split:]
+        # 左栏（首夜）不补 181；右栏在扫描完自定义角色后按位次补一行。
+        self.assertNotIn("BOTC_RiotPanelRowAt", left)
+        self.assertIn("BOTC_RiotPanelRowAt(1, o)", right)
+        self.assertIn("BOTC_NightOrderRow(p, 1, row - g_noShift[p], 181)", right)
+        # 补行位置在自定义角色循环之后，且仍走同一套翻页裁剪。
+        self.assertLess(right.index("c_roleCustomMax"), right.index("BOTC_RiotPanelRowAt(1, o)"))
+
+    def test_riot_stays_out_of_static_night_tables(self) -> None:
+        # 181 仍不写进两张夜序表：面板显示完全由当晚动作决定。
+        self.assertNotIn("g_noAllFirst[181]", self.clean)
+        self.assertNotIn("g_noAllOther[181]", self.clean)
+        self.assertIn("bool   BOTC_RiotPanelRowAt (int col, int pos);", self.text)
+
+
 if __name__ == "__main__":
     unittest.main()
