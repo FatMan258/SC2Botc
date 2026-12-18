@@ -75,6 +75,9 @@
 
 ### 图标兜底与 artwork 审计
 
+枚举口径、31 个角色图标消费点、逐项例外与派生方案见
+[icon-usage-and-fallback.md](icon-usage-and-fallback.md)；本节只记落地口径。
+
 新角色通常只入库身份图，夜序图与 token 图会缺；构建期（`tools/build_map.py` 收集素材之前）
 按角色图补派生，派生文件写到 `work/derived_assets/`，不提交、不进 LFS：
 

@@ -134,26 +134,9 @@ tools\botc.cmd build --no-local-assets
 ## 图标兜底派生与盘点
 
 角色 148 之后的新角色常常只入库了身份图，缺 85×85 夜序图和 48×48 token 图。
-构建器会在收集素材之前补齐缺的那部分：
-
-- 缺 `botc_night<role>.dds` → 用该角色图派生 85×85、未压缩 BGRA、
-  128 字节标准头、29,028 字节的夜序图。
-- 缺 `botc_tk<token>.dds` → 用对应角色图派生 48×48、未压缩 BGRA、9,344 字节的 token 图。
-- 输出目录 `work/derived_assets/`，不提交、不进 Git LFS；每次构建按同样规则重算。
-
-素材优先级固定为「基础地图 > `assets\game` > `data\local_assets` > 构建期派生 >
-空白/纯文字」，派生只补缺，绝不用派生文件覆盖专用素材。
-
-角色图来源优先 `assets\source\role_<id>_*.png`（保持透明背景、等比缩放、不拉伸，
-多余部分留透明边），没有原图再解码 `assets\game\botc_role<id>.dds`（支持未压缩 32 位
-BGRA 与 DXT1/DXT5，仓库里的角色图是 256×256 DXT5）。
-
-token 图按脚本 `g_tokIcon` / `g_tokRole` 映射到角色，不按文件名后缀猜：
-`g_tokRole[177] = 167`（梼杌）、`g_tokRole[220] = 177`（天使）、
-`g_tokRole[222/223] = 178`（革命者）这类后缀与角色号错位的槽位必须读表配对。
-通用 / 空图标 token（10、18、22、176、212、224 等 `g_tokRole = -1` 或图标为空）跳过；
-173 / 175 固定映射到 130，不生成独立素材；143..146 占位跳过；
-301..500 自定义角色沿用基底图；501..1000 没有定义，跳过。
+构建器会在收集素材之前补齐缺的那部分；素材优先级、派生规则、token 映射与
+逐项例外见 [docs/agents/icon-usage-and-fallback.md](../docs/agents/icon-usage-and-fallback.md)，
+本文不再重复。
 
 单独盘点（默认只读，不写文件）：
 
