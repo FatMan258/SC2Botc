@@ -1412,6 +1412,7 @@ bool        g_stormSaid;         // 【暴风捕手】「暴风捕手保护X」�
 bool        g_stormEvilSent;     // 【暴风捕手】「你得知 A 是 B」已经发给邪恶（换局清零）
 bool        g_lunaticIdentitySent; // 疯子的身份是否已在邪恶互认后告诉恶魔（一局一次）
 bool        g_marionetteSent;    // 真实的提线木偶是否已告知恶魔（一局一次，避免罂粟互认重复发送）
+bool        g_marionetteAligned; // 【小怪宝 × 提线木偶】首夜带宝者确认后是否已按带宝者对齐过一次（只做一次，换局清零）
 int         g_kingAnnounced;     // 【国王（104）】「谁是国王」是哪一夜发出去的（0 = 还没发；跟 g_nightNum 比）
 bool        g_cultAsked;         // 异教领袖今天已经提议过所有人入教
 // 【实验性角色】
@@ -4524,6 +4525,7 @@ void   BOTC_LmCarryOpenPick ();             // 【小怪宝】茶会唤醒时弹
 void   BOTC_LmCarryApply (int t);           // 【小怪宝】确认携带者：134 全场互斥挪给他并私聊告知
 void   BOTC_LmCarryNotice (int seat);       // 【小怪宝】私聊新照看者：开局前只记账，进局后才发
 void   BOTC_LmPartyDissolve ();             // 【小怪宝 / 帽匠】唤醒下一个时自动解散今晚的茶会频道（用户 2026-11-24）
+void   BOTC_LmMarionetteOnce ();            // 【小怪宝 × 提线木偶】首夜带宝者确认后对齐一次 + 补发「谁是提线木偶」（只做一次）
 // 【赏金猎人 · 配板阶段转邪恶】（用户 2026-12-14）：只在随机配板时自动转一次，之后不再补放
 int    BOTC_BountyEvilSeat ();
 void   BOTC_BountySetupEvil ();
@@ -21470,6 +21472,7 @@ bool BOTC_StartCompCheck () {
     int villagers;
     int convEvil;
     int totalEvil;
+    int mqN;
     int[175] seen;
     string err;
     string names;
@@ -21578,7 +21581,7 @@ bool BOTC_StartCompCheck () {
     if ((BOTC_SeatOfRole(77) >= 2 || BOTC_MarionetteFakeIs(77)) && BOTC_SeatOfRole(82) < 2) {
         err = err + "场上有巡山人（含提线木偶假身份）但没有落难少女；";
     }
-    // ⑦ 提线木偶必须与恶魔相邻（小怪宝局以小怪宝本人为锚点）
+    // ⑦ 提线木偶必须与恶魔相邻（小怪宝局以带宝者为锚点）
     anchor = dm;
     if (anchor < 2) {
         anchor = BOTC_SeatOfRole(112);
@@ -21594,6 +21597,18 @@ bool BOTC_StartCompCheck () {
             }
         }
         if (names != "") { err = err + "提线木偶必须与恶魔相邻（" + names + "）；"; }
+    }
+    else if (lmOn) {
+        // 【小怪宝局 · 不静默】（用户 2026-12-19）：正式开局前禁止打 134，开局检查时取不到带宝者，
+        //   这条邻座校验没法在这里做。只要本局真的有提线木偶，就明确告诉说书人留到首夜带宝者确定后
+        //   由 BOTC_LmMarionetteOnce() 按带宝者自动对齐一次，而不是悄悄跳过。
+        mqN = 0;
+        for (i = 0; i < n; i += 1) {
+            if (BOTC_SeatRealRole(g_seatList[i]) == 93) { mqN = mqN + 1; }
+        }
+        if (mqN > 0) {
+            BOTC_PmStore(g_teller, "【小怪宝×提线木偶】配板检测：小怪宝局首夜还没有带宝者，提线木偶邻座不在这里校验；带宝者确定（「是恶魔（小怪宝）」）后会按「与带宝者邻座」自动对齐一次。");
+        }
     }
     // ⑧ 堤丰之首：+1 爪牙、邪恶连续相邻、恶魔居于正中
     if (typhon) {
@@ -22549,6 +22564,9 @@ void BOTC_LmCarryApply (int t) {
     }
     BOTC_InfoSeat(t, "【小怪宝】今晚由你来照看小怪宝。");
     BOTC_PmStore(g_teller, "【小怪宝】今晚由 " + BOTC_NameStr(t) + " 携带小怪宝：「是恶魔（小怪宝）」已挪给他，并已私聊告知他本人。");
+    // 【小怪宝 × 提线木偶】（用户 2026-12-19）：首夜带宝者确定后才按他重排一次座位并补发提线身份；
+    //   之后的夜晚换人不再重排（函数内部按 g_marionetteAligned 只做一次）。
+    BOTC_LmMarionetteOnce();
 }
 
 // 【小怪宝 / 帽匠 · 茶会频道自动解散】（用户 2026-11-24）：点【唤醒下一个】继续夜序时，
@@ -23710,6 +23728,7 @@ void BOTC_ResetGameVars () {
     g_stormEvilSent = false;
     g_lunaticIdentitySent = false;
     g_marionetteSent = false;
+    g_marionetteAligned = false;       // 【小怪宝 × 提线木偶】换局清零：首夜对齐只做一次的开关
     // 【疯子 · 假疯子 / 假科学怪人能力】（用户 2026-11-10）：换局全部清零。
     g_lunFake = 0;
     g_lunFakeTo = 0;
@@ -71231,6 +71250,30 @@ void BOTC_SendFirstNightMarionetteInfo () {
     BOTC_PmStore(g_teller, "【疯子·提线木偶】本次没有额外发送假提线信息。");
 }
 
+// 【小怪宝 × 提线木偶】（用户 2026-12-19）：小怪宝局没有固定恶魔座位，首夜第 19 位的提线信息
+//   没人可发（那时还没有带宝者）。改到带宝者确定之后再补一次：按带宝者对齐座位 + 把「谁是提线木偶」
+//   私聊给当前带宝者。只在首夜做一次（g_marionetteAligned），此后换带宝者不再重排。
+//   对照官方相克原文：「如果提线木偶本应初始在场，他们会在恶魔之后进场并与恶魔相邻。」
+void BOTC_LmMarionetteOnce () {
+    if (g_marionetteAligned) {
+        return;
+    }
+    if (!g_lmOn || g_lmSeat < 2) {
+        return;                        // 还不是小怪宝局 / 带宝者还没定：等下一次确认携带者
+    }
+    if (g_nightNum > 1) {
+        return;                        // 只处理首夜；第二夜起不再重排
+    }
+    g_marionetteAligned = true;
+    if (BOTC_SeatOfRole(93) < 2) {
+        return;                        // 本局没有提线木偶：不用对齐，也不用发「本局没有可告知的提线木偶」
+    }
+    BOTC_MarionetteSeatAlign();
+    // 小怪宝局的「恶魔」只有带宝者（真身被 134 覆盖成 112），所以这里只会发给他一个人；
+    // 首夜第 19 位若已经发过，BOTC_SendMarionetteToDemons 会按 g_marionetteSent 直接跳过。
+    BOTC_SendMarionetteToDemons();
+}
+
 // 【罂粟种植者 · 死亡后的邪恶互认】（用户 2026-11-06；2026-12-11 涡流局改为手动分别发送；
 //   2026-12-11 僧侣保护豁免：被僧侣保护的罂粟当晚死亡时自动按正确名单互认）
 //   涡流局不再按脚本阵容自动群发，避免信息错误时把非爪牙 / 非恶魔发给邪恶玩家。
@@ -111800,6 +111843,9 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
         //   （正式开局前 / 选板取名阶段已在 BOTC_TokToggleAt 入口直接拒绝，走到这里私聊频道一定可用）
         BOTC_InfoSend(seat, "【小怪宝】今晚由你来照看小怪宝。", "小怪宝");
         BOTC_SeatStateSync();      // 【「是恶魔（小怪宝）」改真身 → 重算常驻标记】（用户 2026-10-14）
+        // 【小怪宝 × 提线木偶】（用户 2026-12-19）：手动打 134 也是正式入局路径，首夜同样补一次
+        //   邻座对齐 + 提线身份告知；只做一次、第二夜起不再重排（判定在函数内部）。
+        BOTC_LmMarionetteOnce();
     }
     // 【善良(14) / 邪恶(15)】手动打 / 撤：真身阵营跟着变 → 登记层缓存作废（用户 2026-09-20）
     if (t == 14 || t == 15) {
@@ -112299,7 +112345,7 @@ void BOTC_MarionetteSeatAlign () {
         dm = g_lmSeat;                        // 小怪宝局：照看人就是恶魔锚点
     }
     if (dm < 2) {
-        dm = BOTC_SeatOfRole(111);            // 小怪宝局：没有真恶魔，小怪宝就是恶魔锚点
+        dm = BOTC_SeatOfRole(112);            // 小怪宝局：没有真恶魔，带宝者（134 覆盖成 112）就是恶魔锚点
     }
     cand = 0;
     if (dm >= 2 && BOTC_RingDist(mq, dm) > 1) {
