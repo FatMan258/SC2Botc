@@ -3456,6 +3456,7 @@ void   BOTC_NoticeKeep (int p, string s);      // 跟 Notice 一样，但"点界
 void   BOTC_NoticeBox (int p, string s);       // 只进私聊框、不进日志页（同时弹字幕；点按钮那类即时反馈用它）
 void   BOTC_PmStore (int p, string s);
 void   BOTC_WraithReset ();               // 【亡魂（180）】跨夜 / 新局清空实时推送与入聊状态
+int    BOTC_WraithStepScore ();             // 【亡魂（180）】夜序排序分：第 1 位，且在投毒者之前
 bool   BOTC_WraithStep (int beforeOrd);     // 【亡魂（180）】自己的夜序位：判定今晚能不能发动并固定
 bool   BOTC_WraithJudgeTonight (int q);     // 【亡魂（180）】夜序那一刻的判定（死亡 / 中毒 / 醉酒都算不能）
 bool   BOTC_WraithSeesTonight (int w);      // 【亡魂（180）】今晚能不能参与（只看夜序时固定的标记）
@@ -35033,8 +35034,8 @@ g_roleAct[90] = 6;   // 赏金猎人：首夜报一名邪恶；之后「得知�
     g_noAllFirst[167] = 0;          // 梼杌：首夜跳过恶魔信息与行动
     g_noAllFirst[168] = 0;          // 姑获鸟：首夜不行动
     g_noAllFirst[170] = 0;          // 狸猫：首夜不行动
-    // 【亡魂（180）】夜序第 1 位：只做「今晚能不能发动」的非唤醒判定（+6，排在投毒者 +5 之后，
-    //   保证当晚的中毒 / 醉酒已经生效）；不唤醒本人、不弹技能面板。
+    // 【亡魂（180）】夜序第 1 位：只做「今晚能不能发动」的非唤醒判定，排在同为第 1 位的投毒者之前
+    //   （见 BOTC_WraithStepScore）；不唤醒本人、不弹技能面板。
     g_noAllFirst[180] = 1;
     g_noAllOther[180] = 1;
     g_noAllFirst[111] = 1;          // 堤丰之首
@@ -52840,9 +52841,15 @@ bool BOTC_WraithJudgeTonight (int q) {
     return BOTC_AbilityWorks(q, 180);
 }
 
+// 排序分：第 1 位，且比同为第 1 位的任何唤醒都小（疯子 +0 / 正常 +5），所以亡魂这一步最先执行。
+//   既然判定在投毒者之前，当夜投毒者下的毒不会体现在这位亡魂身上（结论已固定），这是规则允许的。
+int BOTC_WraithStepScore () {
+    return (BOTC_NightOrder(180) * 10) - 1;
+}
+
 // 【亡魂 · 夜序第 1 位】到自己的夜序位算一次「今晚能不能发动」，把结论固定进 g_wraithCanSee
 //   并私聊告知本人（能 / 不能）。此后即使再中毒 / 醉酒也不影响当晚结论；死亡的亡魂直接判不能。
-//   夜序表里 180 只占这个非唤醒节点（+6，排在投毒者 +5 之后），不唤醒本人、不弹技能面板。
+//   夜序表里 180 只占这个非唤醒节点，不唤醒本人、不弹技能面板。
 bool BOTC_WraithStep (int beforeOrd) {
     int q;
     int ord;
@@ -52852,7 +52859,7 @@ bool BOTC_WraithStep (int beforeOrd) {
     if (ord <= 0) {
         return false;
     }
-    score = (ord * 10) + 6;
+    score = BOTC_WraithStepScore();
     if (beforeOrd > 0 && score > beforeOrd) {
         return false;
     }
@@ -74489,7 +74496,8 @@ void BOTC_AutoWakeNext () {
         BOTC_WakeRender();
         return;
     }
-    // 【亡魂（180）】到自己的夜序位：只判定今晚能不能发动，把结论固定并私聊告知本人。
+    // 【亡魂（180）】到自己的夜序位（第 1 位，排在投毒者之前）：只判定今晚能不能发动，
+    //   把结论固定并私聊告知本人。
     if (BOTC_WraithStep(stepOrd)) {
         BOTC_WakeRender();
         return;

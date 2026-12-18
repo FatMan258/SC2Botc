@@ -625,10 +625,46 @@ class WraithStepFreezeTests(unittest.TestCase):
         self.assertFalse(self.sees(False))
         self.assertEqual(self.push(False), [])
 
+    def test_poisoned_by_poisoner_after_step_still_sees(self) -> None:
+        # 判定是夜序第 1 位、排在投毒者之前：当夜投毒者下的毒不体现在这位亡魂身上，
+        # 这一夜他照常入聊、照常收到推送（结论在判定那一刻已固定）。
+        self.assertTrue(self.sees(True))
+        self.assertEqual(len(self.push(True)), 1)
+
     def test_death_after_step_revokes_participation(self) -> None:
         # 标记为能看，但夜序之后死亡 → 死亡的亡魂不能参与。
         self.assertFalse(self.sees(True, dead=True))
         self.assertEqual(self.push(True, dead=True), [])
+
+
+class WraithStepOrderTests(unittest.TestCase):
+    """夜序位置：第 1 位，且排在同为第 1 位的投毒者之前。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = load_script()
+        cls.body = function_body(cls.text, "BOTC_WraithStepScore")
+
+    def score(self, ord_value: int) -> int:
+        return int(run_function_body(self.body, {}, {"BOTC_NightOrder": lambda r: ord_value}))
+
+    def test_score_is_first_position_and_before_any_wake(self) -> None:
+        # 夜序表里 180 与投毒者同为第 1 位；亡魂这一步必须严格小于该位的任何唤醒分：
+        # 正常唤醒 +5 = 15、疯子 +0 = 10，亡魂取 9，所以先于投毒者执行。
+        self.assertEqual(self.score(1), 9)
+        self.assertLess(self.score(1), 1 * 10 + 5)
+        self.assertLess(self.score(1), 1 * 10 + 0)
+        self.assertEqual(self.score(0), -1)   # 没有夜序位时不会被选中（ord <= 0 提前返回）
+
+    def test_step_is_wired_before_other_nodes(self) -> None:
+        wake = function_body(self.text, "BOTC_AutoWakeNext")
+        self.assertIn("BOTC_WraithStep(stepOrd)", wake)
+        self.assertLess(
+            wake.index("BOTC_WraithStep(stepOrd)"),
+            wake.index("BOTC_NonWakeOrderStep(stepOrd)"),
+        )
+        step = function_body(self.text, "BOTC_WraithStep", raw=True)
+        self.assertIn("BOTC_WraithStepScore()", step)
 
 
 class WraithStepMessageTests(unittest.TestCase):
@@ -677,6 +713,7 @@ class WraithWiringTests(unittest.TestCase):
             "BOTC_WraithTellSeat",
             "BOTC_WraithLeaveAll",
             "BOTC_WraithJudgeTonight",
+            "BOTC_WraithStepScore",
             "BOTC_WraithStep",
             "BOTC_WraithSeesTonight",
             "BOTC_WraithDeath",

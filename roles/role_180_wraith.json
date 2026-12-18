@@ -33,7 +33,7 @@
   "night_order": {
     "section": "minion",
     "anchor_role": "投毒者",
-    "relation": "after",
+    "relation": "before",
     "first": 1,
     "other": 1
   },
@@ -64,7 +64,7 @@
     {
       "kind": "custom",
       "id": "wraith_night_step",
-      "notes": "夜序第 1 位（g_noAllFirst[180] = g_noAllOther[180] = 1）由 BOTC_AutoWakeNext() 调 BOTC_WraithStep(stepOrd)（排在 BOTC_NonWakeOrderStep 之前）：到这一位对每名持有 180 能力且本夜还没判定过的座位调用 BOTC_WraithJudgeTonight(q)（死亡 / 中毒 / 醉酒 / 座位无人 → 不能），把结论写进 g_wraithCanSee[q]、置 g_wraithStepDone[q] 并私聊告知本人「今晚可以看到……」或「今晚中毒或醉酒，看不到……」。此后整晚不再实时查能力状态：之后被下毒 / 醉酒不影响当晚结论；夜序时判为不能，之后即使恢复也仍然不能。仅当场上真有 180 能力（改身份 / 赋予能力）时这一步才占位，正常配板选不到 180。"
+      "notes": "夜序第 1 位（g_noAllFirst[180] = g_noAllOther[180] = 1），排序分 BOTC_WraithStepScore() = 夜序*10 - 1，比同为第 1 位的任何唤醒都小（正常 +5、疯子 +0），所以 BOTC_AutoWakeNext() 里的 BOTC_WraithStep(stepOrd) 排在同为第 1 位的投毒者之前执行：对每名持有 180 能力且本夜还没判定过的座位调用 BOTC_WraithJudgeTonight(q)（死亡 / 中毒 / 醉酒 / 座位无人 → 不能），把结论写进 g_wraithCanSee[q]、置 g_wraithStepDone[q] 并私聊告知本人「今晚可以看到……」或「今晚中毒或醉酒，看不到……」。由于判定在投毒者之前，**当夜被投毒者下毒不会体现在这位亡魂身上**：他的结论已经固定，这一夜照常入聊、照常收到推送；同理夜序之后才中毒 / 醉酒也不改变当晚结论。夜序时已中毒 / 醉酒（前一夜留下的毒、或其他更早的来源）则判为不能，之后即使恢复也仍然不能。仅当场上真有 180 能力（改身份 / 赋予能力）时这一步才占位，正常配板选不到 180。"
     },
     {
       "kind": "custom",
@@ -89,7 +89,7 @@
     {
       "kind": "custom",
       "id": "wraith_death_and_impair",
-      "notes": "死亡的亡魂不能参与：BOTC_MarkDeadPlainCore() 与 BOTC_MarkDeathRowTokCore()（红叉 / 夜间死亡 token 两条落账路径）都调用 BOTC_WraithDeath(q)：把 g_wraithCanSee[q] 改回 false 并 BOTC_WraithLeaveAll() 退出所有私聊，之后不再被加入、也收不到任何推送。中毒 / 醉酒在夜序那一位由 BOTC_WraithStep 判定并当场私聊告知「今晚看不到」；若在夜序之后才被下毒 / 醉酒，当晚结论不变，照常入聊与接收推送（规则要求以夜序那一刻为准）。"
+      "notes": "死亡的亡魂不能参与：BOTC_MarkDeadPlainCore() 与 BOTC_MarkDeathRowTokCore()（红叉 / 夜间死亡 token 两条落账路径）都调用 BOTC_WraithDeath(q)：把 g_wraithCanSee[q] 改回 false 并 BOTC_WraithLeaveAll() 退出所有私聊，之后不再被加入、也收不到任何推送。中毒 / 醉酒在夜序第 1 位由 BOTC_WraithStep 判定并当场私聊告知「今晚看不到」；因为这一步排在投毒者之前，当夜投毒者下的毒不体现在亡魂身上，他在夜序之后才中毒 / 醉酒也不改变结论，照常入聊与接收推送（规则要求以夜序那一刻为准）。"
     },
     {
       "kind": "custom",
@@ -167,7 +167,7 @@
       "BOTC_GrimInitData()：换局初始化清空"
     ],
     "integration_notes": [
-      "夜序挂接：夜序表 BOTC_... 的初始化里加 g_noAllFirst[180] = 1 / g_noAllOther[180] = 1（非唤醒节点）；BOTC_AutoWakeNext() 在 BOTC_NonWakeOrderStep(stepOrd) 之前调用 BOTC_WraithStep(stepOrd)，到点判定一次并固定 g_wraithCanSee，同时私聊告知本人能 / 不能。",
+      "夜序挂接：夜序表初始化里加 g_noAllFirst[180] = 1 / g_noAllOther[180] = 1（非唤醒节点）；BOTC_AutoWakeNext() 在 BOTC_NonWakeOrderStep(stepOrd) 之前调用 BOTC_WraithStep(stepOrd)，排序分 BOTC_WraithStepScore() = 夜序*10 - 1，小于同为第 1 位的唤醒分（+5 / +0），所以排在第 1 位且先于投毒者执行；到点判定一次并固定 g_wraithCanSee，同时私聊告知本人能 / 不能。",
       "推送挂接：BOTC_WraithPush 只对 BOTC_WraithSeesTonight(w) 为真的座位推送；BOTC_WraithJoinChat / BOTC_WraithGroupWake 同样先过 BOTC_WraithAny / BOTC_WraithSeesTonight。判定只读夜序时固定的 g_wraithCanSee，不再实时查中毒 / 醉酒；死亡会立即把标记改回 false。",
       "唤醒挂接：BOTC_WakeApply() 的四个 g_awake[q] = true 分支（对立双子信息、疯子假能力、中毒 / 醉酒哲学家假行动、通用分支）各调用一次 BOTC_WraithNoteWake(q)。",
       "入聊挂接：BOTC_WakeApply() 的通用分支在 BOTC_WraithNoteWake(q) 之后，按 BOTC_SeatAlign(q) == 1 调 BOTC_WraithJoinChat(q)，不需要任何玩家指令。",
@@ -181,12 +181,14 @@
       "边界：BOTC_WraithSeesTonight() 只检查 g_seatOn、BOTC_SeatDead 与夜序固定标记 g_wraithCanSee；BOTC_WraithJudgeTonight() 只在夜序那一刻检查死亡 / 能力生效；真实阵营判断只用 BOTC_SeatAlign(q) == 1，不写 g_wokeTonight、不占 g_roleAct / g_roleTargets / g_roleTag。",
       "不做玩家自主开关眼：没有 -睁眼 / -闭眼 之类的聊天指令，也没有「只有睁眼才推送」的门控；中毒 / 醉酒 / 死亡一律直接跳过加入与推送。",
       "不登记 g_boardRole、Rs 随机配板、全员追忆、g_noAllFirst / g_noAllOther 与 token 表；正常配板仍选不到 180，只能靠说书人手动分配或后续单独提交的板池接入做实测。",
-      "夜序位置说明：180 的第 1 位与投毒者同位，但非唤醒节点用 +6 计分、唤醒用 +5，因此排在同一夜序的投毒者之后，保证当晚的中毒 / 醉酒已经生效；不新增任何角色位次、不改其他角色的夜序值。夜序表 g_noAllFirst / g_noAllOther 本身是 int[1001]，无需扩容。",
-      "夜序字段：night_order.section = minion、first = 1、other = 1（与投毒者同位，靠 +6 非唤醒计分排在其后）。"
+      "夜序字段：night_order.section = minion、first = 1、other = 1（与投毒者同位，靠 +6 非唤醒计分排在其后）。",
+      "夜序位置说明：180 与投毒者同为第 1 位，但排序分减 1，实际执行顺序是「亡魂判定 → 投毒者 → 其余第 1 位角色」；这意味着当夜投毒者下的毒不会体现在亡魂身上（判定已固定，这是规则允许的行为，不做回退）。不新增其他角色位次、不改其他角色的夜序值；夜序表 g_noAllFirst / g_noAllOther 是 int[1001]，无需扩容。夜序视图里同位的两项按角色索引排列，投毒者（17）会显示在亡魂（180）之前，但实际执行顺序以排序分为准。"
     ]
   },
   "tests": [
-    "夜序一次判定：到亡魂自己的夜序位（第 1 位非唤醒节点）算一次「今晚能不能发动」，写入 g_wraithCanSee 并私聊告知本人。",
+    "夜序一次判定：到亡魂自己的夜序位（第 1 位、排在投毒者之前）算一次「今晚能不能发动」，写入 g_wraithCanSee 并私聊告知本人。",
+    "夜序顺序：BOTC_WraithStepScore() 严格小于同为第 1 位的任何唤醒分（+5 / +0），实测排序为「亡魂判定 → 投毒者」。",
+    "当夜投毒不影响：判定发生在投毒者之前，当夜被投毒者下毒仍照常入聊与接收推送（结论已固定，不为了「保证中毒生效」回退顺序）。",
     "结论固定：夜序时判定正常 → 之后被下毒 / 醉酒仍然能入聊、能收到唤醒 / 目标 / 答案推送。",
     "结论固定：夜序时已中毒 / 醉酒 → 被告知今晚看不到，之后即使恢复也仍然不入聊、收不到任何推送。",
     "死亡：夜序时已死亡直接判不能；夜序之后死亡立即把标记作废并退出所有私聊，之后不再被加入。",

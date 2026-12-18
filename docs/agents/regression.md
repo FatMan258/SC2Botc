@@ -129,8 +129,8 @@
 
 ### 亡魂（180）
 
-- 夜序一次判定：夜序表里 180 占第 1 位的**非唤醒节点**（`g_noAllFirst[180] = g_noAllOther[180] = 1`），`BOTC_AutoWakeNext()` 在 `BOTC_NonWakeOrderStep(stepOrd)` 之前调 `BOTC_WraithStep(stepOrd)`：到点对每名持有 180 能力、本夜未判定过的座位用 `BOTC_WraithJudgeTonight()` 判一次（死亡 / 中毒 / 醉酒 / 座位无人 → 不能），写入 `g_wraithCanSee[]`、置 `g_wraithStepDone[]`，并私聊告知本人「今晚可以看到……」或「今晚中毒或醉酒，看不到……」。只在场上真有 180 能力（改身份 / 赋予能力）时占位；不唤醒本人、不弹技能面板、不写 `g_roleAct`。
-- 结论固定：之后整晚不再实时查能力状态。夜序时正常 → 之后被下毒 / 醉酒仍要能入聊、能收到唤醒 / 目标 / 答案推送；夜序时已中毒 / 醉酒 → 之后即使恢复也仍然不能参与、收不到任何信息。
+- 夜序一次判定：夜序表里 180 占第 1 位的**非唤醒节点**（`g_noAllFirst[180] = g_noAllOther[180] = 1`），排序分 `BOTC_WraithStepScore()` = 夜序 × 10 − 1，严格小于同为第 1 位的唤醒分（+5 / +0），实际顺序为「亡魂判定 → 投毒者」；`BOTC_AutoWakeNext()` 在 `BOTC_NonWakeOrderStep(stepOrd)` 之前调 `BOTC_WraithStep(stepOrd)`：到点对每名持有 180 能力、本夜未判定过的座位用 `BOTC_WraithJudgeTonight()` 判一次（死亡 / 中毒 / 醉酒 / 座位无人 → 不能），写入 `g_wraithCanSee[]`、置 `g_wraithStepDone[]`，并私聊告知本人「今晚可以看到……」或「今晚中毒或醉酒，看不到……」。只在场上真有 180 能力（改身份 / 赋予能力）时占位；不唤醒本人、不弹技能面板、不写 `g_roleAct`。
+- 结论固定：之后整晚不再实时查能力状态。夜序时正常 → 之后被下毒 / 醉酒（**含当夜投毒者下的毒**，因为判定在投毒者之前）仍要能入聊、能收到唤醒 / 目标 / 答案推送；夜序时已中毒 / 醉酒 → 之后即使恢复也仍然不能参与、收不到任何信息。
 - 不做玩家自主开关眼、也不需要任何指令：真实阵营邪恶的玩家被唤醒时，`BOTC_WakeApply()` 自动调 `BOTC_WraithJoinChat()` 把亡魂加进该玩家与说书人的私聊；`BOTC_ChatDo` 里不得出现 `-睁眼` / `-闭眼` 之类的亡魂指令。
 - 加入与推送共用同一个判定：`BOTC_WraithJoinChat()` / `BOTC_WraithGroupWake()` / `BOTC_WraithPush()` 只读 `BOTC_WraithSeesTonight()`（夜序固定标记 + 未死亡）；善良玩家被唤醒只推送、不入聊；军团「想要死亡」的集体唤醒由 `BOTC_DWLegionOpen()` → `BOTC_WraithGroupWake()` 同步入聊。
 - 死亡的亡魂不能参与：`BOTC_MarkDeadPlainCore()` 与 `BOTC_MarkDeathRowTokCore()`（红叉死亡 / 夜间死亡 token 两条落账路径）都调 `BOTC_WraithDeath()`：把 `g_wraithCanSee[q]` 改回 false 并 `BOTC_WraithLeaveAll()` 退出所有私聊，之后不再被加入。
