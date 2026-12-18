@@ -344,7 +344,7 @@ class PrincessWiringTests(unittest.TestCase):
 
     def test_ability_seat_allows_179(self) -> None:
         body = self._body("BOTC_AbilitySeat")
-        self.assertIn("BOTC_RoleIdValid(role)", body)
+        self.assertIn("role > 181", body)
         self.assertNotIn("role > 174", body)
 
     def test_source_gone_cleanup_allows_179(self) -> None:

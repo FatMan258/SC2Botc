@@ -69,8 +69,9 @@
 - `175` 疯子助手是规则型奇遇，不进入普通发牌池；其效果是把疯子获得的爪牙 / 提线木偶信息同步给全场真恶魔和真爪牙。
 - `176` 灯神是传奇角色的图标基底，说书人可创建 `301..500` 槽位的传奇/奇遇角色并选用灯神图标。
 - `177` 天使、`178` 革命者是传奇角色；默认是否开启以 `g_legacyOn[]`、板子配置和说书人面板为准。
-- `179` 公主（镇民）已接入首个白天「本人提名 + 被提名者被处决」记账、当夜恶魔击杀拦截与 token 228「没有死亡」（`botc_tk228.dds`，放在恶魔角色标记旁）；`180` 亡魂（爪牙）已接入实时夜间推送与邪恶唤醒临时入聊 / 整间退聊（`BOTC_WraithNoteWake()` / `BOTC_WraithNoteTarget()` / `BOTC_WraithNoteCancel()` / `BOTC_WraithNoteAnswer()` / `BOTC_WraithJoinChat()` / `BOTC_WraithLeaveChat()`），推送身份只用座位号 + 玩家名（`BOTC_NameStr()`），不显示角色名。两者仍然没有 `g_roleTag` / `g_roleTargets` / `g_roleAct`，不进 `g_boardRole`、Rs 随机配板、全员追忆、夜序表与 token 表；`181` 暴乱（恶魔）仍只有元数据与详情页文字，功能待后续提交。
-- `BOTC_AbilitySeat()` 的旧守卫 `role > 174` 已放宽为 `BOTC_RoleIdValid()`，否则 179 的 `BOTC_AbilityInPlay()` / 借用能力查询永远读不到；token 228 与通用 224「失去能力」无关。
+- `179` 公主（镇民）已接入首个白天「本人提名 + 被提名者被处决」记账、当夜恶魔击杀拦截与 token 228「没有死亡」（`botc_tk228.dds`，放在恶魔角色标记旁）；`180` 亡魂（爪牙）已接入实时夜间推送与邪恶唤醒临时入聊 / 整间退聊（`BOTC_WraithNoteWake()` / `BOTC_WraithNoteTarget()` / `BOTC_WraithNoteCancel()` / `BOTC_WraithNoteAnswer()` / `BOTC_WraithJoinChat()` / `BOTC_WraithLeaveChat()`），推送身份只用座位号 + 玩家名（`BOTC_NameStr()`），不显示角色名。两者仍然没有 `g_roleTag` / `g_roleTargets` / `g_roleAct`，不进 `g_boardRole`、Rs 随机配板、全员追忆、夜序表与 token 表。
+- `181` 暴乱（恶魔）已实现第三天提名链：第三夜结束的黎明由 `BOTC_RiotDawnCheck()` 把存活爪牙改成 181，第三天 `BOTC_NomPick()` 分流到 `BOTC_RiotNom()`，被提名者立即死亡并在 3 秒内再次提名，超时说书人点座位代提名；所有暴乱死亡 → 善良胜，第三天入夜前仍有暴乱存活 → 邪恶胜。它仍不写 `g_roleTag` / `g_roleTargets` / `g_roleAct`，不进 `g_boardRole`、Rs 随机配板、全员追忆、夜序表与 token 表，只能通过说书人改身份或【赋予能力】进入（`BOTC_GridAddRiotManual()` 追加 181）。判胜 / 能力查询的 `<=172` / `<=174` 旧守卫已放宽到 181，普通角色区间不变。
+- `BOTC_AbilitySeat()` 的旧守卫 `role > 174` 已放宽到 `role < 0 || role > 181`，否则 179 / 181 的 `BOTC_AbilityInPlay()` / 借用能力查询永远读不到；token 228 与通用 224「失去能力」无关。
 
 ## 容量与扫描上限
 

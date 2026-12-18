@@ -136,6 +136,17 @@
 - 亡魂死亡、中毒 / 醉酒、无 180 能力、座位无人时 `BOTC_WraithWorks()` 返回 false：不推送、不入聊；能力恢复后下一夜重新生效。退聊只按 `g_wraithMine` / `g_mySess` 记账执行，死亡后仍要能退出已经加入的房间。
 - 同一座位同一夜重复唤醒由 `g_wraithAwakeNow` 去重，收回后可再次推送 / 再次入聊；同一目标 `g_wraithLastTgt`、同一答案 `g_wraithLastAns`、重复取消 `g_wraithCancelTold` 去重；无邪恶唤醒时善良唤醒仍推送。
 - `BOTC_WraithReset()` 在入夜、`BOTC_ResetGameVars()` 与 `BOTC_GrimInitData()` 清空七个状态数组；换局、取消开局、第二局不得残留上一夜的唤醒 / 目标 / 取消 / 答案去重与私聊记账。
+### 暴乱（181）
+
+- 第三夜结束、进入第三天黎明时，`BOTC_RiotDawnCheck()` 必须在 `BOTC_DawnResolve()` 之前执行；只把存活、未退出、真身阵营为爪牙（2）的座位改成 181，第三夜已死爪牙、已退出玩家、143..146 占位身份和暴乱本体不变身；暴乱不在场或 `g_dayNum != 3` 时不启动。
+- 第三天第一次提名允许自提名；被提名过（今天已被提名 / 已经死亡）的玩家不能再借自提名绕过「每天只能被提名一次」；目标必须存活、在场、今天未被提名过。
+- 第三天每次提名都不进入普通发言 / 投票：被提名者立即死亡（白天死亡、非处决），随后 0.5 秒 tick 显示 3 → 2 → 1；超时置 `g_riotStPick`，由说书人点座位代提名，不随机；链已开始时点【结束提名环节】必须被拒绝。
+- 所有暴乱死亡 → 善良胜；没有可提名对象或仍有暴乱存活且无法继续 → 邪恶胜；第三天点【进入夜晚】时 `BOTC_RiotDuskCheck()` 仍存活暴乱 → 邪恶胜并 return，不进入第四天。
+- 非第三天、暴乱不在场或 `g_riotDay` 为假的局：普通提名、投票、每日提名上限、自由提名倒计时、发言跳过锁的行为完全不变。
+- `BOTC_CheckWin`、`BOTC_GoodWinNow`、`BOTC_IsDemonSeat`、`BOTC_AbilitySeat`、`BOTC_DemonGoneCheck`、`BOTC_SeatRoleStr` 的旧 `<=172` / `<=174` / `>174` 守卫已放宽到 181；181 按恶魔计入胜负与能力查询、说书人面板显示「暴乱」而不是「未定」，普通 0..174 恶魔 / 爪牙判定不回归；`g_riotDay` 为真时红唇女郎接位 / 传位不得接管暴乱。
+- 181 仍不在任何 `g_boardRole` 板子、Rs 随机配板、全员追忆、夜序表与 token 表；`BOTC_GridAddRiotManual()` 只在说书人改身份（mode 0）/【赋予能力】（mode 34）面板追加 181，玩家声称与其他技能面板不受影响；【赋予能力】`g_grantRoleSel == 182` 放行，换身份收回提示正常。
+- `BOTC_NomReset()` → `BOTC_RiotReset()` 清掉 `g_riotDay` / `g_riotOn` / `g_riotWait` / `g_riotAsk` / `g_riotStPick` / `g_riotSec` / `g_riotTick`；跨天、入夜、新局和第二局不残留。
+- 已知未接（需人工裁定）：弄臣 / 呆瓜 / 茶艺师等免死与额外选择、旅行者流放、无神论者 / 驱魔人 / 镇长等相克特殊胜利；本轮只保留详情页文本，不自动结算。
 
 ## 夜间、唤醒与状态清理
 

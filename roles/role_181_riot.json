@@ -6,7 +6,7 @@
   "team": "demon",
   "alignment": "evil",
   "text": "在第三个白天，所有爪牙会变成暴乱，当天被提名的玩家会立即死亡且必须再次提名一名存活的玩家。",
-  "lore": "暴乱在恐慌中逐一杀死所有人：第三个白天所有爪牙变成暴乱，每名被提名的玩家立即死亡，并且必须在 3 秒倒数内再次提名一名存活的玩家，直到所有暴乱死亡或只剩两名玩家存活。本轮只接入角色元数据与文字，第三条白天流程、爪牙变身与「第一天 / 第二天 / 第三天」标记均待实现。",
+  "lore": "暴乱在恐慌中逐一杀死所有人：第三个夜晚结束时所有存活爪牙变成暴乱；第三个白天每次提名都跳过发言与投票，被提名者立即死亡，并必须在公开的 3 秒倒数内再次提名一名存活且今天未被提名过的玩家，超时由说书人点座位代提名。链在所有暴乱死亡或没有可提名对象时结束；所有暴乱死亡 → 善良胜，仍有暴乱存活且无法继续 → 邪恶胜。181 不进板池 / 随机配板 / 夜序 / token，只能由说书人改身份或【赋予能力】进入，作为验收路径。",
   "timing": "day",
   "frequency": "once_per_game",
   "action": "passive",
@@ -26,7 +26,7 @@
     "角色变化"
   ],
   "artwork": {
-    "source": "钟楼百科「暴乱」页面（2026-12-17 取原文）；本轮未入库图标：身份图 botc_role181.dds、夜序图 botc_night181.dds 与源图 assets/source/role_181_riot.png 都尚未提供，相关控件在补齐前只显示空白或纯文字。",
+    "source": "钟楼百科「暴乱」页面（2026-12-17 取原文）；身份图 botc_role181.dds、夜序图 botc_night181.dds 与源图 assets/source/role_181_riot.png 尚未提供，相关控件在补齐前只显示空白或纯文字。",
     "source_url": "https://clocktower-wiki.gstonegames.com/index.php?title=%E6%9A%B4%E4%B9%B1",
     "role_icon": "botc_role181.dds",
     "night_icon": "botc_night181.dds",
@@ -38,28 +38,67 @@
   "effects": [
     {
       "kind": "custom",
-      "id": "riot_third_day_minions_become_riot_and_chain_nominations",
-      "notes": "待实现（占位）：第三个夜晚唤醒每个爪牙，告知其变成暴乱，并把爪牙角色标记替换为暴乱角色标记；第三个白天每名被提名的玩家立即死亡（弄臣、茶艺师等免死者仍需继续提名），必须在公开的 3 秒倒数内再次提名一名存活玩家，否则由说书人代替提名，直到所有暴乱死亡或只剩两名玩家存活。若所有暴乱死亡则善良阵营获胜；最后一名暴乱死亡且只剩两名存活时他不能提名，善良阵营获胜。第三个白天无人提名时由说书人发起第一次提名，流放旅行者不触发这套连锁。本轮未接入任何一条。"
+      "id": "riot_third_dawn_minions_become_riot",
+      "notes": "第三个夜晚结束、进入第三天黎明时，BOTC_NightGo() 在 BOTC_DawnResolve() 之前调用 BOTC_RiotDawnCheck()：g_dayNum == 3 且 BOTC_RiotInPlay()（真身 181 或【赋予能力】给了 181）时置 g_riotDay = true，并把所有存活、未退出、真身阵营为爪牙（BOTC_RoleTeam == 2）的座位用 BOTC_SetSeatRole() / BOTC_ChangeRoleMsg() 改成 181。第三夜已经死亡（BOTC_SeatDead 为真）的爪牙、已退出玩家和 143..146 占位身份不变身；暴乱本体已死或不在场时不启动。"
     },
     {
       "kind": "custom",
-      "id": "riot_day_counter_tokens",
-      "notes": "待实现（占位）：第一个 / 第二个 / 第三个白天进入黎明时把对应天数的标记放在魔典中央，下一次黎明替换，暴乱死亡或离场时移除；本轮没有新增 token 槽位，也没有写 g_tokName / g_tokRole。"
+      "id": "riot_chain_nomination_immediate_death",
+      "notes": "第三天 g_riotDay 为真时，BOTC_NomPick() 直接把提名转给 BOTC_RiotNom()，不进入普通发言 / 投票。BOTC_RiotNom() 只接受存活、在场、今天未被提名过的目标（BOTC_RiotTargetOk），记录 g_nomTargeted，然后 BOTC_DeathToggle(q, 2, 0, 181) 让被提名者立即死亡（白天死亡、非处决，不触发处决类能力）。死亡后若所有暴乱已死 → 善良胜；否则 BOTC_RiotPrompt() 打开 3 秒窗口，由死者本人在 0.5 秒 tick 的 BOTC_RiotTick() 倒数内再次提名；超时 BOTC_RiotTimeout() 置 g_riotStPick，说书人点座位走 BOTC_RiotStPick()，公告「说书人代 X 提名 Y」。第一次提名（链未开始时）允许自提名；被提名过的人不能借自提名绕过「每天只能被提名一次」。"
     },
     {
       "kind": "custom",
-      "id": "riot_timing_placeholder",
-      "notes": "占位说明：timing 记为 day、action 记为 passive 仅用于规格完整性，本轮不写 g_roleAct / g_roleTargets / g_roleTag，也不进入夜序、板池与随机配板；实现时再按实际结算入口改写。"
+      "id": "riot_chain_end_and_win",
+      "notes": "链在 BOTC_RiotHasTarget(当前提名者) 为假或所有暴乱死亡时结束：BOTC_RiotChainEnd() 在 BOTC_RiotLivingCount() <= 0 时判善良胜，否则判邪恶胜（保守口径）。第三天仍有暴乱存活时点【进入夜晚】，BOTC_NightGo() 的夜晚分支先调用 BOTC_RiotDuskCheck() 判邪恶胜并 return，不进入第四天；链已经开始时 BOTC_NomCloseEx() 拒绝提前结束提名环节。"
+    },
+    {
+      "kind": "custom",
+      "id": "riot_no_board_pool_or_night_action",
+      "notes": "181 不写 g_roleTag / g_roleTargets / g_roleAct，不进 g_boardRole、Rs 随机配板、全员追忆、夜序表与 token 表；正常配板仍不可选。手动验收路径：说书人点座位改身份（mode 0）或【赋予能力】（mode 34）的面板由 BOTC_GridAddRiotManual() 追加 181，BOTC_GrantApply() 放行 g_grantRoleSel == 182（角色 181）。判胜 / 能力查询的旧 <=172 / <=174 / >174 守卫已在 BOTC_CheckWin、BOTC_GoodWinNow、BOTC_IsDemonSeat、BOTC_AbilitySeat、BOTC_DemonGoneCheck、BOTC_SeatRoleStr 改成 181；BOTC_DemonGoneCheck 在第三天直接返回 false，避免红唇女郎 / 传位接管暴乱。"
     }
   ],
   "randomness": {
     "declared": false,
-    "notes": "不使用随机数；提名链与倒计时由说书人和玩家操作决定。"
+    "notes": "不使用随机数；提名链、3 秒倒数与说书人代提名都由玩家和说书人操作决定。"
   },
   "detail_page": true,
   "implementation": {
-    "required_functions": [],
+    "required_functions": [
+      "BOTC_RiotInPlay",
+      "BOTC_RiotLivingCount",
+      "BOTC_RiotTargetOk",
+      "BOTC_RiotHasTarget",
+      "BOTC_RiotReset",
+      "BOTC_RiotDawnCheck",
+      "BOTC_RiotDuskCheck",
+      "BOTC_RiotNom",
+      "BOTC_RiotPrompt",
+      "BOTC_RiotTimeout",
+      "BOTC_RiotStPick",
+      "BOTC_RiotChainEnd",
+      "BOTC_RiotTick",
+      "BOTC_GridAddRiotManual",
+      "BOTC_NomPick",
+      "BOTC_NomOpen",
+      "BOTC_NomCloseEx",
+      "BOTC_NomFreeFunc",
+      "BOTC_NomReset",
+      "BOTC_CheckWin",
+      "BOTC_GoodWinNow",
+      "BOTC_IsDemonSeat",
+      "BOTC_AbilitySeat",
+      "BOTC_SeatRoleStr",
+      "BOTC_DemonGoneCheck",
+      "BOTC_GrantApply"
+    ],
     "required_symbols": [
+      "g_riotDay",
+      "g_riotOn",
+      "g_riotWait",
+      "g_riotAsk",
+      "g_riotStPick",
+      "g_riotSec",
+      "g_riotTick",
       "g_roleName[181]",
       "g_roleTeam[181]",
       "g_roleAlign[181]",
@@ -67,19 +106,39 @@
       "g_tipRoleAt[181]",
       "g_tipRoleN[181]"
     ],
-    "state_fields": [],
-    "reset_points": [],
+    "state_fields": [
+      "g_riotDay",
+      "g_riotOn",
+      "g_riotWait",
+      "g_riotAsk",
+      "g_riotStPick",
+      "g_riotSec",
+      "g_riotTick"
+    ],
+    "reset_points": [
+      "BOTC_NomReset() 末尾调用 BOTC_RiotReset()：跨天 / 入夜 / 新局 / 胜负结算时清掉 g_riotDay、g_riotOn、g_riotWait、g_riotAsk、g_riotStPick、g_riotSec、g_riotTick",
+      "第三天黎明 BOTC_RiotDawnCheck() 在 BOTC_NomReset() 之后重新置 g_riotDay；第三天入夜 BOTC_RiotDuskCheck() 先结算再进入夜晚",
+      "第三夜已死爪牙不变身；所有暴乱死亡或第三天入夜后链状态不再复用"
+    ],
     "integration_notes": [
-      "本轮只接入名称、阵营、阵营倾向、能力总表文本与详情页文本：角色详情使用 g_tipLine[21286..21334]，g_tipRoleAt[181] = 21286、g_tipRoleN[181] = 49。",
-      "角色索引数组（g_roleName 等）表长为 1001，181 不需要扩容；g_tipAbility / g_tipAbilityC / g_tipAbilityCDone 与 g_tip* 详情页数组已从 179 扩到 182，覆盖 0..181。",
-      "不登记 g_roleTag / g_roleTargets / g_roleAct，不写入 g_boardRole、Rs 随机配板、全员追忆、g_noAllFirst / g_noAllOther 与 token 表；本板没有该角色时不会出现在任何角色面板。",
-      "相克规则（驱魔人、农夫、守鸦人、贤者、祖母、旅店老板、镇长、僧侣、士兵、国王、报丧女妖、无神论者，以及华灯系列的戏子、打更人、和尚、戏子（改）、狸猫、巡察）只写进详情页文本，未接入 g_jinxText；特殊胜利口径也未接入胜利层。",
+      "角色详情继续使用 g_tipLine[21286..21334]，g_tipRoleAt[181] = 21286、g_tipRoleN[181] = 49；g_tipAbility / g_tip* 数组长度为 182，覆盖 0..181。",
+      "181 仍不登记 g_roleTag / g_roleTargets / g_roleAct，不写 g_boardRole、Rs 随机配板、全员追忆、g_noAllFirst / g_noAllOther 与 token 表；正常配板不可选。",
+      "手动验收：在「改身份」或【赋予能力】里选暴乱；建议至少保留一名存活爪牙，并让第三天在【进入提名环节】前完成赋值。",
+      "相克规则（驱魔人、农夫、守鸦人、贤者、祖母、旅店老板、镇长、僧侣、士兵、国王、报丧女妖、无神论者，以及华灯系列的戏子、打更人、和尚、戏子（改）、狸猫、巡察）只写进详情页文本，未接入 g_jinxText；弄臣 / 呆瓜 / 茶艺师等免死与额外选择也未单独接入。",
       "身份图 botc_role181.dds 与夜序图 botc_night181.dds 未入库，BOTC_IconName / BOTC_NightIconName 会拼出不存在的文件名，补齐前图标为空白。"
     ]
   },
   "tests": [
-    "元数据占位：g_roleName[181] = 暴乱、g_roleTeam[181] = 3、g_roleAlign[181] = 1，g_tipAbility[181] 与详情页 21286..21334 文本与钟楼百科原文一致。",
-    "本轮不接入：脚本中没有 g_roleTag[181] / g_roleTargets[181] / g_roleAct[181]，181 不在任何 g_boardRole 板子、Rs 随机配板候选、全员追忆、夜序表与 token 表中。",
-    "待实现清单（非验收项）：第三个夜晚爪牙变身、第三天提名连锁死亡与 3 秒倒数、无人提名时说书人代提名、暴乱全灭即善良获胜、天数提示标记均未实现，需要后续单独提交。"
+    "元数据：g_roleName[181] = 暴乱、g_roleTeam[181] = 3、g_roleAlign[181] = 1，g_tipAbility[181] 与详情页 21286..21334 文本与钟楼百科原文一致。",
+    "第三个夜晚结束、进入第三天黎明时，BOTC_RiotDawnCheck() 在 BOTC_DawnResolve() 之前执行；g_dayNum 不是 3、暴乱不在场或游戏已结束时不变身。",
+    "变身只处理存活、未退出、真身阵营为爪牙的座位；第三夜已死爪牙、已退出玩家、143..146 占位身份和暴乱本体不变身。",
+    "第三天第一次提名可以自提名；被提名过（今天已被提名 / 已经死亡）的玩家不能再借自提名绕过「每天只能被提名一次」。",
+    "第三天每次提名都不进入普通发言 / 投票：被提名者立即死亡，BOTC_DeathToggle 使用白天死亡（非处决），随后打开 3 秒窗口。",
+    "3 秒倒数按 0.5 秒 tick 显示 3 → 2 → 1，超时置 g_riotStPick 并私聊说书人；说书人点座位代提名，不随机。",
+    "链在所有暴乱死亡时判善良胜；没有可提名对象或仍有暴乱存活且无法继续时判邪恶胜；第三天入夜前仍存活暴乱判邪恶胜，不进入第四天。",
+    "非第三天（g_riotDay 为假）的普通提名 / 投票路径完全不变；BOTC_NomPick 的暴乱分流只由 g_riotDay 触发。",
+    "BOTC_CheckWin、BOTC_GoodWinNow、BOTC_IsDemonSeat、BOTC_AbilitySeat、BOTC_SeatRoleStr、BOTC_DemonGoneCheck 的旧 <=172 / <=174 / >174 守卫已放宽到 181，181 按恶魔计入胜负与能力查询、说书人面板显示暴乱而不是未定，普通 0..174 角色不受影响。",
+    "181 仍不在任何 g_boardRole 板子、Rs 随机配板、全员追忆、夜序表与 token 表中；改身份 / 赋予能力面板由 BOTC_GridAddRiotManual() 追加 181 作为手动验收入口。",
+    "BOTC_NomReset() 清空 g_riotDay / g_riotOn / g_riotWait / g_riotAsk / g_riotStPick / g_riotSec / g_riotTick；第二局不残留第三天的提名链状态。"
   ]
 }

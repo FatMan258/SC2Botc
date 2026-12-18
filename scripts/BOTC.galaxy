@@ -456,6 +456,14 @@ int[14]     g_todoTag;
 int         g_todoSeat;
 int         g_todoVotes;
 bool        g_todoNew;
+// 【暴乱（181）】第三个白天的提名链：被提名者立即死亡，并须在 3 秒内再次提名。
+bool        g_riotDay;         // 第三天且暴乱在场 → 提名链生效（黎明变身时置真）
+bool        g_riotOn;          // 提名链已经由第一次提名启动
+int         g_riotWait;        // 当前必须在 3 秒内再次提名的座位（0 = 无）
+bool        g_riotAsk;         // 正在等当前座位提名（3 秒倒数进行中）
+bool        g_riotStPick;      // 3 秒超时后由说书人代提名，正在选目标
+int         g_riotSec;         // 3 秒倒数的剩余秒数
+int         g_riotTick;        // 当前秒内还剩的半秒拍数（2 拍 = 1 秒）
 
 int         g_nomBtnDlg;
 int         g_nomBtn;
@@ -5206,6 +5214,20 @@ void   BOTC_SpeechAdvance (bool force);
 void   BOTC_VoteSet (int p, int v);
 void   BOTC_VoteDone ();
 void   BOTC_NomReset ();
+// 【暴乱（181）】第三天提名链（定义在 BOTC_NomReset 之后）
+bool   BOTC_RiotInPlay ();
+int    BOTC_RiotLivingCount ();
+bool   BOTC_RiotTargetOk (int from, int to);
+bool   BOTC_RiotHasTarget (int from);
+void   BOTC_RiotReset ();
+void   BOTC_RiotDawnCheck ();
+void   BOTC_RiotDuskCheck ();
+void   BOTC_RiotNom (int p, int q, bool byTeller);
+void   BOTC_RiotPrompt (int seat);
+void   BOTC_RiotTimeout ();
+void   BOTC_RiotStPick (int seat);
+void   BOTC_RiotChainEnd ();
+void   BOTC_RiotTick ();
 void   BOTC_NomTally ();
 int    BOTC_AliveCount ();
 int    BOTC_NomDayMax ();
@@ -13538,6 +13560,11 @@ bool BOTC_ClickDo (bool testConds, bool runActions) {
         //   （说书人改身份 / 传位；玩家给自己那份魔典标身份）。
         for (q = 2; q <= 13; q += 1) {
             if (c == g_grimSeat[q]) {
+                // 【暴乱（181）】3 秒超时后由说书人点座位代提名（优先于普通选身份 / 邀请）。
+                if (g_riotStPick && p == g_teller) {
+                    BOTC_RiotStPick(q);
+                    return true;
+                }
                 // 【邀请加入】（用户 2026-11-04）：当前私聊的房主在选人 → 点谁就向谁发出加入邀请
                 if (g_invitePick && p == g_inviteBy) {
                     BOTC_InviteAt(q);
@@ -20977,6 +21004,8 @@ void BOTC_NightGo () {
             BOTC_ChatModeSet(2);       // 还没正式开始：默认公聊（用户 2026-09-17）
         }
         BOTC_DayMusicRefresh(4.0);
+        // 【暴乱（181）】第三个夜晚结束 → 第三天黎明：先完成爪牙变身，再由 DawnResolve 结算死亡与判胜。
+        BOTC_RiotDawnCheck();
         // 天亮结算：小恶魔的刀在这里生效、播报昨晚的死亡（僧侣的保护同时失效）
         BOTC_DawnResolve();
         // 【利维坦（127）】只在进入白天后公开；中毒 / 醉酒 / 死亡当天不通知。
@@ -21016,6 +21045,13 @@ void BOTC_NightGo () {
         // 【白天阶段保留当前窗口】（用户 2026-11-26）：不再自动关闭或展开魔典，也不抢占阅读类窗口。
     }
     else {
+        // 【暴乱（181）】第三天入夜前收尾：暴乱仍存活 → 邪恶胜；不再进入第四天。
+        if (g_riotDay && !g_gameOver) {
+            BOTC_RiotDuskCheck();
+            if (g_gameOver) {
+                return;
+            }
+        }
         g_isNight = true;
         BOTC_MorticianLeechNightResolve();
         // 【精神病患者 · 猜拳】（用户 2026-11-06）：进入夜晚自动关闭猜拳弹窗。
@@ -37364,7 +37400,8 @@ void BOTC_GrantApply () {
         BOTC_Notice(g_teller, "玩家号要填 1~12，并且那个座位有人。");
         return;
     }
-    if (g_grantRoleSel <= 0 || g_grantRoleSel > 172) {
+    // 【暴乱（181）】g_grantRoleSel = 角色索引 + 1；额外放行 182（= 181 暴乱）作为手动验收入口。
+    if (g_grantRoleSel <= 0 || (g_grantRoleSel > 172 && g_grantRoleSel != 182)) {
         BOTC_Notice(g_teller, "先选择一个要赋予的角色能力。");
         return;
     }
@@ -37430,7 +37467,8 @@ void BOTC_GrantLostByRoleChange (int q) {
         return;
     }
     old = g_grantRoleBy[q];
-    if (old > 0 && old <= 172) {
+    // 【暴乱（181）】182 = 181 + 1，换身份时也要正常提示收回。
+    if (old > 0 && (old <= 172 || old == 182)) {
         BOTC_GrantClearPassiveMarks(q);      // 水手 / 弄臣那类挂在这份能力上的被动标记先撤掉
         BOTC_PmStore(g_teller, "【换身份】" + BOTC_NameStr(q) + " 的原身份离场 → 收回他借来的「" + g_roleName[old - 1] + "」能力。");
     }
@@ -38999,6 +39037,37 @@ void BOTC_GridBuildOnlyRole (int role) {
     g_gridCatN[t] = 1;
 }
 
+// 【暴乱（181）】手动验收入口：181 不进任何板池，但说书人需要在「改身份」（mode 0）和
+//   【赋予能力】（mode 34）里能选到它，才能在没有正式板子的情况下验收第三天的提名链。
+//   只给说书人这两类面板追加，玩家声称 / 其他技能面板不受影响。
+void BOTC_GridAddRiotManual (int p) {
+    int t;
+    int i;
+    if (p != g_teller) {
+        return;
+    }
+    if (g_pickMode[p] != 0 && g_pickMode[p] != 34) {
+        return;
+    }
+    if (g_roleName[181] == "") {
+        return;
+    }
+    t = BOTC_RoleTeam(181);
+    if (t < 0 || t > 3) {
+        return;
+    }
+    for (i = 0; i < g_gridCatN[t]; i += 1) {
+        if (g_gridCatRole[(t * 128) + i] == 181) {
+            return;
+        }
+    }
+    if (g_gridCatN[t] >= 128) {
+        return;
+    }
+    g_gridCatRole[(t * 128) + g_gridCatN[t]] = 181;
+    g_gridCatN[t] = g_gridCatN[t] + 1;
+}
+
 void BOTC_GridBuildCat () {
     int b;
     int i;
@@ -39143,6 +39212,7 @@ void BOTC_PickLayoutStacked (int p) {
     }
     else {
         BOTC_GridBuildCat();
+        BOTC_GridAddRiotManual(p);
     }
     if (g_pickMode[p] == 41 && BOTC_ActRoleOf(g_pickWho[p]) == 150) {
         BOTC_SummonerGridCatalog(p);
@@ -39251,6 +39321,7 @@ void BOTC_PickLayoutFor (int p) {
     }
     else {
         BOTC_GridBuildCat();
+        BOTC_GridAddRiotManual(p);
     }
     if (g_pickMode[p] == 41 && BOTC_ActRoleOf(g_pickWho[p]) == 150) {
         BOTC_SummonerGridCatalog(p);
@@ -43775,7 +43846,9 @@ void BOTC_ForceNomSubmit () {
     g_nomPickSec[a] = 0;
     BOTC_PhaseSet(2);
     BOTC_NomPick(a, b, true);
-    if (g_phase == 2) {
+    // 【暴乱（181）】第三天成功后停在 phase 2 的 3 秒窗口，不能按普通“选人失败”回退；
+    //   目标不合法时 BOTC_RiotNom 已自行退回 phase 1 并提示。
+    if (g_phase == 2 && !g_riotDay) {
         // 没能正常发起（例如目标刚被提名过）：退回自由提名，不留选人状态
         g_nomPickBy = 0;
         g_nomPickSec[a] = 0;
@@ -46743,7 +46816,8 @@ string BOTC_SeatRoleStr (int q) {
     if (BOTC_RoleIsCustom(r)) {
         return g_roleName[r];
     }
-    if (r > 174) {
+    // 【暴乱（181）】181 有名字，不能再被旧边界显示成「未定」。
+    if (r > 181) {
         return "未定";
     }
     if (BOTC_SeatTrueRole(q) == 14) {
@@ -48753,12 +48827,17 @@ bool BOTC_DemonGoneCheck () {
     for (i = 0; i < g_seatN; i += 1) {
         q = g_seatList[i];
         r = BOTC_SeatTrueRole(q);
-        if (((r >= 0 && r <= 172) || BOTC_RoleIsCustom(r)) && BOTC_RoleTeam(r) == 3) {
+        // 【暴乱（181）】181 是恶魔；旧守卫会让它不算「活着的恶魔」，误触发红唇女郎 / 传位。
+        if (((r >= 0 && r <= 181) || BOTC_RoleIsCustom(r)) && BOTC_RoleTeam(r) == 3) {
             if (!BOTC_SeatDead(q)) {
                 return false;
             }
             demonSeat = q;
         }
+    }
+    // 【暴乱（181）】第三天的暴乱各自独立，不走红唇女郎接位 / 传位；全部死亡由判胜层处理。
+    if (g_riotDay) {
+        return false;
     }
     // 【手动记死亡也要记下死的是哪只恶魔】（用户 2026-11-09）：说书人在 token 面板给奥赫打
     //   「死亡（造谣者）」这类角色专属死因时只走 BOTC_SyncDeathFromTok，不经过
@@ -66832,7 +66911,8 @@ bool BOTC_AbilityWorksCore (int q, int role) {
 // 只用于被动能力的全局查询，不用于【真身是什么】的身份登记。
 int BOTC_AbilitySeat (int role) {
     int q;
-    if (!BOTC_RoleIdValid(role)) {
+    // 【暴乱（181）】181 也是可查询的被动能力（用于「暴乱是否在场」与赋予能力验收）。
+    if ((role < 0 || role > 181)) {
         return 0;
     }
     for (q = 1; q <= 13; q += 1) {
@@ -85841,12 +85921,13 @@ void BOTC_CheckWin () {
         //   （死亡 token 自动打红叉 / 复活 token 自动复活）之后再来判胜负；
         //   僵怖那种「盖了红叉但其实还活着」的座位也不算死。
         if (BOTC_SettledDead(q)) {
-            if (((r >= 0 && r <= 172) || BOTC_RoleIsCustom(r)) && BOTC_RoleTeam(r) == 3) {
+            // 【暴乱（181）】181 也是恶魔，判胜时不能因为旧的 <=172 守卫把它漏掉。
+            if (((r >= 0 && r <= 181) || BOTC_RoleIsCustom(r)) && BOTC_RoleTeam(r) == 3) {
                 demonSeat = q;          // 已经公开死亡的恶魔（用来判断「是不是死于处决」）
             }
             continue;
         }
-        if (!((r >= 0 && r <= 174) || BOTC_RoleIsCustom(r))) {
+        if (!((r >= 0 && r <= 181) || BOTC_RoleIsCustom(r))) {
             continue;
         }
         if (BOTC_RoleTeam(r) == 3) {
@@ -86051,7 +86132,8 @@ bool BOTC_IsDemonSeat (int q) {
         return false;
     }
     r = BOTC_SeatTrueRole(q);
-    if ((r >= 0 && r <= 172) || BOTC_RoleIsCustom(r)) {
+    // 【暴乱（181）】181 是恶魔，旧的 <=172 守卫会让「最近死亡的是恶魔」判定失效。
+    if ((r >= 0 && r <= 181) || BOTC_RoleIsCustom(r)) {
         if (BOTC_RoleTeam(r) == 3) {
             return true;
         }
@@ -86081,7 +86163,8 @@ bool BOTC_GoodWinNow () {
             continue;
         }
         r = BOTC_SeatTrueRole(q);
-        if ((r >= 0 && r <= 172) || BOTC_RoleIsCustom(r)) {
+        // 【暴乱（181）】181 也是恶魔：善良胜利条件不能把它当成「没有恶魔」。
+        if ((r >= 0 && r <= 181) || BOTC_RoleIsCustom(r)) {
             if (BOTC_RoleTeam(r) == 3) {
                 return false;
             }
@@ -117448,6 +117531,11 @@ void BOTC_NomOpen () {
     else {
         BOTC_NomFreeSet(30);
     }
+    // 【暴乱（181）】第三天：开环节时提醒玩家与说书人，第一次提名也要走死亡链。
+    if (g_riotDay && !g_riotOn) {
+        BOTC_PubAnnounce("【暴乱】第三个白天：任何提名都会让被提名者立即死亡，并须在 3 秒内再次提名一名存活玩家。");
+        BOTC_NoticeKeep(g_teller, "【暴乱】第三天：若无人发起提名，请用【强制玩家发起提名】发起第一次提名；提名链不能提前结束。");
+    }
 }
 
 // 提名开始 4 秒后：仅开放发起提名；魔典已在进入提名时强制展开（用户 2026-11-26）
@@ -117470,6 +117558,11 @@ bool BOTC_NomPop_Func (bool testConds, bool runActions) {
 void BOTC_NomCloseEx (bool toNight) {
     bool freeRunning;
     freeRunning = g_nomFreeOn;
+    // 【暴乱（181）】第三天的提名链一旦开始就不能提前收环节（链不可打断）。
+    if (g_riotOn && !g_gameOver) {
+        BOTC_NoticeKeep(g_teller, "【暴乱】第三天的提名链已经开始，不能提前结束提名环节；请完成提名链。");
+        return;
+    }
     g_nomFreeOn = false;           // 环节收掉了：自由提名时间的倒数也停
     libNtve_gf_StopTimer(g_tNomFree);
     g_nomSelfLockSec = 0;
@@ -117530,6 +117623,12 @@ bool BOTC_NomFreeFunc (bool testConds, bool runActions) {
         BOTC_NomUI();                  // 立即收起普通玩家的【发起提名】；说书人强制提名按钮不受影响
         // 【到 0 只在私聊提醒说书人】（用户 2026-11-08）：有待处决就提醒去处理，
         //   没有待处决直接提示进入夜晚。
+        // 【暴乱（181）】第三天无人提名：不提示入夜，改为提示说书人强制发起第一次提名。
+        if (g_riotDay && !g_gameOver) {
+            BOTC_PmStore(g_teller, "【暴乱】第三天无人提名 → 请点【强制玩家发起提名】发起第一次提名。");
+            BOTC_PubAnnounce("【暴乱】第三天无人提名，等待说书人发起第一次提名。");
+            return true;
+        }
         if (BOTC_LegionOn()) {
             BOTC_LegionExecReminder();
         }
@@ -117681,6 +117780,12 @@ void BOTC_NomPick (int p, int q, bool force) {
         return;
     }
     if (p != g_nomPickBy) {
+        return;
+    }
+    // 【暴乱（181）】第三天：所有提名改走「被提名者立即死亡 + 3 秒内再次提名」的链，
+    //   不再进入普通发言 / 投票。其他日期 g_riotDay 为 false，行为完全不变。
+    if (g_riotDay && !g_gameOver) {
+        BOTC_RiotNom(p, q, force);
         return;
     }
     // 玩家自行选目标时兜底每日上限；force = 说书人强制发起，不受此限制。
@@ -118115,6 +118220,330 @@ void BOTC_NomReset () {
     else {
         BOTC_NomUI();
     }
+    // 【暴乱（181）】跨天 / 新局清掉第三天的提名链状态；第三天黎明由 BOTC_RiotDawnCheck 重新置位。
+    BOTC_RiotReset();
+}
+
+//--------------------------------------------------------------------------------------------------
+// 【暴乱（181）】第三个白天的提名链
+//   · 第三个夜晚结束、进入第三天黎明时，所有存活爪牙变成暴乱（死爪牙不唤醒、不变身）。
+//   · 第三天的每一次提名都跳过发言 / 投票：被提名者立即死亡，并在公开的 3 秒倒数内
+//     再次提名一名存活且今天未被提名过的玩家；超时由说书人点座位代提名。
+//   · 链在「所有暴乱死亡」或「没有可提名对象」时结束；所有暴乱死亡 → 善良胜，
+//     仍存活暴乱且无法继续 → 邪恶胜。第三天入夜前仍未结算的，也按此口径收尾。
+//   · 181 不进板池 / 夜序表；只能通过说书人改身份或【赋予能力】进入，作为验收路径。
+//--------------------------------------------------------------------------------------------------
+
+void BOTC_RiotReset () {
+    g_riotDay = false;
+    g_riotOn = false;
+    g_riotWait = 0;
+    g_riotAsk = false;
+    g_riotStPick = false;
+    g_riotSec = 0;
+    g_riotTick = 0;
+}
+
+// 当前是否有一名活着的暴乱（真身 181，或说书人【赋予能力】给到的 181）。
+bool BOTC_RiotInPlay () {
+    int q;
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_SeatDead(q)) {
+            continue;
+        }
+        if (BOTC_SeatTrueRole(q) == 181) {
+            return true;
+        }
+        if (g_grantRoleBy[q] == 182) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 还活着的暴乱数量（只看真身 181 / 手工赋予的 181，不把借来的能力算成暴乱）。
+int BOTC_RiotLivingCount () {
+    int q;
+    int n;
+    n = 0;
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_SeatDead(q)) {
+            continue;
+        }
+        if (BOTC_SeatTrueRole(q) == 181 || g_grantRoleBy[q] == 182) {
+            n = n + 1;
+        }
+    }
+    return n;
+}
+
+// 暴乱提名链的目标校验：存活、在场、今天还没被提名过；被提名过的人不能借自己提名绕过。
+bool BOTC_RiotTargetOk (int from, int to) {
+    if (to < 2 || to > 13) {
+        return false;
+    }
+    if (!g_seatOn[to]) {
+        return false;
+    }
+    if (BOTC_SeatDead(to)) {
+        return false;
+    }
+    if (g_nomTargeted[to]) {
+        return false;
+    }
+    if (to == from && g_nomTargeted[from]) {
+        return false;
+    }
+    return true;
+}
+
+bool BOTC_RiotHasTarget (int from) {
+    int t;
+    for (t = 2; t <= 13; t += 1) {
+        if (BOTC_RiotTargetOk(from, t)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 第三个夜晚结束、进入第三天黎明：在 BOTC_DawnResolve() 之前调用。
+//   死爪牙、已退出玩家、第三夜已死的爪牙都不变身；只把活着的爪牙改成 181。
+void BOTC_RiotDawnCheck () {
+    int q;
+    int n;
+    int r;
+    if (!g_started || g_gameOver) {
+        return;
+    }
+    if (g_dayNum != 3) {
+        return;
+    }
+    if (g_riotDay) {
+        return;
+    }
+    if (!BOTC_RiotInPlay()) {
+        return;
+    }
+    g_riotDay = true;
+    g_riotOn = false;
+    g_riotWait = 0;
+    g_riotAsk = false;
+    g_riotStPick = false;
+    g_riotSec = 0;
+    g_riotTick = 0;
+    n = 0;
+    for (q = 2; q <= 13; q += 1) {
+        if (!g_seatOn[q]) {
+            continue;
+        }
+        if (BOTC_SeatDead(q)) {
+            continue;
+        }
+        if (g_leftKeepP[g_who[q]]) {
+            continue;
+        }
+        r = BOTC_SeatTrueRole(q);
+        if (r < 0) {
+            continue;
+        }
+        if (BOTC_RoleTeam(r) != 2) {
+            continue;
+        }
+        if (r >= 143 && r <= 146) {
+            continue;                  // 全员追忆占位身份不算真爪牙
+        }
+        BOTC_SetSeatRole(g_teller, q, 181);
+        BOTC_ChangeRoleMsg(q, 181);
+        n = n + 1;
+        if (g_gameOver) {
+            break;                     // 变身过程中被连环相克 / 判胜打断：不再继续改剩余座位
+        }
+    }
+    if (n > 0) {
+        BOTC_PubAnnounce("【暴乱】第三个白天：所有存活爪牙变成了暴乱！");
+        BOTC_PmStore(g_teller, "【暴乱】" + IntToString(n) + " 名存活爪牙已变成暴乱。第三天每次提名都会让被提名者立即死亡，并须在 3 秒内再次提名。");
+    }
+    else {
+        BOTC_PmStore(g_teller, "【暴乱】第三个白天没有存活的爪牙，未发生变身。");
+    }
+    BOTC_GrimRender(g_teller);
+}
+
+// 链结束：所有暴乱死亡 → 善良胜；仍有暴乱存活 → 邪恶胜（保守口径，见报告）。
+void BOTC_RiotChainEnd () {
+    g_riotAsk = false;
+    g_riotStPick = false;
+    g_riotSec = 0;
+    g_riotTick = 0;
+    if (g_gameOver) {
+        return;
+    }
+    if (BOTC_RiotLivingCount() <= 0) {
+        BOTC_ShowWin(0, "所有暴乱都已死亡，", "小镇从恐慌中幸存了下来！");
+        return;
+    }
+    BOTC_ShowWin(1, "暴乱将小镇拖入了恐慌，", "再也没有人能够阻止他们。");
+}
+
+// 第三天入夜前收尾：还有活着的暴乱 → 邪恶胜，不再进入第四天。
+void BOTC_RiotDuskCheck () {
+    if (!g_riotDay || g_gameOver) {
+        return;
+    }
+    if (BOTC_RiotLivingCount() > 0) {
+        BOTC_ShowWin(1, "暴乱将小镇拖入了无尽的黑夜，", "再也没有人能够阻止他们。");
+        return;
+    }
+    BOTC_CheckWin();
+}
+
+// 打开 3 秒提名窗口：被提名者已经死亡，但仍须在倒数内再次提名。
+void BOTC_RiotPrompt (int seat) {
+    if (g_gameOver || !g_riotDay) {
+        return;
+    }
+    if (seat < 2 || seat > 13) {
+        BOTC_RiotChainEnd();
+        return;
+    }
+    g_riotOn = true;
+    g_riotWait = seat;
+    g_riotAsk = true;
+    g_riotStPick = false;
+    g_riotSec = 3;
+    g_riotTick = 2;
+    g_nomPickBy = seat;
+    g_nomPickSec[seat] = 0;            // 不用普通提名的 10 秒自动取消
+    BOTC_PhaseSet(2);
+    BOTC_PubAnnounce("【暴乱】" + BOTC_NameStr(seat) + " 必须在 3 秒内再次提名一名存活玩家。");
+    BOTC_Notice(BOTC_SeatPid(seat), "你已被提名并立即死亡：请在 3 秒内点一名存活玩家再次提名。");
+    BOTC_NoticeKeep(g_teller, "【暴乱】" + BOTC_NameStr(seat) + " 需要在 3 秒内再次提名；超时后由你点一名合法玩家代其提名。");
+    BOTC_BigNoticeC("3", Color(255, 60, 60));
+    if (g_leftKeepP[g_who[seat]]) {
+        BOTC_RiotTimeout();            // 该玩家已退出：直接转说书人代提名
+    }
+}
+
+// 3 秒超时：说书人代当前座位点一名合法存活玩家（不随机）。
+void BOTC_RiotTimeout () {
+    if (!g_riotDay || g_gameOver) {
+        return;
+    }
+    g_riotAsk = false;
+    g_riotSec = 0;
+    g_riotTick = 0;
+    if (g_riotWait < 2 || g_riotWait > 13 || !BOTC_RiotHasTarget(g_riotWait)) {
+        BOTC_RiotChainEnd();
+        return;
+    }
+    g_riotStPick = true;
+    BOTC_PubAnnounce("【暴乱】" + BOTC_NameStr(g_riotWait) + " 未在 3 秒内再次提名，由说书人代其提名。");
+    BOTC_NoticeKeep(g_teller, "【暴乱】请点一名存活、今天未被提名过的玩家，代 " + BOTC_NameStr(g_riotWait) + " 提名。");
+}
+
+// 说书人代提名：点座位后走同一条死亡 / 续链流程。
+void BOTC_RiotStPick (int seat) {
+    if (!g_riotDay || g_gameOver || !g_riotStPick) {
+        return;
+    }
+    if (!BOTC_RiotTargetOk(g_riotWait, seat)) {
+        BOTC_Notice(g_teller, "【暴乱】这个座位不能作为提名目标：必须是存活、今天未被提名过的玩家。");
+        return;
+    }
+    g_riotStPick = false;
+    BOTC_RiotNom(g_riotWait, seat, true);
+}
+
+// 0.5 秒一拍：3 → 2 → 1 → 超时；每换一秒在屏幕中上方显示一次。
+void BOTC_RiotTick () {
+    if (!g_riotAsk || !g_riotDay || g_gameOver) {
+        return;
+    }
+    if (g_riotSec <= 0) {
+        BOTC_RiotTimeout();
+        return;
+    }
+    if (g_riotTick > 0) {
+        g_riotTick = g_riotTick - 1;
+    }
+    if (g_riotTick > 0) {
+        return;
+    }
+    g_riotSec = g_riotSec - 1;
+    g_riotTick = 2;
+    if (g_riotSec > 0) {
+        BOTC_BigNoticeC(IntToString(g_riotSec), Color(255, 60, 60));
+    }
+    else {
+        BOTC_RiotTimeout();
+    }
+}
+
+// 暴乱提名链的单次结算：记录提名 → 被提名者立即死亡 → 判胜 / 打开下一次 3 秒窗口。
+//   first = !g_riotOn 表示这是第三天的第一次提名（提名者还活着，允许自提名）。
+void BOTC_RiotNom (int p, int q, bool byTeller) {
+    if (g_gameOver || !g_riotDay) {
+        return;
+    }
+    if (g_riotStPick && !byTeller) {
+        BOTC_Notice(BOTC_SeatPid(p), "【暴乱】3 秒已经过去，由说书人代你提名。");
+        return;
+    }
+    if (g_riotOn && p != g_riotWait) {
+        return;
+    }
+    if (!BOTC_RiotTargetOk(p, q)) {
+        if (!g_riotOn && byTeller) {
+            // 【强制发起提名】路径：目标不合法时退回自由提名，让调用方按失败处理。
+            g_nomPickBy = 0;
+            g_nomPickSec[p] = 0;
+            BOTC_PhaseSet(1);
+        }
+        BOTC_Notice(BOTC_SeatPid(p), "【暴乱】只能提名一名存活、今天未被提名过的玩家。");
+        if (byTeller) {
+            BOTC_Notice(g_teller, "【暴乱】目标不符合条件：必须是存活、今天未被提名过的玩家。");
+        }
+        return;
+    }
+    g_riotOn = true;
+    g_riotWait = p;
+    g_riotAsk = false;
+    g_riotStPick = false;
+    g_riotSec = 0;
+    g_riotTick = 0;
+    g_nomFrom = p;
+    g_nomTo = q;
+    g_nomFromOf[q] = p;
+    g_nomTargeted[q] = true;
+    g_nomPickBy = 0;
+    g_nomPickSec[p] = 0;
+    if (byTeller) {
+        BOTC_PubLine("【提名】说书人代 " + BOTC_NameStr(p) + " 提名 " + BOTC_NameStr(q));
+    }
+    else {
+        BOTC_PubLine("【提名】" + BOTC_NameStr(p) + " 提名 " + BOTC_NameStr(q));
+    }
+    // 被提名者立即死亡：白天死亡（非处决），不触发处决类能力。
+    BOTC_DeathToggle(q, 2, 0, 181);
+    if (g_gameOver) {
+        return;
+    }
+    if (BOTC_RiotLivingCount() <= 0) {
+        BOTC_RiotChainEnd();
+        return;
+    }
+    if (!BOTC_RiotHasTarget(q)) {
+        BOTC_RiotChainEnd();
+        return;
+    }
+    BOTC_RiotPrompt(q);
 }
 
 bool BOTC_SpeechTimer_Func (bool testConds, bool runActions) {
@@ -118986,6 +119415,8 @@ bool BOTC_Tick_Func (bool testConds, bool runActions) {
             BOTC_JudgeAnswer(g_judgeTimeoutAns);
         }
     }
+    // 【暴乱（181）】第三天提名链的 3 秒倒数（0.5 秒一拍）。
+    BOTC_RiotTick();
     // 【发起提名 · 10 秒不选人自动取消 / 5 秒冷却】（用户 2026-11-02）
     if (g_phase == 2 && g_nomPickBy >= 1 && g_nomPickBy <= 13) {
         if (g_nomPickSec[g_nomPickBy] > 0) {
