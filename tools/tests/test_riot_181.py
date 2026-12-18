@@ -625,25 +625,38 @@ class RiotJinxStructureTests(unittest.TestCase):
         self.assertIn("!saved && (BOTC_PublicDead(q) || BOTC_SeatDead(q))", body)
 
     def test_klutz_window_sits_between_death_and_riot_prompt(self) -> None:
+        # 【合并后口径】呆瓜 / 月之子不再走暴乱链专用的 3 秒窗口，而是统一死亡选择流程：
+        #   被提名致死时死亡选择仍开着（g_dcOn / g_dcSt），BOTC_RiotNom 只记 g_dcRiotSeat 并 return，
+        #   选择结束（本人确认 / 超时说书人代选）后由 BOTC_DeathChoiceEnd() 接回 3 秒提名倒数。
         body = self.body("BOTC_RiotNom")
         death = body.index("BOTC_DeathToggle(q, 2, 0, 181)")
-        klutz = body.index("BOTC_RiotKlutzStart(q)")
+        death_choice = body.index("if (g_dcOn[q] || g_dcSt[q]) {")
         prompt = body.index("BOTC_RiotPrompt(q)")
-        self.assertLess(death, klutz)
-        self.assertLess(klutz, prompt)
-        start = self.body("BOTC_RiotKlutzStart")
-        self.assertIn("g_riotKlutzSec = 3", start)
-        self.assertIn('BOTC_BigNoticeC("3"', start)
-        tick = self.body("BOTC_RiotTick")
-        self.assertLess(tick.index("g_riotKlutz >= 2"), tick.index("if (!g_riotAsk)"))
-        self.assertIn("BOTC_RiotKlutzEnd(false)", tick)
-        end = self.body("BOTC_RiotKlutzEnd")
-        self.assertIn("BOTC_RiotPromptStart(seat)", end)
-        pick = self.body("BOTC_KlutzPick")
-        self.assertIn("BOTC_RiotKlutzEnd(true)", pick)
-        check = self.body("BOTC_KlutzCheck")
-        self.assertIn("g_riotKlutzArmed == q", check)
-        self.assertIn("g_riotKlutz == q", check)
+        self.assertLess(death, death_choice)
+        self.assertLess(death_choice, prompt)
+        self.assertIn("g_dcRiotSeat = q", body)
+        self.assertNotIn("BOTC_RiotKlutzStart", body)
+        # 死亡选择窗口按 srcRole 分流：暴乱致死 3 秒（6 拍），普通死亡 60 秒（120 拍）。
+        start = self.body("BOTC_DeathChoiceStart")
+        self.assertIn("BOTC_DeathChoiceTicks(srcRole)", start)
+        ticks = self.body("BOTC_DeathChoiceTicks")
+        self.assertIn("srcRole == 181", ticks)
+        self.assertIn("return 6", ticks)
+        self.assertIn("return 120", ticks)
+        # 收尾必须接回暴乱提名倒数。
+        end = self.body("BOTC_DeathChoiceEnd")
+        self.assertIn("BOTC_RiotResumeAfterChoice(q)", end)
+        resume = self.body("BOTC_RiotResumeAfterChoice")
+        self.assertIn("BOTC_RiotPrompt(seat)", resume)
+        self.assertIn("BOTC_RiotChainEnd()", resume)
+        # 死亡公开时两条死亡选择入口都拿到 srcRole，才能分辨暴乱致死。
+        for name in ("BOTC_KlutzCheck", "BOTC_MoonChildCheck"):
+            check = self.body(name)
+            self.assertIn("srcRole", check)
+        self.assertIn("BOTC_KlutzCheck(q, srcRole)", self.body("BOTC_MarkDeath"))
+        self.assertIn("BOTC_MoonChildCheck(q, srcRole)", self.body("BOTC_MarkDeath"))
+        # 旧的暴乱专用呆瓜窗口必须删除干净。
+        self.assertNotIn("g_riotKlutz", self.body("BOTC_RiotTick"))
 
     def test_mayor_can_stop_any_time_from_claim_panel(self) -> None:
         # 声称面板：活着的镇长在暴乱日随时能看到「停止暴乱提名链」。
@@ -715,9 +728,15 @@ class RiotJinxStructureTests(unittest.TestCase):
 
     def test_riot_reset_clears_jinx_wait_states(self) -> None:
         reset = self.body("BOTC_RiotReset")
-        for name in ("g_riotKlutz", "g_riotKlutzArmed", "g_riotKlutzSec", "g_riotKlutzTick",
-                     "g_riotMayorSeat", "g_riotAtheistBy", "g_riotVoteOn"):
+        for name in ("g_riotMayorSeat", "g_riotAtheistBy", "g_riotVoteOn"):
             self.assertIn(name, reset)
+        # 呆瓜 / 月之子改用统一死亡选择流程后，g_riotKlutz* 已删除：
+        # 倒计时状态由 BOTC_DeathChoiceResetAll() 统一清空，不再散落在暴乱重置里。
+        for name in ("g_riotKlutz", "g_riotKlutzArmed", "g_riotKlutzSec", "g_riotKlutzTick"):
+            self.assertNotIn(name, reset)
+        dc_reset = self.body("BOTC_DeathChoiceResetAll")
+        for name in ("g_dcOn[q]", "g_dcSt[q]", "g_dcSec[q]", "g_dcStSeat", "g_dcRiotSeat"):
+            self.assertIn(name, dc_reset)
         # 夜间选人历史 / 失去能力 / 独立夜序夜号不能在这里清（要跨天保留）。
         self.assertNotIn("g_riotTargetNight", reset)
         self.assertNotIn("g_riotJinxLost", reset)

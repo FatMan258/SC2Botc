@@ -136,7 +136,7 @@
     {
       "kind": "custom",
       "id": "riot_jinx_klutz_fast_choice",
-      "notes": "BOTC_RiotNom() 在死亡前若目标满足呆瓜 63（有真能力、未结算、能力有效、不是方古转化）就置 g_riotKlutzArmed；BOTC_KlutzCheck 看到这个标记后不打开普通呆瓜技能面板，只把 g_riotKlutz 指向他并提示。死亡结算后 BOTC_RiotKlutzStart 公告「已死亡」，并开一个独立的 3 秒声明 / 选人窗口（BOTC_RiotTick 优先处理，不跑暴乱提名的 3 秒倒数）；玩家用「死后声称呆瓜 → 点一名存活玩家」完成选择时 BOTC_KlutzPick 在正常胜负结算后调用 BOTC_RiotKlutzEnd(true)，否则 3 秒到点 BOTC_RiotKlutzEnd(false) 按无事发生处理；两种出口都会重新调用 BOTC_RiotPromptStart，重新开始暴乱提名的 3 秒倒数。与普通呆瓜的讨论流程完全分开。"
+      "notes": "暴乱致死不再使用独立的暴乱呆瓜窗口，改走呆瓜 / 月之子统一的死亡选择流程：BOTC_DeathToggle(q, 2, 0, 181) 把 srcRole = 181 带进死亡链，BOTC_KlutzCheck / BOTC_MoonChildCheck 据此调用 BOTC_DeathChoiceStart(q, role, 181)，BOTC_DeathChoiceTicks 返回 6 拍（3 秒，普通死亡为 120 拍 / 60 秒）。BOTC_RiotNom 发现被提名座位的 g_dcOn[q] || g_dcSt[q] 仍为真时只记 g_dcRiotSeat 并 return，不立刻开 3 秒提名倒数；选择结束（本人确认，或超时后 BOTC_DeathChoiceTimeout 转说书人 BOTC_DeathChoiceStConfirm 代选）由 BOTC_DeathChoiceEnd 清状态，并因 g_dcRiotSeat 命中而调用 BOTC_RiotResumeAfterChoice 重新 BOTC_RiotPrompt 开始 3 秒提名倒数；中毒 / 醉酒照常弹窗，只让本次选择结果无效。"
     },
     {
       "kind": "custom",
@@ -199,8 +199,10 @@
       "BOTC_PickChoose",
       "BOTC_VoteDone",
       "BOTC_RiotPromptStart",
-      "BOTC_RiotKlutzStart",
-      "BOTC_RiotKlutzEnd",
+      "BOTC_DeathChoiceStart",
+      "BOTC_DeathChoiceTicks",
+      "BOTC_DeathChoiceEnd",
+      "BOTC_RiotResumeAfterChoice",
       "BOTC_NoOtherOf",
       "BOTC_CanWakeAt",
       "BOTC_KingConditionOK",
@@ -235,10 +237,9 @@
       "g_riotVoteOn",
       "g_riotJinxWake",
       "g_riotJinxLost",
-      "g_riotKlutz",
-      "g_riotKlutzArmed",
-      "g_riotKlutzSec",
-      "g_riotKlutzTick",
+      "g_dcOn",
+      "g_dcSt",
+      "g_dcRiotSeat",
       "g_riotMayorSeat",
       "g_riotAtheistBy",
       "g_sageViaRiot",
@@ -266,10 +267,9 @@
       "g_riotVoteOn",
       "g_riotJinxWake",
       "g_riotJinxLost",
-      "g_riotKlutz",
-      "g_riotKlutzArmed",
-      "g_riotKlutzSec",
-      "g_riotKlutzTick",
+      "g_dcOn",
+      "g_dcSt",
+      "g_dcRiotSeat",
       "g_riotMayorSeat",
       "g_riotAtheistBy",
       "g_sageViaRiot"
@@ -278,16 +278,16 @@
       "BOTC_NomReset() 末尾调用 BOTC_RiotReset()：跨天 / 入夜 / 新局 / 胜负结算时清掉 g_riotDay、g_riotOn、g_riotWait、g_riotAsk、g_riotStPick、g_riotSec、g_riotTick",
       "第三天进入提名环节时 BOTC_RiotDayBegin() 在 BOTC_NomOpen() 开头置 g_riotDay；跨天 / 入夜 / 新局由 BOTC_NomReset() 末尾的 BOTC_RiotReset() 清掉；第三天入夜 BOTC_RiotDuskCheck() 先结算再进入夜晚",
       "第三夜已死爪牙不变身；所有暴乱死亡或第三天入夜后链状态不再复用",
-      "BOTC_ResetGameVars() 新局清空 g_riotTargetLast、g_riotTargetNight[0..13]、g_riotTanukiNight、g_riotTanukiActing[0..13]、g_riotVoteOn、g_riotJinxWake / g_riotJinxLost[0..13]、g_riotKlutz / g_riotKlutzArmed / g_riotKlutzSec / g_riotKlutzTick、g_riotMayorSeat、g_riotAtheistBy、g_sageViaRiot，并把 g_roleTargets[181] / g_roleAct[181] 归零",
+      "BOTC_ResetGameVars() 新局清空 g_riotTargetLast、g_riotTargetNight[0..13]、g_riotTanukiNight、g_riotTanukiActing[0..13]、g_riotVoteOn、g_riotJinxWake / g_riotJinxLost[0..13]、g_riotMayorSeat、g_riotAtheistBy、g_sageViaRiot，并把 g_roleTargets[181] / g_roleAct[181] 归零",
       "换身份时清掉该座位的 g_riotJinxWake / g_riotJinxLost 并调用 BOTC_RiotSpecialSync()；死亡 / 角色变化 / 开局同样重算夜间相克开关",
-      "BOTC_RiotReset() 额外清掉呆瓜窗口、镇长裁定入口与 g_riotVoteOn；夜间选人历史、狸猫独立步骤夜号与失去能力跨天保留，只在换局 / 换身份时清"
+      "BOTC_RiotReset() 额外清掉镇长裁定入口与 g_riotVoteOn；呆瓜 / 月之子的死亡选择倒计时（g_dc*）由 BOTC_DeathChoiceResetAll() 在跨天 / 入夜 / 新局 / 复活时统一清空；夜间选人历史、狸猫独立步骤夜号与失去能力跨天保留，只在换局 / 换身份时清"
     ],
     "integration_notes": [
       "角色详情继续使用 g_tipLine[21286..21334]，g_tipRoleAt[181] = 21286、g_tipRoleN[181] = 49；g_tipAbility / g_tip* 数组长度为 182，覆盖 0..181。",
       "181 仍不登记 g_roleTag，不写 g_boardRole、Rs 随机配板、全员追忆与 token 表，正常配板不可选；g_roleTargets[181] / g_roleAct[181] 只作默认 0 的登记，运行时由 BOTC_RiotSpecialSync() 按相克角色是否在角色列表动态改写，位次不写 g_noAllOther，由 BOTC_NoOtherOf 现算。",
       "手动验收：在「改身份」或【赋予能力】里选暴乱；建议至少保留一名存活爪牙，并让第三天在【进入提名环节】前完成赋值。相克验收需要额外保留 8 / 59 / 80 / 131 / 170 中的至少一位（否则 181 不会获得夜间选择环节）。",
       "相克接入（2026-12-18）：驱魔人 25 / 旅店老板 26 / 僧侣 7 / 士兵 11 / 和尚 161 走 BOTC_RiotNominationJinx（提名并处决 → 善良胜）；祖母 22 走 BOTC_RiotGrandchildJinx（孙子 token 30 死于处决 → 邪恶胜）；镇长 12 走声称面板槽位 50 / BOTC_PickChoose(idx 181) / BOTC_RiotMayorStopByPlayer，另保留 BOTC_RiotMayorAsk 便捷入口；国王 104 走 BOTC_KingConditionOK；无神论者 83 走 BOTC_RiotAtheistAsk + 真实票型 BOTC_VoteDone / BOTC_RiotAtheistVoteDone；狸猫 170 走独立夜序步骤 + BOTC_LimaoSwap；戏子（改）169 走 BOTC_ActorJinxRole 互斥。打更人、巡察、原版戏子不在 g_roleName，标注「角色未实现，暂不适用」，没有机制。",
-      "特定角色互动现状（2026-12-18 补充）：弄臣、茶艺师已接入；呆瓜改为独立的 3 秒声明 / 选人窗口，确认后重新开始暴乱提名倒数；小精灵获得能力沿用通用死亡路径；解谜大师由说书人在【信息】面板手动告知一名存活暴乱；原版戏子 / 巡察 / 打更人未实现。",
+      "特定角色互动现状（2026-12-18 补充）：弄臣、茶艺师已接入；呆瓜 / 月之子被暴乱致死后走统一的死亡选择，窗口缩到 3 秒，选择结束（含超时说书人代选）后接回暴乱提名的 3 秒倒数；小精灵获得能力沿用通用死亡路径；解谜大师由说书人在【信息】面板手动告知一名存活暴乱；原版戏子 / 巡察 / 打更人未实现。",
       "身份图 botc_role181.dds 已入库（源图 assets/source/role_181_riot.png，128×128 未压缩 BGRA32）；夜序图 botc_night181.dds 仍由构建期按角色图兜底派生，不单独入库。"
     ]
   },
@@ -312,7 +312,7 @@
     "镇长相克：BOTC_DeclareOpen 在暴乱日为活着的有效镇长提供槽位 50「停止暴乱提名链」，BOTC_PickChoose 的 idx == 181 调 BOTC_RiotMayorStopByPlayer；任意时刻可停，停止后按 BOTC_RiotLivingCount() == 1 判善良胜、否则邪恶胜。",
     "狸猫相克：BOTC_AutoWakeNext 在狸猫（20）之后插入独立步骤（20 * 10 + 7），置 g_riotTanukiActing；BOTC_SkillConfirmCore 的 r == 181 分支检测该标记，选中太子时 BOTC_LimaoSwap 且不死亡，否则无事发生；位次 14 的四人步骤保持不变。",
     "国王相克：BOTC_KingConditionOK 在暴乱在场且历史至少死过一人时返真，国王每晚按正常流程得知一个存活角色。",
-    "呆瓜相克：暴乱致死时 BOTC_KlutzCheck 只置 g_riotKlutz 不开普通技能面板；BOTC_RiotKlutzStart 公告死亡并开 3 秒声明 / 选人窗口，BOTC_RiotTick 优先处理该窗口；BOTC_KlutzPick 在胜负结算后 BOTC_RiotKlutzEnd(true)，超时 BOTC_RiotKlutzEnd(false) 按无事发生；两种出口都重新 BOTC_RiotPromptStart，重新开始暴乱提名的 3 秒倒数。",
+    "呆瓜 / 月之子相克：暴乱致死时 srcRole = 181 → BOTC_DeathChoiceStart 开 3 秒（6 拍）窗口；BOTC_RiotNom 见到 g_dcOn[q] || g_dcSt[q] 只记 g_dcRiotSeat 并 return，选择结束（本人确认 / 超时说书人代选）后 BOTC_DeathChoiceEnd → BOTC_RiotResumeAfterChoice → BOTC_RiotPrompt 重新开始 3 秒提名倒数；中毒 / 醉酒照常弹窗但结果无效；普通死亡仍是 60 秒窗口。",
     "戏子（改）169 互斥：BOTC_ActorJinxRole 含 181，Conflict / PickConflict / UsedConflict 扫描上限 181，169 与 181 不能同时在场。"
   ]
 }
