@@ -4522,6 +4522,7 @@ void   BOTC_LmDetectNoDemon ();            // 【小怪宝】开局检测：剧�
 void   BOTC_LmGroupChat ();
 void   BOTC_LmCarryOpenPick ();             // 【小怪宝】茶会唤醒时弹窗让说书人选今晚携带者（用户 2026-11-24）
 void   BOTC_LmCarryApply (int t);           // 【小怪宝】确认携带者：134 全场互斥挪给他并私聊告知
+void   BOTC_LmCarryNotice (int seat);       // 【小怪宝】私聊新照看者：开局前只记账，进局后才发
 void   BOTC_LmPartyDissolve ();             // 【小怪宝 / 帽匠】唤醒下一个时自动解散今晚的茶会频道（用户 2026-11-24）
 // 【赏金猎人 · 配板阶段转邪恶】（用户 2026-12-14）：只在随机配板时自动转一次，之后不再补放
 int    BOTC_BountyEvilSeat ();
@@ -22503,6 +22504,16 @@ void BOTC_LmCarryOpenPick () {
     DialogControlSetVisible(g_skillCancel[1], PlayerGroupSingle(g_teller), true);
     DialogControlSetVisible(g_skillNoPick[1], PlayerGroupSingle(g_teller), false);
     BOTC_GrimRender(g_teller);
+}
+
+// 【小怪宝 · 照看者告知】（用户 2026-12-19）：手动打 134、入殓师 / 舞蛇人 / 召唤师接手共用同一句文案。
+//   选板 / 取名阶段私聊频道关闭（BOTC_PmOff），此时只保留记账和 token，不发任何玩家可见信息；
+//   正式开始后如果又切回选板页，同样按频道关闭处理，避免 BOTC_PmStore 降级成公聊。
+void BOTC_LmCarryNotice (int seat) {
+    if (!g_started || BOTC_PmOff()) {
+        return;
+    }
+    BOTC_InfoSeat(seat, "【小怪宝】今晚由你来照看小怪宝。");
 }
 
 // 【小怪宝 · 确认携带者】：134 全场互斥挪给新携带者，g_lmSeat 跟上，并私聊告知他本人。
@@ -46137,6 +46148,7 @@ bool BOTC_MorticianExecTransform (int deadSeat) {
         g_lmSeat = mort;
         BOTC_SeatStateSync();
         BOTC_ChangeRoleMsg(mort, targetRole);
+        BOTC_LmCarryNotice(mort);          // 【小怪宝】接手照看 → 私聊新照看者本人
         BOTC_GrimRender(g_teller);
         BOTC_PmStore(g_teller, "【入殓师 × 小怪宝】照看者 " + BOTC_NameStr(deadSeat) + " 死于处决；入殓师 " + BOTC_NameStr(mort) + " 变为邪恶的「" + g_roleName[targetRole] + "」，并继续照看小怪宝。");
         return true;
@@ -70623,6 +70635,7 @@ bool BOTC_SummonerLmCheck (int target, int role) {
     }
     g_lmOn = true;
     g_lmSeat = target;
+    BOTC_LmCarryNotice(target);        // 【小怪宝】召唤到某人身上 → 私聊他本人
     BOTC_PmStore(g_teller, "【召唤师×小怪宝】" + BOTC_NameStr(target) + " 被召唤为小怪宝，本局切换为小怪宝结算。");
     return true;
 }
@@ -81394,6 +81407,7 @@ if (r == 49) {
                     g_tokOn[(((g_teller * 14) + t) * 256) + 134] = false;
                     g_tokOn[(((g_teller * 14) + p) * 256) + 134] = true;
                     g_lmSeat = p;
+                    BOTC_LmCarryNotice(p);         // 【小怪宝】134 跟着换到新恶魔 → 私聊他本人
                 }
                 g_autoWoke[p] = false;         // 新恶魔：当晚还要按恶魔那一格被唤醒
                 g_testWoke[p] = false;
@@ -111763,7 +111777,11 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
         g_lmOn = true;
         g_lmSeat = seat;
         // 【告诉他今晚照看小怪宝】（用户 2026-10-10）：打上这枚 token 的那一刻私聊他
-        BOTC_InfoSend(seat, "【小怪宝】今晚由你来照看小怪宝。", "小怪宝");
+        // 【开局前只记账、不私聊】（用户 2026-12-19）：选板 / 取名阶段私聊会降级成公聊
+        //   （BOTC_PmOff），这里只保留 token 与 g_lmOn / g_lmSeat 记账；正式开始后再私聊本人。
+        if (g_started && !BOTC_PmOff()) {
+            BOTC_InfoSend(seat, "【小怪宝】今晚由你来照看小怪宝。", "小怪宝");
+        }
         BOTC_SeatStateSync();      // 【「是恶魔（小怪宝）」改真身 → 重算常驻标记】（用户 2026-10-14）
     }
     // 【善良(14) / 邪恶(15)】手动打 / 撤：真身阵营跟着变 → 登记层缓存作废（用户 2026-09-20）

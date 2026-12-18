@@ -4,7 +4,11 @@
 
 ## 2026-12-19
 
+### 角色与机制
+- 【小怪宝（112）· 照看者告知与开局前防泄漏】魔典手动打 token 134「是恶魔（小怪宝）」不再在选板（`g_boardOpen`）/ 取名（`g_introOn`）阶段调用 `BOTC_InfoSend`：私聊频道关闭（`BOTC_PmOff()`）时只写 `g_lmOn` / `g_lmSeat` 和 token，避免 `BOTC_PmStore` 降级成 `BOTC_PubAnnounce` 把带宝信息公聊广播；正式开始且私聊可用后才私聊本人。新增 `BOTC_LmCarryNotice()` 统一「【小怪宝】今晚由你来照看小怪宝。」文案与同一层开局前保护，接入入殓师接手（`BOTC_MorticianExecTransform()`）、舞蛇人交换挪 134（`BOTC_SkillConfirmCore()`）、召唤师召唤（`BOTC_SummonerLmCheck()`）三条路径，新照看者各收到一条私聊。同步 `roles/role_112_lil_monsta.json` 与 `docs/agents/regression.md`。本轮未 build、未实机。
+
 ### 测试与文档
+- 【小怪宝照看者告知】新增 `tools/tests/test_lm_carry_notice.py`（9 条）：开局前 / 选板页打 134 不产生任何玩家可见信息但保留 `g_lmOn` / `g_lmSeat` 记账，进局后私聊本人；`BOTC_LmCarryNotice()` 的开关判定与文案一致性；入殓师、舞蛇人、召唤师三条接手路径各调用一次。本轮未 build、未实机。
 - 【文档 · 大厅侧配置清单】新增 [docs/agents/lobby-config.md](docs/agents/lobby-config.md)：按 `Map → 游戏变体` / `Map → 玩家属性` 两条编辑器路径，列出 `Access`（Unlocked / Locked / Hidden）三值含义，并把玩家侧（每个玩家行的 `Handicap` / `Color` / `Race` 设 `Hidden`，或把 `Color`、`Race` 定死）与游戏属性（`Game Duration` / `Locked Alliances` / `Game Privacy` 设 `Hidden`，游戏速度与延迟同页）逐项写成可勾选清单；模式与队伍没有 `Access`，只保留「真人说书」变体和「说书人 / 玩家」一套布局，并锁定结盟。文中写明队伍 1 的语义不能改（`BOTC_TeamTellerSeat()` 取队伍 1 在座真人中玩家号最小者作说书人，只在 `BOTC_InitMode` 调用一次），这些项不由 `tools/build_map.py` 接管，编辑器改完须另存新基础图再 `inspect` / `build`；`docs/agents/workflow.md` 第 3.3 节增加一条指向本文档。
 
 ## 2026-12-18
