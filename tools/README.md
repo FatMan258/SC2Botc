@@ -128,6 +128,87 @@ tools\botc.cmd build --local-assets "D:\local\my-assets"
 tools\botc.cmd build --no-local-assets
 ```
 
+构建前会先跑一遍图标兜底派生（见下节），派生产物只作为最低优先级素材注入；
+不需要兜底时加 `--no-derived-icons`。
+
+## 图标兜底派生与盘点
+
+角色 148 之后的新角色常常只入库了身份图，缺 85×85 夜序图和 48×48 token 图。
+构建器会在收集素材之前补齐缺的那部分：
+
+- 缺 `botc_night<role>.dds` → 用该角色图派生 85×85、未压缩 BGRA、
+  128 字节标准头、29,028 字节的夜序图。
+- 缺 `botc_tk<token>.dds` → 用对应角色图派生 48×48、未压缩 BGRA、9,344 字节的 token 图。
+- 输出目录 `work/derived_assets/`，不提交、不进 Git LFS；每次构建按同样规则重算。
+
+素材优先级固定为「基础地图 > `assets\game` > `data\local_assets` > 构建期派生 >
+空白/纯文字」，派生只补缺，绝不用派生文件覆盖专用素材。
+
+角色图来源优先 `assets\source\role_<id>_*.png`（保持透明背景、等比缩放、不拉伸，
+多余部分留透明边），没有原图再解码 `assets\game\botc_role<id>.dds`（支持未压缩 32 位
+BGRA 与 DXT1/DXT5，仓库里的角色图是 256×256 DXT5）。
+
+token 图按脚本 `g_tokIcon` / `g_tokRole` 映射到角色，不按文件名后缀猜：
+`g_tokRole[177] = 167`（梼杌）、`g_tokRole[220] = 177`（天使）、
+`g_tokRole[222/223] = 178`（革命者）这类后缀与角色号错位的槽位必须读表配对。
+通用 / 空图标 token（10、18、22、176、212、224 等 `g_tokRole = -1` 或图标为空）跳过；
+173 / 175 固定映射到 130，不生成独立素材；143..146 占位跳过；
+301..500 自定义角色沿用基底图；501..1000 没有定义，跳过。
+
+单独盘点（默认只读，不写文件）：
+
+```powershell
+tools\botc.cmd icons
+py -3 tools\botc.py icons --apply
+py -3 tools\botc.py icons --apply --out work\derived_assets
+```
+
+`icons` 会按角色图 / 夜序图 / token 图分组打印「专用素材 / 已派生 / 可由兜底派生 /
+源图不可用 / 无法判定 / 缺失且不可派生」的数量与明细；加 `--apply` 才写文件，
+并逐条打印生成与跳过清单。基础地图读不出来（例如只拿到 Git LFS 指针文件）时，
+地图内资源按「无法判定」处理，不误报缺失。
+
+### DXT5 / BC3 压缩（可选，默认关闭）
+
+默认派生是未压缩 BGRA（夜序 29,028 / token 9,344 字节）。需要压缩时显式开启：
+
+```powershell
+py -3 tools\botc.py icons --compress                 # 输出到 work\derived_assets\dxt5
+tools\botc.cmd build --compress-icons                # 构建期派生直接用 DXT5
+```
+
+- 压缩入参是同一张角色图，缩放规则与默认派生一致（等比 contain、透明留边）。
+- 逐文件报告：角色图来源与字节数、目标尺寸、未压缩 → 压缩字节数、节省比例、
+  透明边缘风险（半透明像素数、跨透明边界的块数；DXT5 的 alpha 只有 8 级，
+  跨界块可能出现深色描边）。
+- `icons --compress` 只写 `<out>\dxt5\` 子目录，不替换默认未压缩派生；
+  专用素材（基础地图 / `assets\game` / `local_assets`）一律不动。
+- 当前检出没有真实 LFS 素材，实跑会显示 0 个可压缩项；编码器本身由合成测试覆盖
+  （头、长度、回读、透明边）。
+
+### 复用角色图（可选，默认关闭）
+
+派生需要能解码角色图。角色图只有无法解码的 DDS、或者你不想再生成缩放版时，
+可以把角色图原样复制成夜序 / token 素材：
+
+```powershell
+py -3 tools\botc.py icons --reuse-role-image          # 输出到 work\derived_assets\reuse
+tools\botc.cmd build --reuse-role-icons
+```
+
+- 优先级：专用素材 > 等比派生（默认）> 复用角色图（仅派生不可用时）> 空白/纯文字；
+  能派生的图标不会被复用覆盖，专用素材永远不动。
+- 画质风险：SC2 图片控件只裁剪不缩放，256×256 角色图塞进 85×85 / 48×48 控件
+  只会显示中心一小块（85 约保留 11%、48 约保留 4% 画面），并且没有 mipmap，
+  缩小时可能发虚。因此默认关闭，只作应急兜底。
+
+### 构建期图片校验
+
+构建收集素材时会逐个校验 `.dds` / `.png` 的 magic 与头部：LFS 指针文件
+（约 130 字节文本）、0 字节空文件、非法或截断的 DDS、缺少 IHDR 的 PNG
+都会让构建直接失败，并给出文件与修复方式（先 `git lfs pull`，仍失败就重新导出）。
+这样「指针文件被当图片打进地图却不报错」的缺口不会再把空白图标带进包内。
+
 ## 黑名单
 
 黑名单句柄列表直接维护在主脚本 `scripts/BOTC.galaxy` 的 `BOTC_Init()` 末尾：
@@ -197,7 +278,11 @@ tools\botc.cmd design compile roles\role_dsl.example.json --out role_plan.md
 - 专属死亡 token。
 - 固定板子中的登记情况。
 - 规格里声明的必备函数和实现符号。
-- 角色图标是否存在于当前地图包。
+- 规格 `artwork` 声明的角色图 / 夜序图 / token 图：存在性、DDS 头与尺寸、字节数。
+  结论分三种——「有专用素材」（尺寸 / 格式 / 字节数不符才报 error）、
+  「可由兜底派生」（只 warning，构建时会自动补）、「确实缺失且不可派生」（error；
+  规格在 `artwork.source` / `prompt` 里写明「尚未提供 / 未入库 / 待补 / TODO」时降为 warning）。
+  没有 `artwork` 字段的老规格照旧不检查，`--map` 不可用时地图内资源按无法判定处理。
 
 规格文件是验收契约，不是自动生成角色逻辑的魔法文件。复杂能力仍应人工实现，再通过审核。
 

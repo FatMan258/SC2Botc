@@ -6,7 +6,16 @@ import re
 from pathlib import Path
 
 from botc_config import ROLE_SPEC_DIR, SCRIPT_PATH, require_file
-from stormlib_mpq import MPQArchive
+from icon_assets import (
+    AssetIndex,
+    IconItem,
+    build_asset_index,
+    is_lfs_pointer,
+    note_once,
+    parse_token_roles,
+    resolve_item,
+    verify_asset,
+)
 
 
 TEAM_CODES = {
@@ -158,28 +167,95 @@ def _assignment(script: str, field: str, index: int) -> str | None:
     return values[-1] if values else None
 
 
-def _resource_names(map_path: Path | None) -> set[str]:
-    if not map_path:
-        return set()
-    with MPQArchive(map_path, writable=False) as archive:
-        return {name.replace("/", "\\").lower() for name in archive.listfile()}
+# 规格在 artwork.source / prompt 里明确写明素材待补时，缺图只报 warning，
+# 不让「179..181 图标尚未入库」这类已知状态把 role audit 的整体门禁打红。
+PENDING_ARTWORK_MARKERS = ("尚未提供", "未入库", "待补", "TODO")
 
 
-def _try_resource_names(
-    map_path: Path | None, warnings: list[str]
-) -> set[str]:
-    """地图缺失或 StormLib 不可用时跳过资源核对，而不是中断整次审计。"""
-    if not map_path:
-        warnings.append("未提供 --map，跳过地图资源核对")
-        return set()
-    try:
-        names = _resource_names(map_path)
-    except Exception as error:  # noqa: BLE001 - 环境差异需要降级而不是崩溃
-        warnings.append(f"无法读取地图资源（{error}），跳过资源核对")
-        return set()
-    if not names:
-        warnings.append("地图内没有可用资源清单，跳过资源核对")
-    return names
+def _declares_pending_artwork(artwork: dict) -> bool:
+    text = " ".join(
+        str(artwork.get(key) or "") for key in ("source", "prompt")
+    )
+    return any(marker in text for marker in PENDING_ARTWORK_MARKERS)
+
+
+def _audit_artwork(
+    index: int,
+    spec: dict,
+    assets: AssetIndex,
+    token_roles: dict[str, frozenset[int]],
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    """按规格 artwork 核对角色图 / 夜序图 / token 图。
+
+    结论三分：有专用素材（并核尺寸 / 格式 / 字节数）、可由兜底派生（只告警）、
+    确实缺失且不可派生（error，规格注明待补时降为 warning）。
+    """
+    artwork = spec.get("artwork")
+    if not isinstance(artwork, dict):
+        return
+    pending = _declares_pending_artwork(artwork)
+    targets: list[tuple[str, str, tuple[int, ...], str]] = []
+    role_icon = artwork.get("role_icon")
+    if role_icon:
+        targets.append(("角色图", str(role_icon), (index,), "role"))
+    night_icon = artwork.get("night_icon")
+    if night_icon:
+        targets.append(("夜序图", str(night_icon), (index,), "night"))
+    token_icons = artwork.get("token_icons") or []
+    if isinstance(token_icons, list):
+        for name in token_icons:
+            if not name:
+                continue
+            member = str(name)
+            targets.append(
+                (
+                    "token 图",
+                    member,
+                    token_roles.get(member.lower(), ()),
+                    "token",
+                )
+            )
+
+    for label, member, roles, kind in targets:
+        item = IconItem(kind=kind, member=member, roles=roles)
+        status, detail = resolve_item(item, assets)
+        if status in {"dedicated", "derived"}:
+            located = assets.locate(member)
+            path = located[1] if located else None
+            if path is None:
+                continue  # 基础地图内成员：构建后由 inspect 核对
+            if is_lfs_pointer(path):
+                note_once(
+                    assets,
+                    "lfs-tracked",
+                    "assets/game 等目录存在 Git LFS 指针（未拉取真实素材），"
+                    "本轮跳过图标尺寸 / 格式 / 字节数核验",
+                    warnings,
+                )
+                continue
+            for problem in verify_asset(member, path, kind):
+                errors.append(f"{label}：{problem}")
+        elif status == "derivable":
+            warnings.append(
+                f"{label} {member} 缺失，构建期会用角色图兜底派生（{detail}）"
+            )
+        elif status == "blocked":
+            note_once(
+                assets,
+                "lfs-source",
+                f"{label} {member} 的角色源图是 Git LFS 指针（未拉取真实素材），"
+                "兜底派生暂不生成",
+                warnings,
+            )
+        elif status == "missing":
+            message = f"{label} {member} 缺失且不可兜底派生（{detail}）"
+            if pending:
+                warnings.append(message + "；规格 artwork.source 已注明素材待补")
+            else:
+                errors.append(message)
+        # derived / unknown / skipped：无需处理
 
 
 def audit_spec(
@@ -187,6 +263,8 @@ def audit_spec(
     script_path: Path,
     map_path: Path | None,
     resources: set[str] | None = None,
+    assets: AssetIndex | None = None,
+    token_roles: dict[str, frozenset[int]] | None = None,
 ) -> tuple[list[str], list[str]]:
     spec_path = require_file(Path(spec_path), "角色规格")
     script_path = require_file(Path(script_path), "Galaxy 脚本")
@@ -201,6 +279,10 @@ def audit_spec(
     target_count = int(spec.get("target_count", 0))
     errors: list[str] = []
     warnings: list[str] = []
+    if assets is None:
+        assets = build_asset_index(map_path, warnings)
+    if resources is None:
+        resources = assets.base_members or set()
 
     init_body = _grim_init_body(script) or script
 
@@ -364,8 +446,6 @@ def audit_spec(
         if symbol not in script:
             errors.append(f"缺少实现符号：{symbol}")
 
-    if resources is None:
-        resources = _try_resource_names(map_path, warnings)
     if resources:
         for key, value in spec.get("resources", {}).items():
             values = value if isinstance(value, list) else [value]
@@ -374,6 +454,12 @@ def audit_spec(
                     continue
                 if resource.replace("/", "\\").lower() not in resources:
                     warnings.append(f"地图内未找到资源：{resource}")
+
+    if token_roles is None:
+        token_roles = parse_token_roles(script)
+    _audit_artwork(
+        index, spec, assets, token_roles, errors, warnings
+    )
 
     if index >= 148:
         match = re.search(r"string\[(\d+)\]\s+g_roleName", script)
@@ -457,7 +543,8 @@ def audit_all(spec_dir: Path, script_path: Path, map_path: Path | None) -> int:
         print(f"ERROR : 目录内没有角色规格：{spec_dir}")
         return 1
     resource_warnings: list[str] = []
-    resources = _try_resource_names(map_path, resource_warnings)
+    assets = build_asset_index(map_path, resource_warnings)
+    resources = assets.base_members or set()
     for warning in resource_warnings:
         print(f"WARN  {warning}")
     total_errors = 0
@@ -465,6 +552,7 @@ def audit_all(spec_dir: Path, script_path: Path, map_path: Path | None) -> int:
     script_text = require_file(Path(script_path), "Galaxy 脚本").read_text(
         encoding="utf-8-sig"
     )
+    token_roles = parse_token_roles(script_text)
     table_errors, table_warnings = check_night_order_tables(script_text)
     total_errors += len(table_errors)
     total_warnings += len(table_warnings)
@@ -473,7 +561,14 @@ def audit_all(spec_dir: Path, script_path: Path, map_path: Path | None) -> int:
     for warning in table_warnings:
         print(f"WARN  夜序表: {warning}")
     for path in specs:
-        errors, warnings = audit_spec(path, script_path, map_path, resources)
+        errors, warnings = audit_spec(
+            path,
+            script_path,
+            map_path,
+            resources,
+            assets=assets,
+            token_roles=token_roles,
+        )
         total_errors += len(errors)
         total_warnings += len(warnings)
         for error in errors:

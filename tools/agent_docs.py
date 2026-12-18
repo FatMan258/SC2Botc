@@ -45,6 +45,7 @@ SUPPORTED_COMMANDS = (
     "test",
     "role",
     "design",
+    "icons",
     "index",
     "agents",
 )

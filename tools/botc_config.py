@@ -26,6 +26,12 @@ TRACKED_ASSETS_DIR = Path(
         "BOTC_TRACKED_ASSETS", str(PROJECT_ROOT / "assets" / "game")
     )
 )
+# 构建期派生的兜底图标（不提交、不进 LFS），只作为最低优先级素材。
+DERIVED_ASSETS_DIR = Path(
+    os.environ.get(
+        "BOTC_DERIVED_ASSETS", str(BUILD_DIR / "derived_assets")
+    )
+)
 ROLE_SPEC_DIR = PROJECT_ROOT / "roles"
 STORM_DLL = TOOL_ROOT / "vendor" / "StormLib.dll"
 
