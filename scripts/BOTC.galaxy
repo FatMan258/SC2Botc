@@ -111557,6 +111557,7 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
     int newA;
     int cogK;
     int cogR;
+    string s;
     // 【即将被处决（军团）119】：说书人不能通过面板、圆桌或伪造魔典手动增删；
     //   自动结算直接维护 g_tokOn，不经过这个入口。
     if (t == 222 || (ob == g_teller && t == 119)) {
@@ -111595,6 +111596,25 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
     }
     // 【说书人那一格不允许手动打 token】（用户 2026-11-12）：那一格只显示系统自动放的标记。
     if (seat < 2 || seat > 13) {
+        return;
+    }
+    // 【正式开局前禁止放小怪宝标记】（用户 2026-12-19）：134「是恶魔（小怪宝）」必须先有正式对局；
+    //   正式开局前、以及局中切回选板 / 取名页（私聊频道关闭）一律直接拒绝，不写 token、不改 g_lmSeat。
+    //   这两类页面的私聊会降级成公聊，所以提示只给说书人本人的提示条，不进任何玩家可见通道。
+    if (ob == g_teller && t == 134 && !g_tokOn[(((ob * 14) + seat) * 256) + 134]
+            && (!g_started || BOTC_PmOff())) {
+        if (!g_started) {
+            s = "【小怪宝】正式开局前不能放小怪宝标记。";
+        }
+        else {
+            s = "【小怪宝】选板 / 取名阶段不能放小怪宝标记。";
+        }
+        if (BOTC_PmOff()) {
+            UIDisplayMessage(PlayerGroupSingle(g_teller), c_messageAreaSubtitle, BOTC_SysSubText(s));
+        }
+        else {
+            BOTC_PmStore(g_teller, s);
+        }
         return;
     }
     if (ob == g_teller && t == 223) {
@@ -111777,11 +111797,8 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
         g_lmOn = true;
         g_lmSeat = seat;
         // 【告诉他今晚照看小怪宝】（用户 2026-10-10）：打上这枚 token 的那一刻私聊他
-        // 【开局前只记账、不私聊】（用户 2026-12-19）：选板 / 取名阶段私聊会降级成公聊
-        //   （BOTC_PmOff），这里只保留 token 与 g_lmOn / g_lmSeat 记账；正式开始后再私聊本人。
-        if (g_started && !BOTC_PmOff()) {
-            BOTC_InfoSend(seat, "【小怪宝】今晚由你来照看小怪宝。", "小怪宝");
-        }
+        //   （正式开局前 / 选板取名阶段已在 BOTC_TokToggleAt 入口直接拒绝，走到这里私聊频道一定可用）
+        BOTC_InfoSend(seat, "【小怪宝】今晚由你来照看小怪宝。", "小怪宝");
         BOTC_SeatStateSync();      // 【「是恶魔（小怪宝）」改真身 → 重算常驻标记】（用户 2026-10-14）
     }
     // 【善良(14) / 邪恶(15)】手动打 / 撤：真身阵营跟着变 → 登记层缓存作废（用户 2026-09-20）
