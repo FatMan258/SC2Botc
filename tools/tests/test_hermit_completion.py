@@ -136,7 +136,7 @@ class HermitResidualScanTests(unittest.TestCase):
 
     def test_cannibal_auto_gain(self) -> None:
         self.assertIn(
-            "if (((role >= 0 && role <= 172) || role == 174) && "
+            "if (((role >= 0 && role <= 172) || role == 174 || role == 179) && "
             "role != BOTC_SeatRealRole(q)",
             self.script,
         )
