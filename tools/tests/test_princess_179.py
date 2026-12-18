@@ -1,11 +1,12 @@
-"""公主（179）「没有死亡」回归检查（2026-12-18）。
+"""公主（179）「没有死亡」回归检查（2026-12-18，规则复核同日更新）。
 
 覆盖：
-  1. 首个白天「公主本人提名 + 被提名者当天被处决」才记账；
-  2. 非首个白天 / 非本人提名 / 未被提名 / 已触发 / 公主死亡 / 重复处决都不触发；
-  3. 公主中毒 / 醉酒时不放置 token，当晚照常击杀；
+  1. 首个白天「公主本人提名 + 该玩家被处决」才记账，条件只认提名者、不看死因；
+  2. 非首个白天 / 非本人提名 / 已触发 / 公主死亡 / 重复处决都不触发；
+  3. 白天不判中毒 / 醉酒：处决当场照样记账并放 228，夜晚由 BOTC_PrincessNoKillNow 判定；
   4. token 228 只放在恶魔角色标记旁，黎明 / 公主死亡时移除；
-  5. 恶魔击杀统一通道与 BOTC_DeathBlocker 的兜底接线。
+  5. 恶魔击杀统一通道与 BOTC_DeathBlocker 的兜底接线；
+  6. 食人族吃到 179 与「中途获得重算首个白天」的接线。
 
 helper 函数体用 galaxy_lite 解释执行，直接跑脚本里的真实代码；接线类条目做源码结构断言。
 """
@@ -64,36 +65,40 @@ def tok(seat: int, token: int = PRINCESS_TOK) -> int:
 
 
 def base_scope() -> dict:
+    seat_on = Array(14, "g_seatOn")
+    for i in range(2, 14):
+        seat_on.set(i, True)
     return {
         "g_teller": TELLER,
         "g_tokOn": Array(TOKEN_SLOTS, "g_tokOn"),
-        "g_nomFromOf": Array(14, "g_nomFromOf"),
-        "g_nomTargeted": Array(14, "g_nomTargeted"),
+        "g_seatOn": seat_on,
         "g_seatFirstDay": Array(14, "g_seatFirstDay"),
         "g_princessDone": Array(14, "g_princessDone"),
         "g_princessNight": Array(14, "g_princessNight"),
+        "g_princessNom": Array(14, "g_princessNom"),
         "g_princessNoKill": 0,
+        "g_princessSettled": 0,
         "g_dayNum": 1,
         "g_execUsedToday": False,
         "g_nightNum": 2,
+        "g_isNight": False,
     }
 
 
 def base_funcs(**overrides):
-    """默认公主能力生效、座位 3 是公主、座位 5 是今天的被提名者。"""
+    """默认公主能力生效、座位 3 是公主、座位 5 是今天的被处决者。"""
     demon_seats = set(overrides.pop("demon_seats", {4}))
     working = overrides.pop("working", {3})
     abilities = overrides.pop("abilities", {3})
     dead = overrides.pop("dead", set())
     calls = {
-        "info": [],
         "pm": [],
         "period": [],
         "mark": 0,
         "clear": 0,
         "trig": [],
         "poison": 0,
-        "announce": 0,
+        "note": 0,
     }
 
     def has_ability(q, role):
@@ -111,7 +116,6 @@ def base_funcs(**overrides):
         "BOTC_SeatDead": seat_dead,
         "BOTC_IsDemonSeat": lambda q: q in demon_seats,
         "BOTC_NameStr": lambda q: f"{q}号",
-        "BOTC_InfoSeat": lambda q, s: calls["info"].append((q, s)),
         "BOTC_PmStore": lambda p, s: calls["pm"].append((p, s)),
         "BOTC_PeriodRecord": lambda s: calls["period"].append(s),
         "BOTC_PeriodStr": lambda: "第 1 天",
@@ -119,8 +123,8 @@ def base_funcs(**overrides):
         "BOTC_PrincessMarkDemons": lambda: calls.__setitem__("mark", calls["mark"] + 1),
         "BOTC_PrincessClearTok": lambda: calls.__setitem__("clear", calls["clear"] + 1),
         "BOTC_PrincessTrig": lambda p: calls["trig"].append(p),
-        "BOTC_PrincessPoisonNote": lambda p, s: calls.__setitem__("poison", calls["poison"] + 1),
-        "BOTC_PrincessAnnounce": lambda p, s: calls.__setitem__("announce", calls["announce"] + 1),
+        "BOTC_PrincessPoisonNote": lambda p: calls.__setitem__("poison", calls["poison"] + 1),
+        "BOTC_PrincessNote": lambda p, s: calls.__setitem__("note", calls["note"] + 1),
         "BOTC_PrincessGoneNote": lambda q: None,
     }
     funcs.update(overrides)
@@ -143,8 +147,7 @@ class PrincessExecCheckTests(unittest.TestCase):
 
     def test_first_day_princess_nomination_and_execution_triggers(self) -> None:
         scope = base_scope()
-        scope["g_nomFromOf"].set(5, 3)
-        scope["g_nomTargeted"].set(5, True)
+        scope["g_princessNom"].set(3, 5)
         scope["g_seatFirstDay"].set(3, 1)
         funcs, calls = base_funcs()
         self.assertTrue(self.run_check(scope, funcs, real_trig=True))
@@ -152,34 +155,22 @@ class PrincessExecCheckTests(unittest.TestCase):
         self.assertEqual(scope["g_princessNight"].get(3), 2)
         self.assertEqual(scope["g_princessNoKill"], 2)
         self.assertEqual(calls["mark"], 1)
-        self.assertEqual(calls["announce"], 1)
+        self.assertEqual(calls["note"], 1)
         self.assertEqual(calls["poison"], 0)
 
-    def test_not_princess_nomination_does_not_trigger(self) -> None:
+    def test_execution_nominated_by_someone_else_does_not_trigger(self) -> None:
         scope = base_scope()
-        scope["g_nomFromOf"].set(5, 6)
-        scope["g_nomTargeted"].set(5, True)
-        scope["g_seatFirstDay"].set(6, 1)
-        funcs, calls = base_funcs(abilities={6})
-        self.assertFalse(self.run_check(scope, funcs))
-        self.assertFalse(scope["g_princessDone"].get(6))
+        scope["g_seatFirstDay"].set(3, 1)
+        funcs, calls = base_funcs()
+        self.assertFalse(self.run_check(scope, funcs, real_trig=True))
+        self.assertFalse(scope["g_princessDone"].get(3))
         self.assertEqual(scope["g_princessNoKill"], 0)
         self.assertEqual(calls["mark"], 0)
-
-    def test_unnominated_seat_does_not_trigger(self) -> None:
-        scope = base_scope()
-        scope["g_nomFromOf"].set(5, 3)
-        scope["g_nomTargeted"].set(5, False)
-        scope["g_seatFirstDay"].set(3, 1)
-        funcs, _ = base_funcs()
-        self.assertFalse(self.run_check(scope, funcs))
-        self.assertEqual(scope["g_princessNoKill"], 0)
 
     def test_second_day_does_not_trigger(self) -> None:
         scope = base_scope()
         scope["g_dayNum"] = 2
-        scope["g_nomFromOf"].set(5, 3)
-        scope["g_nomTargeted"].set(5, True)
+        scope["g_princessNom"].set(3, 5)
         scope["g_seatFirstDay"].set(3, 1)
         funcs, _ = base_funcs()
         self.assertFalse(self.run_check(scope, funcs))
@@ -187,8 +178,7 @@ class PrincessExecCheckTests(unittest.TestCase):
 
     def test_once_per_game_guard(self) -> None:
         scope = base_scope()
-        scope["g_nomFromOf"].set(5, 3)
-        scope["g_nomTargeted"].set(5, True)
+        scope["g_princessNom"].set(3, 5)
         scope["g_seatFirstDay"].set(3, 1)
         scope["g_princessDone"].set(3, True)
         funcs, calls = base_funcs()
@@ -197,8 +187,7 @@ class PrincessExecCheckTests(unittest.TestCase):
 
     def test_dead_princess_does_not_trigger(self) -> None:
         scope = base_scope()
-        scope["g_nomFromOf"].set(5, 3)
-        scope["g_nomTargeted"].set(5, True)
+        scope["g_princessNom"].set(3, 5)
         scope["g_seatFirstDay"].set(3, 1)
         funcs, _ = base_funcs(dead={3})
         self.assertFalse(self.run_check(scope, funcs))
@@ -207,27 +196,134 @@ class PrincessExecCheckTests(unittest.TestCase):
     def test_duplicate_execution_click_does_not_trigger(self) -> None:
         scope = base_scope()
         scope["g_execUsedToday"] = True
-        scope["g_nomFromOf"].set(5, 3)
-        scope["g_nomTargeted"].set(5, True)
+        scope["g_princessNom"].set(3, 5)
         scope["g_seatFirstDay"].set(3, 1)
         funcs, _ = base_funcs()
         self.assertFalse(self.run_check(scope, funcs))
         self.assertEqual(scope["g_princessNoKill"], 0)
 
-    def test_poisoned_or_drunk_princess_places_no_token(self) -> None:
+    def test_day_impairment_does_not_block_trigger(self) -> None:
+        """白天中毒 / 醉酒不在这里判：照样记账放 228，留到当晚结算。"""
         scope = base_scope()
-        scope["g_nomFromOf"].set(5, 3)
-        scope["g_nomTargeted"].set(5, True)
+        scope["g_princessNom"].set(3, 5)
         scope["g_seatFirstDay"].set(3, 1)
         funcs, calls = base_funcs(working=set())
-        self.assertFalse(self.run_check(scope, funcs))
-        self.assertFalse(scope["g_princessDone"].get(3))
-        self.assertEqual(scope["g_princessNight"].get(3), 0)
-        self.assertEqual(scope["g_princessNoKill"], 0)
-        self.assertEqual(calls["mark"], 0)
+        self.assertTrue(self.run_check(scope, funcs, real_trig=True))
+        self.assertTrue(scope["g_princessDone"].get(3))
+        self.assertEqual(scope["g_princessNoKill"], 2)
+        self.assertEqual(calls["mark"], 1)
+        self.assertEqual(calls["poison"], 0)
+        self.assertEqual(calls["note"], 1)
+
+    def test_immune_or_corpse_execution_still_triggers(self) -> None:
+        """被处决者被免死挡下 / 已经是尸体同样算「被处决」。"""
+        scope = base_scope()
+        scope["g_princessNom"].set(3, 5)
+        scope["g_seatFirstDay"].set(3, 1)
+        funcs, _ = base_funcs(dead={5})
+        self.assertTrue(self.run_check(scope, funcs, real_trig=True))
+        self.assertEqual(scope["g_princessNoKill"], 2)
+
+
+class PrincessNoKillNowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.body = function_body("BOTC_PrincessNoKillNow")
+
+    def run_now(self, scope, funcs):
+        return bool(run_function_body(self.body, scope, funcs))
+
+    def night_scope(self):
+        scope = base_scope()
+        scope["g_princessNoKill"] = 2
+        scope["g_princessNight"].set(3, 2)
+        scope["g_nightNum"] = 2
+        scope["g_isNight"] = True
+        return scope
+
+    def test_sober_at_night_blocks(self) -> None:
+        scope = self.night_scope()
+        funcs, calls = base_funcs()
+        self.assertTrue(self.run_now(scope, funcs))
+        self.assertEqual(calls["poison"], 0)
+        self.assertEqual(calls["clear"], 0)
+
+    def test_drunk_at_night_does_not_block(self) -> None:
+        scope = self.night_scope()
+        funcs, calls = base_funcs(working=set())
+        self.assertFalse(self.run_now(scope, funcs))
         self.assertEqual(calls["poison"], 1)
-        self.assertEqual(calls["announce"], 0)
-        self.assertEqual(calls["trig"], [])
+        self.assertEqual(calls["clear"], 1)
+        self.assertEqual(scope["g_princessSettled"], 2)
+
+    def test_other_night_does_not_block(self) -> None:
+        scope = self.night_scope()
+        scope["g_nightNum"] = 3
+        funcs, _ = base_funcs()
+        self.assertFalse(self.run_now(scope, funcs))
+
+    def test_dead_princess_does_not_block(self) -> None:
+        scope = self.night_scope()
+        funcs, calls = base_funcs(dead={3})
+        self.assertFalse(self.run_now(scope, funcs))
+        self.assertEqual(calls["clear"], 1)
+
+
+class PrincessNomHookTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.body = function_body("BOTC_PrincessNomHook")
+
+    def run_hook(self, scope, funcs, p=3, q=5):
+        scope["p"] = p
+        scope["q"] = q
+        run_function_body(self.body, scope, funcs)
+
+    def test_records_nomination_on_first_day(self) -> None:
+        scope = base_scope()
+        scope["g_seatFirstDay"].set(3, 1)
+        funcs, _ = base_funcs()
+        self.run_hook(scope, funcs)
+        self.assertEqual(scope["g_princessNom"].get(3), 5)
+
+    def test_ignores_other_days(self) -> None:
+        scope = base_scope()
+        scope["g_dayNum"] = 2
+        scope["g_seatFirstDay"].set(3, 1)
+        funcs, _ = base_funcs()
+        self.run_hook(scope, funcs)
+        self.assertEqual(scope["g_princessNom"].get(3), 0)
+
+    def test_ignores_non_princess_nominator(self) -> None:
+        scope = base_scope()
+        funcs, _ = base_funcs(abilities=set())
+        self.run_hook(scope, funcs)
+        self.assertEqual(scope["g_princessNom"].get(3), 0)
+
+
+class PrincessCannibalTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.clean = clean_source().replace("\r\n", "\n")
+
+    def test_night_now_follows_day_and_night(self) -> None:
+        body = function_body("BOTC_PrincessNightNow")
+        scope = base_scope()
+        funcs, _ = base_funcs()
+        self.assertEqual(run_function_body(body, scope, funcs), 2)   # 白天 1 → 第 2 夜
+        scope["g_isNight"] = True
+        scope["g_nightNum"] = 3
+        self.assertEqual(run_function_body(body, scope, funcs), 3)   # 夜里取当前夜
+
+    def test_cannibal_gains_princess_blocks_same_night(self) -> None:
+        """函数体带中文私聊，galaxy_lite 不能执行；这里按结构锁定关键语句。"""
+        body = function_body("BOTC_PrincessCannTrig").replace("\r\n", "\n")
+        self.assertIn("n = BOTC_PrincessNightNow();", body)
+        self.assertIn("g_princessDone[q] = true;", body)
+        self.assertIn("g_princessNight[q] = n;", body)
+        self.assertIn("g_princessNoKill = n;", body)
+        self.assertIn("BOTC_PrincessMarkDemons();", body)
+        self.assertNotIn("BOTC_InfoSeat", body)
 
 
 class PrincessTokenTests(unittest.TestCase):
@@ -301,16 +397,20 @@ class PrincessWiringTests(unittest.TestCase):
             "公主记账必须早于恐惧之灵 / 尸体 / 免死等提前返回",
         )
 
+    def test_nomination_records_princess_nominee(self) -> None:
+        self.assertIn("BOTC_PrincessNomHook(p, q);", self._body("BOTC_NomPick"))
+
     def test_demon_strike_checks_princess_before_hag(self) -> None:
         body = self._body("BOTC_DemonStrike")
-        self.assertIn("g_princessNoKill == g_nightNum", body)
+        self.assertIn("BOTC_PrincessNoKillNow()", body)
+        self.assertNotIn("g_princessNoKill == g_nightNum", body)
         self.assertLess(
-            body.index("g_princessNoKill == g_nightNum"),
+            body.index("BOTC_PrincessNoKillNow()"),
             body.index("g_hagNoDemonKill"),
             "公主必须在麻脸巫婆候选收集之前拦截",
         )
         self.assertLess(
-            body.index("g_princessNoKill == g_nightNum"),
+            body.index("BOTC_PrincessNoKillNow()"),
             body.index("g_demonTar = q;"),
             "公主拦截分支仍要记下真恶魔今晚的第一个目标",
         )
@@ -322,9 +422,9 @@ class PrincessWiringTests(unittest.TestCase):
 
     def test_death_blocker_has_princess_fallback(self) -> None:
         body = self._body("BOTC_DeathBlocker")
-        self.assertIn("g_princessNoKill", body)
+        self.assertIn("BOTC_PrincessNoKillNow()", body)
         self.assertLess(
-            body.index("g_princessNoKill"),
+            body.index("BOTC_PrincessNoKillNow()"),
             body.index("if (ignoreProtect)"),
             "公主兜底必须早于穿透判断",
         )
@@ -333,6 +433,18 @@ class PrincessWiringTests(unittest.TestCase):
         body = self._body("BOTC_DawnFunc")
         self.assertIn("BOTC_PrincessDawnClear();", body)
         self.assertIn("BOTC_PrincessDawnClear();", self._body("BOTC_DawnResolveCore"))
+
+    def test_no_player_notification(self) -> None:
+        body = self._body("BOTC_PrincessNote")
+        self.assertNotIn("BOTC_InfoSeat", body)
+        self.assertNotIn("BOTC_InfoSeat", self._body("BOTC_PrincessExecCheck"))
+
+    def test_cannibal_jinx_wired(self) -> None:
+        attach = self._body("BOTC_AttachGrant")
+        self.assertIn("if (cann && role == 179)", attach)
+        self.assertIn("BOTC_PrincessCannTrig(q);", attach)
+        self.assertIn("g_grantRoleSel - 1 == 179", self._body("BOTC_GrantApply"))
+        self.assertIn("role == 179", self._body("BOTC_PreGrantStep"))
 
     def test_token_228_is_not_lost_ability_224(self) -> None:
         self.assertIn('g_tokName[228] = "没有死亡（公主）"', self.text)
@@ -356,10 +468,13 @@ class PrincessWiringTests(unittest.TestCase):
         body = self._body("BOTC_RestoreOneShot")
         self.assertIn("g_princessDone[q] = false;", body)
         self.assertIn("g_princessNight[q] = 0;", body)
+        self.assertIn("g_princessNom[q] = 0;", body)
 
     def test_first_day_state_wired(self) -> None:
         self.assertIn("g_seatFirstDay[i] = 1;", self._body("BOTC_GameStartGo"))
-        self.assertIn("g_seatFirstDay", self._body("BOTC_SwapPerSeatRuntime"))
+        swap = self._body("BOTC_SwapPerSeatRuntime")
+        self.assertIn("g_seatFirstDay", swap)
+        self.assertIn("g_princessNom", swap)
         set_role = self._body("BOTC_SetSeatRole")
         self.assertIn("roleIdx == 179", set_role)
         self.assertIn("BOTC_SetSeatFirstDayNow(seat);", set_role)
@@ -367,6 +482,8 @@ class PrincessWiringTests(unittest.TestCase):
     def test_token_icon_is_48x48_bgra(self) -> None:
         dds = PROJECT_ROOT / "assets" / "game" / "botc_tk228.dds"
         data = dds.read_bytes()
+        if data.startswith(b"version https://git-lfs.github.com/spec/"):
+            self.skipTest("图标是 Git LFS 指针（本机未执行 git lfs pull），跳过尺寸校验")
         self.assertEqual(data[:4], b"DDS ")
         self.assertEqual(len(data), 128 + 48 * 48 * 4)
         width, height = int.from_bytes(data[16:20], "little"), int.from_bytes(data[12:16], "little")
