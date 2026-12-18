@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-19
+
+### 测试与文档
+- 【文档 · 大厅侧配置清单】新增 [docs/agents/lobby-config.md](docs/agents/lobby-config.md)：按 `Map → 游戏变体` / `Map → 玩家属性` 两条编辑器路径，列出 `Access`（Unlocked / Locked / Hidden）三值含义，并把玩家侧（每个玩家行的 `Handicap` / `Color` / `Race` 设 `Hidden`，或把 `Color`、`Race` 定死）与游戏属性（`Game Duration` / `Locked Alliances` / `Game Privacy` 设 `Hidden`，游戏速度与延迟同页）逐项写成可勾选清单；模式与队伍没有 `Access`，只保留「真人说书」变体和「说书人 / 玩家」一套布局，并锁定结盟。文中写明队伍 1 的语义不能改（`BOTC_TeamTellerSeat()` 取队伍 1 在座真人中玩家号最小者作说书人，只在 `BOTC_InitMode` 调用一次），这些项不由 `tools/build_map.py` 接管，编辑器改完须另存新基础图再 `inspect` / `build`；`docs/agents/workflow.md` 第 3.3 节增加一条指向本文档。
+
 ## 2026-12-18
 
 ### 角色与机制

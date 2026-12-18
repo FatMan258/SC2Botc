@@ -110,6 +110,7 @@ tools/botc.cmd build --private-mode test
 ### 3.3 编辑器边界
 
 - 编辑器仅用于地形、游戏属性、隐藏属性、资源导入、地图信息和平台发布。
+- 大厅侧要手工勾选的玩家属性、游戏变体、`Access`（Unlocked / Locked / Hidden）与队伍布局清单见 [lobby-config.md](lobby-config.md)。
 - 采用直写构建后，不要让编辑器保存或 Test Document 覆盖正式构建地图。
 - 在编辑器修改基础地图后，应另存为新基础图，再重新运行 `inspect` 和 `build`。
 - 直接写入方式无法修改 `(attributes)` 等特殊 MPQ 成员时，仍由编辑器维护基础图。
