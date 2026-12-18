@@ -27,24 +27,24 @@ class HermitDetailPageTests(unittest.TestCase):
         self.assertTrue(self.spec["detail_page"])
 
     def test_detail_range_registered(self) -> None:
-        self.assertIn("g_tipRoleAt[174] = 21335; g_tipRoleN[174] = 23;", self.script)
+        self.assertIn("g_tipRoleAt[174] = 21335; g_tipRoleN[174] = 28;", self.script)
         self.assertIn("g_tipP1At[174] = 21336; g_tipP1N[174] = 1;", self.script)
-        self.assertIn("g_tipP2At[174] = 21348; g_tipP2N[174] = 4;", self.script)
+        self.assertIn("g_tipP2At[174] = 21351; g_tipP2N[174] = 7;", self.script)
 
     def test_every_detail_line_exists(self) -> None:
         missing = [
             index
-            for index in range(21335, 21335 + 23)
+            for index in range(21335, 21335 + 28)
             if f"g_tipLine[{index}] =" not in self.script
         ]
         self.assertEqual(missing, [])
 
     def test_detail_range_does_not_overlap_next_segment(self) -> None:
-        self.assertNotIn("g_tipLine[21358] =", self.script)
+        self.assertNotIn("g_tipLine[21363] =", self.script)
 
     def test_ability_section_headline(self) -> None:
         self.assertIn('g_tipLine[21336] = "你拥有所有外来者能力。[-0~1外来者]"', self.script)
-        self.assertIn('g_tipLine[21348] = "【规则细节】"', self.script)
+        self.assertIn('g_tipLine[21351] = "【规则细节】"', self.script)
 
 
 class HermitTokenIconTests(unittest.TestCase):
@@ -157,6 +157,59 @@ class HermitResidualScanTests(unittest.TestCase):
         self.assertNotIn("r <= 174 && BOTC_RoleTeam(r) == 1", self.script)
         self.assertNotIn("role <= 174 && role != BOTC_SeatRealRole(q)", self.script)
         self.assertNotIn("srcRole <= 174", self.script)
+
+
+class HermitRulesAlignmentTests(unittest.TestCase):
+    """钟楼百科《隐士》规则逐条对齐（2026-12-18）：死亡后能力、设置调整移除本人、相克随能力生效。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.script = load_script()
+        cls.spec = json.loads(SPEC_PATH.read_text(encoding="utf-8-sig"))
+
+    def test_dead_hermit_keeps_only_persistent_or_death_trigger(self) -> None:
+        self.assertIn("if (role <= 174 && (g_roleAbilCat[(role * 31) + 21] || g_roleAbilCat[(role * 31) + 22])) {", self.script)
+        # 死亡判断必须在「拥有该外来者能力」分支内部，不能把整个能力层一起关掉
+        self.assertIn("if (!BOTC_SeatDead(q)) {", self.script)
+
+    def test_ability_category_21_contains_outsider_retained(self) -> None:
+        for role in (15, 83, 101):
+            self.assertIn(f"BOTC_AbilCatMark({role}, 21);", self.script)
+        self.assertIn("BOTC_AbilCatMark(137, 22);", self.script)
+
+    def test_deal_skips_hermit_when_minus(self) -> None:
+        self.assertIn("if (t == 1 && r == 174 && g_hermitMinus) {", self.script)
+        self.assertIn("if (r == 174 && g_hermitMinus) {", self.script)
+        self.assertEqual(self.script.count("if (r == 174 && g_hermitMinus) {"), 2)
+
+    def test_no_cap_on_outsider_count(self) -> None:
+        # 「超过 4 名外来者仍全部拥有」：hermit 分支不得出现数量上限判断
+        start = self.script.index("if (tr == 174 && BOTC_RoleTeam(role) == 1 && role != 174 &&")
+        block = self.script[start:start + 900]
+        self.assertNotIn("<= 4", block)
+        self.assertNotIn("< 5", block)
+        self.assertIn("BOTC_BoardHasRole(role)", block)
+
+    def test_hag_cannot_create_hermit_with_heretic(self) -> None:
+        self.assertEqual(self.script.count("if (role == 174 && BOTC_BoardHasRole(101)) {"), 2)
+        self.assertIn("BOTC_HagApply", self.spec["implementation"]["required_functions"])
+        self.assertIn("BOTC_HagApplyReal", self.script)
+
+    def test_spec_effects_documented(self) -> None:
+        ids = [effect["id"] for effect in self.spec["effects"]]
+        for effect_id in (
+            "grant_all_board_outsider_abilities",
+            "dead_hermit_keeps_only_persistent_or_death_trigger",
+            "inherited_jinx_applies_to_hermit",
+            "outsider_count_minus_zero_or_one",
+            "believed_role_overlay",
+        ):
+            self.assertIn(effect_id, ids)
+
+    def test_spec_tests_cover_rule_points(self) -> None:
+        tests = " ".join(self.spec["tests"])
+        for keyword in ("超过 4 名", "死亡后", "恶魔伪装", "麻脸巫婆", "酒鬼", "1/2/3"):
+            self.assertIn(keyword, tests)
 
 
 if __name__ == "__main__":
