@@ -50,6 +50,7 @@
 - 召唤师第二夜可召唤普卡并替代第三夜；只有这一种情况允许第二夜行动。
 - 召唤师从全部有效恶魔角色中选择，不限制为当前板子已经登记的角色。
 - 召唤师把已死亡玩家变成僵怖时，保留公开的假死外观，但 `g_zombFake` 必须为真、内部按存活处理，清除旧死亡 token / 日期 / 待公布状态，并且首次假死已经消耗；不得因为暂时没有“存活恶魔”而立即判善良胜。
+- 反方向同理：麻脸巫婆（`BOTC_HagApplyReal` → `BOTC_SetSeatRole`）、理发师或说书人把假死中的僵怖换成另一种恶魔时，必须保留 `g_zombFake` 与 token 58（只清已真死座位的 `g_zombUsed`）：新恶魔照常被 `BOTC_CanWakeAt` 唤醒、击杀与使用能力，`BOTC_SeatRegDead` 仍按已死登记；只有真正再死一次（`BOTC_MarkDeadPlainCore` / `BOTC_MarkDeathRowTokCore` 落账前）才撤掉假死并计入 `BOTC_SettledDead`。
 
 ### 熊孩子
 

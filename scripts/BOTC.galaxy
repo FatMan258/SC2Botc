@@ -43663,14 +43663,22 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
         //   BOTC_SourceGoneCleanup 的 !dying 分支按能力层 + 真值行处理（死亡不清，换身份 / 交换才清），
         //   这里不再重写，避免同一份标记被清两次、也避免店小二离场误清解谜大师的标记。
     }
-    // 【僵怖（43）· 假死状态不跟座位】（用户 2026-11-10）：g_zombFake / g_zombUsed / 「已假死」token 58
-    //   记的都是座位，身份被换走（理发师交换、麻脸巫婆、说书人改身份等）后不会自己清掉，会留下一个
-    //   「不是僵怖却内部算活着」的假活座位，胜负也永远判不掉 → 身份离场时统一清干净。
-    //   新拿到僵怖身份的座位从全新的「第一次不会死」开始；如果它本身已经死了，就照样是死的。
+    // 【僵怖（43）· 假死状态不跟身份走】（用户 2026-12-18 复核）：g_zombFake / g_zombUsed /
+    //   「已假死」token 58 记的是**座位当前仍然有效的假死事实**（全桌都看到他「死亡」，他其实还活着，
+    //   与召唤师×僵怖给已死亡玩家写的那一组状态同口径，见 BOTC_SummonerSummon）。
+    //   所以麻脸巫婆把他变成另一只恶魔、理发师交换、说书人手动改身份都不能撤销它：
+    //   一旦清掉，BOTC_SeatDead 会立刻按死人算 → BOTC_CanWakeAt 拒绝唤醒新恶魔（击杀 / 能力全失效）、
+    //   BOTC_SettledDead 的胜负人数也一起错位（用户 2026-12-18 口径：保留假死，新恶魔照常行动）。
+    //   只有「已经真死、假死早已结束」的座位才在换身份时丢掉旧的「第一次不会死」记账，
+    //   这样新拿到僵怖身份的座位从全新的一次开始。
     if (ob == g_teller && oldR == 43 && roleIdx != 43) {
-        g_zombFake[seat] = false;
-        g_zombUsed[seat] = false;
-        g_tokOn[(((g_teller * 14) + seat) * 256) + 58] = false;
+        if (g_zombFake[seat]) {
+            BOTC_PmStore(g_teller, "【僵怖】" + BOTC_NameStr(seat) + " 不再是僵怖，但假死状态保留：全桌仍当他已死亡，他实际仍存活、按新身份正常行动。");
+        }
+        else {
+            g_zombUsed[seat] = false;
+            g_tokOn[(((g_teller * 14) + seat) * 256) + 58] = false;
+        }
     }
     // 投毒者换了身份（被改掉 / 传位 / 重新发牌...）→ 他这次下的毒收回来
     // 【只认真值行】（用户 2026-11-11）：玩家在自己那份魔典上给别的座位标「声称身份」也会走这里，
@@ -47697,6 +47705,13 @@ void BOTC_MarkDeadPlainCore (int q) {
                 return;
             }
         }
+    }
+    // 【假死残留清理】（用户 2026-12-18）：假死状态记在座位上，身份可能已经被换走（麻脸巫婆把他变成
+    //   别的恶魔 / 理发师 / 说书人改身份）---- 这种座位不再是僵怖，BOTC_ZombuulFake 不会替它撤标记。
+    //   能走到这里的都是真正的死亡（首次假死已在上面 early return），必须把 g_zombFake 清掉，
+    //   否则 BOTC_SeatDead / BOTC_SettledDead 会永远把他判成活人，胜负判不出来。
+    if (g_zombFake[q]) {
+        g_zombFake[q] = false;
     }
     deferNightZombuul = !g_leftMark && g_isNight && BOTC_HasAbility(q, 43) && g_zombUsed[q];
     if (!g_leftMark) {
