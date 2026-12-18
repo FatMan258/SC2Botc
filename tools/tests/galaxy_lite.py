@@ -242,7 +242,7 @@ class Parser:
         return node
 
     def parse_unary(self) -> tuple:
-        if self.peek()[1] in ("!", "-"):
+        if self.peek()[1] in ("!", "-", "+"):
             op = self.next()[1]
             return ("unary", op, self.parse_unary())
         return self.parse_postfix()
@@ -416,7 +416,11 @@ class Interpreter:
             return container.get(int(self.eval(node[2])))
         if kind == "unary":
             value = self.eval(node[2])
-            return (not value) if node[1] == "!" else -value
+            if node[1] == "!":
+                return not value
+            if node[1] == "-":
+                return -value
+            return value
         if kind == "binary":
             return self.eval_binary(node[1], node[2], node[3])
         if kind == "call":

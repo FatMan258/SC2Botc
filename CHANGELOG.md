@@ -2,6 +2,16 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-18
+
+### 角色与机制
+- 【公主（179）· 首个白天免死】接入 `BOTC_PrincessExecCheck()`：只在公主本人（`g_nomFromOf[]`）于自己的首个白天（新增 `g_seatFirstDay[14]`）提名、且被提名者当天被处决（`g_nomTargeted[]`）时触发；公主死亡、重复点击处决（`g_execUsedToday`）、第二天、已触发过都不算，A 被免死挡下或已是尸体仍算「被处决」。公主中毒 / 醉酒时不放置 token、不记账，当晚恶魔照常造成死亡。
+- 【公主（179）· 当夜恶魔不造成死亡】`BOTC_DemonStrike()` 最前面（麻脸巫婆候选收集之前）与 `BOTC_DeathBlocker()` 的 `byDemon == 1` 分支（`ignoreProtect` 之前）统一拦截；恶魔照常选人、确认，但目标不落死亡标记，`g_demonTar` 仍记下真恶魔今晚的第一个目标供疯子 × 数学家相克读取。token 228「没有死亡（公主）」由 `BOTC_PrincessMarkDemons()` 放在每个恶魔角色标记旁，公主本人收到一条信息私聊，说书人收到回执；不公屏播报。
+- 【token 228 · 没有死亡】使用新编号 228（核对 225–255 空闲，未复用通用 224「失去能力」）：名称「没有死亡（公主）」、短名「没有死亡」、图标 `botc_tk228.dds`、`g_tokRole[228] = 179`；token 面板在公主在场 / 在板时可见。图标用用户上传的 `300px-Princess.png` 生成，48×48、未压缩 BGRA、128 字节标准头。
+- 【清理与边界】`BOTC_PrincessDawnClear()` 挂在天亮死亡播报队列末尾，播完最后一条后移除 228 并清当晚免死（没有死讯时直接清）；`BOTC_SourceGoneCleanup()` 放行 179，公主死亡 / 离场走 `BOTC_PrincessGone()`，多名公主时只撤她那一份；`BOTC_RestoreOneShot()` 按地图口径恢复一次性能力并重算首个白天；`BOTC_SwapPerSeatRuntime()` 对调首日 / 触发记账 / 作用夜；`BOTC_GrimInitData()` / `BOTC_ResetGameVars()` / `BOTC_GameStartGo()` 新局清零。
+- 【索引守卫】`BOTC_AbilitySeat()` 的旧守卫 `role > 174` 放宽为 `BOTC_RoleIdValid()`，否则 179 的 `BOTC_AbilityInPlay()` / 借用能力查询读不到；`BOTC_SourceGoneCleanup()` 允许 179，并在通用 token 回收里跳过 228（共享标记由 `BOTC_PrincessGone()` 统一收）。
+- 【测试与文档】新增 `tools/tests/test_princess_179.py`（20 条）：首个白天触发、非公主提名、未被提名、第二天、已触发、公主死亡、重复处决、中毒 / 醉酒不放置、token 只放恶魔座位、黎明清除、单 / 多公主离场、执行 / 拦截 / 兜底接线、228 与 224 隔离、复活恢复；`galaxy_lite.py` 补一元 `+` 解析。同步 `roles/role_179_princess.json`、`docs/agents/game-flow.md`、`docs/agents/regression.md`、`docs/agents/role-index.md`、`docs/agents/role-wake-plan-179-181.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+
 ## 2026-12-17
 
 ### 存档与完整性

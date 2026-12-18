@@ -113,6 +113,7 @@
 - 教父局中陌客白天死亡固定按外来者处理，不再弹窗裁定；`BOTC_GfRecluseDayAsk()` 自动写入 token 56，`BOTC_GodfatherCanKill()` 直接认可具有陌客能力的当日死者。间谍能力者一律按真实角色类型（爪牙）处理，无论其真实阵营如何都不按外来者计入；其他死者仍按登记阵营判断，统一入口为 `BOTC_GodfatherOutsider()`。
 - token 127 失足（半兽人）随半兽人死亡或离场清除；129 醉酒（解谜大师）、136 醉酒（店小二）只在来源离场（被换掉身份 / 交换角色）时清除，来源本人死亡时不删，醉酒持续到本局结束；126 醉酒（村夫）在该村夫离场（死亡 / 换身份）时清除，场上仍有 ≥2 名存活村夫时改放到另一名村夫；128 死亡（半兽人）仍随来源离场清除。
 - 哥布林只有公开声称后、当天死亡类型为处决时才触发胜利。
+- 公主（179）是纯被动：`BOTC_ExecToggleAt()` 在处决结算最初调用 `BOTC_PrincessExecCheck()`，只认公主本人（`g_nomFromOf[]`）在本人首个白天（`g_seatFirstDay[]`）提名、且被提名者当天被处决（`g_nomTargeted[]`）。公主中毒 / 醉酒时不记账、不放置 token 228「没有死亡」；满足时 `BOTC_PrincessMarkDemons()` 在每个恶魔座位打 228，`BOTC_DemonStrike()` 最前面与 `BOTC_DeathBlocker()` 的 `byDemon == 1` 分支负责当晚不造成死亡（放在麻脸巫婆候选与穿透判断之前）。228 在天亮播报队列末尾 `BOTC_PrincessDawnClear()` 移除；公主死亡 / 离场走 `BOTC_PrincessGone()`，复活走 `BOTC_RestoreOneShot()` 恢复一次性能力并重算首个白天。token 228 与通用 224「失去能力」完全独立。
 - 牙噶巴卜（133）只有在白天公开说出秘密短语才在夜间结算死亡：`BOTC_YaggaListen()` 统计次数，
   `BOTC_YaggaNightReport()` 在他的夜序位次消费并决定是否打开死亡选人窗。当天一次都没说出时，
   `BOTC_WakeListHint()` 按僵怖 / 教父 / 驱魔人同一通道，在说书人私聊的夜序提示里写明

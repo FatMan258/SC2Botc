@@ -6,7 +6,7 @@
   "team": "townsfolk",
   "alignment": "good",
   "text": "在你的首个白天，如果你提名并处决了一名玩家，当晚恶魔不会造成死亡。",
-  "lore": "公主决定谁是第一个死亡的玩家。她在自己的首个白天提名并处决了一名玩家后，当晚恶魔照常选择目标，但不会造成死亡；被处决的玩家不要求真的死亡，流放旅行者也不触发。本轮只接入角色元数据与文字，提名 / 处决判定、当晚拦截与「没有死亡」标记均待实现。",
+  "lore": "公主决定谁是第一个死亡的玩家。她在自己的首个白天提名并处决了一名玩家后，当晚恶魔照常选择目标，但不会造成死亡；被处决的玩家不要求真的死亡，流放旅行者也不触发。已接入首个白天提名 / 处决记账、当晚恶魔击杀拦截与 token 228「没有死亡」。",
   "timing": "day",
   "frequency": "once_per_game",
   "action": "passive",
@@ -28,25 +28,41 @@
     "进场能力"
   ],
   "artwork": {
-    "source": "钟楼百科「公主」页面（2026-12-17 取原文）；本轮未入库图标：身份图 botc_role179.dds、夜序图 botc_night179.dds 与源图 assets/source/role_179_princess.png 都尚未提供，相关控件在补齐前只显示空白或纯文字。",
+    "source": "钟楼百科「公主」页面（2026-12-17 取原文）；身份图 botc_role179.dds、夜序图 botc_night179.dds 与源图 assets/source/role_179_princess.png 尚未提供；token 图标 botc_tk228.dds 已用用户上传的 300px-Princess.png 生成（48×48、未压缩 BGRA、128 字节头）。",
     "source_url": "https://clocktower-wiki.gstonegames.com/index.php?title=%E5%85%AC%E4%B8%BB",
     "role_icon": "botc_role179.dds",
     "night_icon": "botc_night179.dds",
-    "token_icons": []
+    "token_icons": [
+      "botc_tk228.dds"
+    ]
   },
   "night_order": null,
-  "tokens": [],
+  "tokens": [
+    {
+      "id": "princess_no_death",
+      "index": 228,
+      "slot": 228,
+      "name": "没有死亡（公主）",
+      "short": "没有死亡",
+      "effect": "标记公主首个白天的「本人提名 + 被提名者被处决」条件已满足，当晚恶魔照常选目标但不造成死亡。",
+      "place": "公主首个白天本人提名并处决一名玩家、且公主能力当时生效时，放在每个恶魔的角色标记旁。",
+      "remove": "黎明公开死亡玩家后统一移除；公主死亡 / 离场时移除。",
+      "visibility": "storyteller",
+      "icon": "botc_tk228.dds",
+      "duration": "day"
+    }
+  ],
   "jinxes": [],
   "effects": [
     {
       "kind": "custom",
       "id": "princess_first_day_nomination_execution_blocks_demon_kill",
-      "notes": "待实现（占位）：首个白天由公主发起提名且该玩家死于处决时，当晚恶魔的目标照常选择但不产生死亡；被处决者因洗脑师 / 贞洁者等原因被处决同样满足条件，不要求被处决者真的死亡，流放旅行者不触发。需要新增「没有死亡」标记（放置于恶魔角色标记旁，黎明宣布死亡后或公主死亡 / 离场时移除）与当晚恶魔击杀拦截，本轮均未接入。"
+      "notes": "已实现：BOTC_ExecToggleAt 在处决结算最初调用 BOTC_PrincessExecCheck。只认公主本人（g_nomFromOf[被处决者]）在本人首个白天（g_seatFirstDay）提名、且被提名者当天被处决（g_nomTargeted）；公主死亡、重复点击、已触发都不算。公主中毒 / 醉酒时不放置 token、也不拦截。触发时 BOTC_PrincessMarkDemons 在每个恶魔座位打 token 228；BOTC_DemonStrike 最前面与 BOTC_DeathBlocker 的 byDemon 分支负责当晚拦截。"
     },
     {
       "kind": "custom",
       "id": "princess_timing_placeholder",
-      "notes": "占位说明：timing 记为 day、action 记为 passive 仅用于规格完整性，本轮不写 g_roleAct / g_roleTargets / g_roleTag，也不进入夜序、板池与随机配板；实现时再按实际结算入口改写。"
+      "notes": "已确认被动：不写 g_roleAct / g_roleTargets / g_roleTag，不进夜序、不唤醒、不打开技能面板；首个白天只做处决记账，效果落在接下来的那一夜（g_dayNum + 1）。"
     }
   ],
   "randomness": {
@@ -55,27 +71,57 @@
   },
   "detail_page": true,
   "implementation": {
-    "required_functions": [],
+    "required_functions": [
+      "BOTC_PrincessExecCheck",
+      "BOTC_PrincessTrig",
+      "BOTC_PrincessMarkDemons",
+      "BOTC_PrincessDawnClear",
+      "BOTC_PrincessGone"
+    ],
     "required_symbols": [
       "g_roleName[179]",
       "g_roleTeam[179]",
       "g_roleAlign[179]",
       "g_tipAbility[179]",
       "g_tipRoleAt[179]",
-      "g_tipRoleN[179]"
+      "g_tipRoleN[179]",
+      "g_seatFirstDay",
+      "g_princessDone",
+      "g_princessNight",
+      "g_princessNoKill",
+      "g_tokName[228]",
+      "g_tokRole[228]"
     ],
-    "state_fields": [],
-    "reset_points": [],
+    "state_fields": [
+      "g_seatFirstDay[14]：座位自己的首个白天（开局 1；中途获得 / 复活按当前昼夜重算）",
+      "g_princessDone[14]：一局一次的触发记账（复活时按地图口径恢复）",
+      "g_princessNight[14]：这次「没有死亡」作用在哪一夜",
+      "g_princessNoKill：当前生效的「恶魔今晚不造成死亡」夜号"
+    ],
+    "reset_points": [
+      "BOTC_GrimInitData：新局 / 换局清空首日、触发记账与 token 228",
+      "BOTC_ResetGameVars：取消正式开始 / 换局清空",
+      "BOTC_NightGo → BOTC_DawnResolve → 天亮播报队列末尾 BOTC_PrincessDawnClear：黎明公开死亡后移除",
+      "BOTC_SourceGoneCleanup：公主死亡 / 离场时 BOTC_PrincessGone",
+      "BOTC_RestoreOneShot：复活 = 重新进场，恢复一次性能力并重算首个白天",
+      "BOTC_SwapPerSeatRuntime：换座时对调首日 / 触发记账 / 作用夜"
+    ],
     "integration_notes": [
-      "本轮只接入名称、阵营、阵营倾向、能力总表文本与详情页文本：角色详情使用 g_tipLine[21228..21256]，g_tipRoleAt[179] = 21228、g_tipRoleN[179] = 29。",
-      "角色索引数组（g_roleName 等）表长为 1001，179 不需要扩容；g_tipAbility / g_tipAbilityC / g_tipAbilityCDone 与 g_tip* 详情页数组已从 179 扩到 182，覆盖 0..181。",
-      "不登记 g_roleTag / g_roleTargets / g_roleAct，不写入 g_boardRole、Rs 随机配板、全员追忆、g_noAllFirst / g_noAllOther 与 token 表；本板没有该角色时不会出现在任何角色面板。",
-      "身份图 botc_role179.dds 与夜序图 botc_night179.dds 未入库，BOTC_IconName / BOTC_NightIconName 会拼出不存在的文件名，补齐前图标为空白。"
+      "角色索引数组（g_roleName 等）表长为 1001，179 不需要扩容；详情页文本仍使用 g_tipLine[21228..21256]。",
+      "不登记 g_roleTag / g_roleTargets / g_roleAct，不写入 g_boardRole、Rs 随机配板、全员追忆、g_noAllFirst / g_noAllOther；本板没有该角色时不会出现在配板池。",
+      "BOTC_AbilitySeat 的旧守卫 role > 174 放宽为 BOTC_RoleIdValid，确保 BOTC_AbilityInPlay / 借用能力查询能读到 179。",
+      "BOTC_SourceGoneCleanup 放行 179，并在通用 token 回收里跳过 228（228 是恶魔座位上的共享标记，由 BOTC_PrincessGone 统一收）。",
+      "token 228 与通用 224「失去能力」完全独立：不参与 BOTC_AbilityLost / BOTC_SkillWorks / BOTC_NightLimitUsed 判定。"
     ]
   },
   "tests": [
-    "元数据占位：g_roleName[179] = 公主、g_roleTeam[179] = 0、g_roleAlign[179] = 0，g_tipAbility[179] 与详情页 21228..21256 文本与钟楼百科原文一致。",
-    "本轮不接入：脚本中没有 g_roleTag[179] / g_roleTargets[179] / g_roleAct[179]，179 不在任何 g_boardRole 板子、Rs 随机配板候选、全员追忆、夜序表与 token 表中。",
-    "待实现清单（非验收项）：「没有死亡」标记、首个白天提名处决记账、当晚恶魔击杀拦截与玩家侧提示均未实现，需要后续单独提交。"
+    "首个白天公主提名 A，A 被处决且真的死 → 当晚恶魔选人，无人死亡；228 在恶魔座位；黎明公开死亡后移除。",
+    "A 被处决但被免死挡下 / A 已是尸体 → 仍触发。",
+    "公主没有提名、提名别人被处决、或提名后没人被处决 → 不触发。",
+    "公主处决时中毒 / 醉酒 → 不放置 228，当晚恶魔照常造成死亡。",
+    "第二天的处决、已触发过、公主已死亡、重复点击处决 → 不触发。",
+    "多名公主 / 多名恶魔：每名恶魔都带 228，任意一名公主生效即拦截；其中一名公主死亡不撤掉另一名的效果。",
+    "公主在当晚击杀前死亡 / 离场 → 移除 228 与当晚免死，恶魔正常击杀。",
+    "公主换身份 / 复活 / 换座 / 第二局 → 首日、触发记账、228 与当晚免死无残留。"
   ]
 }
