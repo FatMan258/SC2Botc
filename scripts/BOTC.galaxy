@@ -2120,11 +2120,9 @@ string[14]  g_wraithLastAns;    // 最后一条答案（同一答案去重）
 bool[14]    g_wraithCancelTold; // 本次唤醒已推送「取消使用技能」（重复取消去重）
 int[14]     g_wraithSess;       // 本次唤醒给亡魂加入的私聊号（按被唤醒座位记；0 = 没有）
 int[14]     g_wraithMine;       // 被亡魂拉进私聊的玩家 → 私聊号（按玩家记，退聊时精确移除）
-// 【亡魂 · 自己决定睁眼】（用户 2026-12-18 规则核对）：睁眼由亡魂本人发起、时长自己决定 ----
-//   玩家发送 -睁眼 / -闭眼（或 -eyes / -shut）开关；只有睁着眼时才收到实时推送、才会被拉进
-//   邪恶唤醒的私聊。死亡的亡魂拒绝睁眼；中毒 / 醉酒时当晚由说书人明确告知「不能睁眼」。
-bool[14]    g_wraithEye;        // 今晚这个座位是否睁着眼（自主动作；跨夜 / 天亮清空）
-bool[14]    g_wraithEyeTold;    // 今晚已经告知过「中毒 / 醉酒不能睁眼」（同一夜只告知一次）
+// 【亡魂 · 中毒 / 醉酒的当晚告知】（用户 2026-12-18 规则核对）：规则要求说书人在当晚告知
+//   中毒 / 醉酒的亡魂「今晚看不到」，所以每夜只私聊告知一次，不静默失败。
+bool[14]    g_wraithNoSeeTold;  // 今晚已经告知过「中毒 / 醉酒看不到今晚的事」（同一夜只告知一次）
 // 【复活 · 重新进场】（用户 2026-09-20）：这个座位的「首夜」是第几夜 ----
 //   默认 1；被复活之后 = 下一个夜晚（所以首夜信息位复活后能再被唤醒一次、信息再给一次）。
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
@@ -3456,13 +3454,10 @@ void   BOTC_NoticeKeep (int p, string s);      // 跟 Notice 一样，但"点界
 void   BOTC_NoticeBox (int p, string s);       // 只进私聊框、不进日志页（同时弹字幕；点按钮那类即时反馈用它）
 void   BOTC_PmStore (int p, string s);
 void   BOTC_WraithReset ();               // 【亡魂（180）】跨夜 / 新局清空实时推送与入聊状态
-void   BOTC_WraithEyeCmd (int p, bool open);   // 【亡魂（180）】玩家自己睁眼 / 闭眼（聊天指令）
-void   BOTC_WraithNightTell ();             // 【亡魂（180）】入夜：中毒 / 醉酒由说书人当晚告知不能睁眼
-void   BOTC_WraithDeath (int q);            // 【亡魂（180）】死亡：闭眼并退出所有私聊
+void   BOTC_WraithNightTell ();             // 【亡魂（180）】入夜：中毒 / 醉酒由说书人当晚告知今晚看不到
+void   BOTC_WraithDeath (int q);            // 【亡魂（180）】死亡：退出所有私聊（死亡的亡魂不能参与）
 void   BOTC_WraithGroupWake (int ses, string s);   // 【亡魂（180）】邪恶玩家集体唤醒（军团求死）同步入聊
 void   BOTC_WraithExecRemind (int q);       // 【亡魂（180）× 魔术师】处决后提醒公开猜测的相克规则
-int    BOTC_WraithEyeCheck (int q);         // 【亡魂（180）】能不能睁眼（0 可以 / 1 不是亡魂 / 2 不在夜晚 / 3 死亡 / 4 中毒醉酒）
-void   BOTC_WraithCloseEyes (int q);        // 【亡魂（180）】闭眼收口：清状态并退出所有私聊
 int    BOTC_WraithAliveMagician ();         // 【亡魂（180）× 魔术师】场上存活的魔术师座位（0 = 没有）
 bool   BOTC_PmOff ();                    // 剧本以外（选板页 / 取名页 / 自定义剧本页）禁用私聊与关键词上色
 bool   BOTC_PlayerHere (int p);
@@ -16844,16 +16839,6 @@ bool BOTC_ChatDo (bool testConds, bool runActions) {
         BOTC_KickPickStart(p);
         return true;
     }
-    // 【亡魂（180）· 自己决定睁眼】（用户 2026-12-18 规则核对）：-睁眼 / -闭眼 由亡魂本人发起，
-    //   时长自己决定。不是亡魂的座位在这里静默无回应，避免被拿来试探身份。
-    if (msg == "-睁眼" || msg == "/睁眼" || msg == "-eyes" || msg == "/eyes" || msg == "-open") {
-        BOTC_WraithEyeCmd(p, true);
-        return true;
-    }
-    if (msg == "-闭眼" || msg == "/闭眼" || msg == "-shut" || msg == "/shut" || msg == "-close") {
-        BOTC_WraithEyeCmd(p, false);
-        return true;
-    }
     // 玩家1 自己打字了 → 他百分之百是真人（电脑不会打字）。
     // 【调试】三条现场调试指令（只有玩家1 / 玩家2 能用）：
     //   style <样式名>  → 换「大提示」的字体样式并立刻弹一条「夜晚 1」试看
@@ -21167,7 +21152,7 @@ void BOTC_NightGo () {
         }
         // 【亡魂（180）】新的一夜：清空实时推送 / 入聊去重状态。
         BOTC_WraithReset();
-        // 【亡魂（180）】中毒 / 醉酒的亡魂：由说书人当晚明确告知「不能睁眼」（不是静默失败）。
+        // 【亡魂（180）】中毒 / 醉酒的亡魂：由说书人当晚明确告知「今晚看不到」（规则要求，不是静默失败）。
         BOTC_WraithNightTell();
         // 【陌客 / 间谍跨夜晚重掷】（用户 2026-12-14）：每一夜开始时清空「观察者 × 座位」的登记缓存，
         //   让陌客 / 间谍 / 半兽人失足 / 蛊雕蛊毒的伪装判定在新一夜重新掷骰。
@@ -52575,9 +52560,8 @@ void BOTC_WraithReset () {
         g_wraithCancelTold[i] = false;
         g_wraithSess[i] = 0;
         g_wraithMine[i] = 0;
-        // 【亡魂 · 睁眼】天黑 / 天亮 / 新局都不带睁眼状态：每夜由亡魂本人重新决定。
-        g_wraithEye[i] = false;
-        g_wraithEyeTold[i] = false;
+        // 【亡魂 · 当晚告知】每夜重新允许告知一次「中毒 / 醉酒看不到今晚的事」。
+        g_wraithNoSeeTold[i] = false;
     }
 }
 
@@ -52592,11 +52576,6 @@ void BOTC_WraithPush (int skipSeat, string s) {
             continue;
         }
         if (!BOTC_WraithWorks(w)) {
-            continue;
-        }
-        // 【睁眼才有信息】（用户 2026-12-18 规则核对）：睁眼由亡魂本人发起、时长自己决定，
-        //   没睁眼的亡魂收不到任何夜色推送（闭眼 = 什么都没看见）。
-        if (!g_wraithEye[w]) {
             continue;
         }
         // 私聊日志按**玩家**记：格子 w 上现在坐的是 g_who[w]。
@@ -52754,10 +52733,6 @@ void BOTC_WraithJoinChat (int q) {
             continue;
         }
         if (!BOTC_WraithWorks(w)) {
-            continue;
-        }
-        // 【自己睁眼才入聊】（用户 2026-12-18 规则核对）：闭着眼 / 死亡的亡魂不加入任何私聊。
-        if (!g_wraithEye[w]) {
             continue;
         }
         pw = g_who[w];
@@ -53030,9 +53005,6 @@ void BOTC_WraithGroupWake (int ses, string s) {
     }
     for (w = 2; w <= 13; w += 1) {
         if (!BOTC_WraithWorks(w)) {
-            continue;
-        }
-        if (!g_wraithEye[w]) {
             continue;
         }
         pl = g_who[w];
