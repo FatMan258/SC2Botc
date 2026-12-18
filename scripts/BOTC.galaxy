@@ -3804,6 +3804,8 @@ void   BOTC_CannPick (int role);               // 说书人选完 → 食人族�
 void   BOTC_CannRevert ();                     // 变回食人族、摘掉「是食人族 / 是酒鬼 / 是疯子」
 void   BOTC_CannAfterExec (int q);             // 处决结算之后：先变回食人族，再看要不要弹面板
 void   BOTC_CannExecHooks (int q);             // 处决死亡：食人族中毒 / 夜里发能力（用户 2026-11-03）
+int    BOTC_PrincessNightNow ();               // 【公主（179）】当前 / 下一夜的夜号
+void   BOTC_PrincessCannTrig (int q);          // 【相克 · 食人族 × 公主（179）】吃到她能力 → 当晚恶魔不造成死亡
 bool   BOTC_AlignCanChange (int q);            // 这个座位自己能不能被改阵营（异教领袖 / 莽夫）
 bool   BOTC_TargetLeft (int q);                // 这个座位上的玩家是不是已经退出（不能作为技能 / 声称目标）
 void   BOTC_CannLockCheck (int dead);          // 处决后：食人族阵营锁定判定（用户 2026-11-10）
@@ -37601,6 +37603,10 @@ void BOTC_AttachGrant (int q, int role, bool useNow) {
         g_facePicking = 0;
     }
     BOTC_GrantRoleMarksSync(q, role);
+    // 【相克 · 食人族 × 公主（179）】（用户 2026-12-18）：食人族吃到公主能力 → 当晚恶魔不造成死亡。
+    if (cann && role == 179) {
+        BOTC_PrincessCannTrig(q);
+    }
     BOTC_SeatStateSync();
     BOTC_GrimRender(g_teller);
     if (i == 1 && g_who[q] >= 1 && g_who[q] <= 13 && g_who[q] != g_teller) {
@@ -38063,12 +38069,12 @@ bool BOTC_PreGrantStep () {
             // 善良处决 + 食人族清醒健康 → 自动获得死者能力，只提醒、不弹选择面板。
             // 但不能获得与自身真身相同的能力，避免食人族吃食人族等场景绕回自己。
             // 【隐士（174）】是善良外来者，同样允许自动获得其「全部外来者能力」。
-            if (((role >= 0 && role <= 172) || role == 174) && role != BOTC_SeatRealRole(q) && !BOTC_CannFedBad() && !BOTC_SeatImpaired(q) && !BOTC_IsMarionette(q)) {
+            if (((role >= 0 && role <= 172) || role == 174 || role == 179) && role != BOTC_SeatRealRole(q) && !BOTC_CannFedBad() && !BOTC_SeatImpaired(q) && !BOTC_IsMarionette(q)) {
                 BOTC_PmStore(g_teller, "【食人族】" + BOTC_NameStr(q) + " 清醒健康，处决死者 " + BOTC_NameStr(g_cannFedSeat) + " 是善良阵营 → 自动获得「" + g_roleName[role] + "」能力（无需手动选择）。");
                 BOTC_AttachGrantOrNest(q, role);
             }
             else {
-                if (((role >= 0 && role <= 172) || role == 174) && role == BOTC_SeatRealRole(q)) {
+                if (((role >= 0 && role <= 172) || role == 174 || role == 179) && role == BOTC_SeatRealRole(q)) {
                     BOTC_PmStore(g_teller, "【食人族】" + BOTC_NameStr(q) + " 处决死者与自身真身角色相同，不能获得自己的能力，请手动选择其他角色或取消。");
                 }
                 if (BOTC_SeatImpaired(q) || BOTC_IsMarionette(q)) {
@@ -43937,6 +43943,30 @@ void BOTC_PrincessTrig (int p) {
     g_princessNight[p] = g_dayNum + 1;
     g_princessNoKill = g_dayNum + 1;
     BOTC_PrincessMarkDemons();
+}
+
+// 当前 / 下一夜的夜号：白天 = 当天结束后的那一夜，夜里 = 正在进行的这一夜。
+int BOTC_PrincessNightNow () {
+    if (g_isNight) {
+        return g_nightNum;
+    }
+    return g_dayNum + 1;
+}
+
+// 【相克 · 食人族 × 公主】（用户 2026-12-18）：食人族提名并处决了公主、并因此获得她的能力 →
+//   当晚恶魔照常选目标，但不造成死亡。一局一次的记账同时置上，避免第二天再触发一次。
+void BOTC_PrincessCannTrig (int q) {
+    int n;
+    if (q < 2 || q > 13) {
+        return;
+    }
+    n = BOTC_PrincessNightNow();
+    g_princessDone[q] = true;
+    g_princessNight[q] = n;
+    g_princessNoKill = n;
+    BOTC_PrincessMarkDemons();
+    BOTC_PmStore(g_teller, "【相克 · 食人族 × 公主】" + BOTC_NameStr(q) + " 吃到了公主能力 → 今晚恶魔照常选目标，但不造成死亡（不向玩家提示）。");
+    BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：食人族吃到公主能力，当晚恶魔不造成死亡 ----");
 }
 
 // 夜晚结算时才发现公主这一晚中毒 / 醉酒 / 已死亡：不生效，只提醒说书人。
