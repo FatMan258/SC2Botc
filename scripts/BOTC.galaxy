@@ -2120,9 +2120,11 @@ string[14]  g_wraithLastAns;    // 最后一条答案（同一答案去重）
 bool[14]    g_wraithCancelTold; // 本次唤醒已推送「取消使用技能」（重复取消去重）
 int[14]     g_wraithSess;       // 本次唤醒给亡魂加入的私聊号（按被唤醒座位记；0 = 没有）
 int[14]     g_wraithMine;       // 被亡魂拉进私聊的玩家 → 私聊号（按玩家记，退聊时精确移除）
-// 【亡魂 · 中毒 / 醉酒的当晚告知】（用户 2026-12-18 规则核对）：规则要求说书人在当晚告知
-//   中毒 / 醉酒的亡魂「今晚看不到」，所以每夜只私聊告知一次，不静默失败。
-bool[14]    g_wraithNoSeeTold;  // 今晚已经告知过「中毒 / 醉酒看不到今晚的事」（同一夜只告知一次）
+// 【亡魂 · 夜序时一次判定】（用户 2026-12-18 规则核对）：亡魂在自己的夜序位（第 1 位）算一次
+//   「今晚能不能发动」，把结论固定下来并私聊告知本人；此后即使再中毒 / 醉酒，也不影响当晚
+//   已经确定的结论。所有入聊与推送只看 g_wraithCanSee，不再实时查能力状态。
+bool[14]    g_wraithCanSee;     // 今晚这个座位能不能看（夜序时固定；死亡会立即改回 false）
+bool[14]    g_wraithStepDone;   // 今晚这个座位的夜序判定是否已经做过（每夜一次）
 // 【复活 · 重新进场】（用户 2026-09-20）：这个座位的「首夜」是第几夜 ----
 //   默认 1；被复活之后 = 下一个夜晚（所以首夜信息位复活后能再被唤醒一次、信息再给一次）。
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
@@ -3454,7 +3456,9 @@ void   BOTC_NoticeKeep (int p, string s);      // 跟 Notice 一样，但"点界
 void   BOTC_NoticeBox (int p, string s);       // 只进私聊框、不进日志页（同时弹字幕；点按钮那类即时反馈用它）
 void   BOTC_PmStore (int p, string s);
 void   BOTC_WraithReset ();               // 【亡魂（180）】跨夜 / 新局清空实时推送与入聊状态
-void   BOTC_WraithNightTell ();             // 【亡魂（180）】入夜：中毒 / 醉酒由说书人当晚告知今晚看不到
+bool   BOTC_WraithStep (int beforeOrd);     // 【亡魂（180）】自己的夜序位：判定今晚能不能发动并固定
+bool   BOTC_WraithJudgeTonight (int q);     // 【亡魂（180）】夜序那一刻的判定（死亡 / 中毒 / 醉酒都算不能）
+bool   BOTC_WraithSeesTonight (int w);      // 【亡魂（180）】今晚能不能参与（只看夜序时固定的标记）
 void   BOTC_WraithDeath (int q);            // 【亡魂（180）】死亡：退出所有私聊（死亡的亡魂不能参与）
 void   BOTC_WraithGroupWake (int ses, string s);   // 【亡魂（180）】邪恶玩家集体唤醒（军团求死）同步入聊
 void   BOTC_WraithExecRemind (int q);       // 【亡魂（180）× 魔术师】处决后提醒公开猜测的相克规则
@@ -21152,8 +21156,6 @@ void BOTC_NightGo () {
         }
         // 【亡魂（180）】新的一夜：清空实时推送 / 入聊去重状态。
         BOTC_WraithReset();
-        // 【亡魂（180）】中毒 / 醉酒的亡魂：由说书人当晚明确告知「今晚看不到」（规则要求，不是静默失败）。
-        BOTC_WraithNightTell();
         // 【陌客 / 间谍跨夜晚重掷】（用户 2026-12-14）：每一夜开始时清空「观察者 × 座位」的登记缓存，
         //   让陌客 / 间谍 / 半兽人失足 / 蛊雕蛊毒的伪装判定在新一夜重新掷骰。
         BOTC_PairClearNightly();
@@ -35031,6 +35033,10 @@ g_roleAct[90] = 6;   // 赏金猎人：首夜报一名邪恶；之后「得知�
     g_noAllFirst[167] = 0;          // 梼杌：首夜跳过恶魔信息与行动
     g_noAllFirst[168] = 0;          // 姑获鸟：首夜不行动
     g_noAllFirst[170] = 0;          // 狸猫：首夜不行动
+    // 【亡魂（180）】夜序第 1 位：只做「今晚能不能发动」的非唤醒判定（+6，排在投毒者 +5 之后，
+    //   保证当晚的中毒 / 醉酒已经生效）；不唤醒本人、不弹技能面板。
+    g_noAllFirst[180] = 1;
+    g_noAllOther[180] = 1;
     g_noAllFirst[111] = 1;          // 堤丰之首
     g_noAllFirst[135] = 2;          // 卡扎力
     g_noAllFirst[132] = 4;          // 科学怪人
@@ -52524,26 +52530,21 @@ void BOTC_PmMirrorInfo (int p, string s) {
 //   · 身份一律走 BOTC_NameStr（座位号 + 玩家名，渲染时按当前 g_who 换成真实战网名），
 //     不读 g_mark / 真实身份，不显示任何角色名、不发角色卡。
 //--------------------------------------------------------------------------------------------------
-bool BOTC_WraithWorks (int w) {
+// 今晚能不能参与：只看夜序时固定的标记（死亡会立即把标记改回 false）。
+bool BOTC_WraithSeesTonight (int w) {
     if (w < 2 || w > 13) {
         return false;
     }
-    if (!g_seatOn[w]) {
+    if (!g_seatOn[w] || BOTC_SeatDead(w)) {
         return false;
     }
-    if (BOTC_SeatDead(w)) {
-        return false;
-    }
-    if (!BOTC_HasAbility(w, 180)) {
-        return false;
-    }
-    return BOTC_AbilityWorks(w, 180);
+    return g_wraithCanSee[w];
 }
 
 bool BOTC_WraithAny () {
     int w;
     for (w = 2; w <= 13; w += 1) {
-        if (BOTC_WraithWorks(w)) {
+        if (BOTC_WraithSeesTonight(w)) {
             return true;
         }
     }
@@ -52560,8 +52561,9 @@ void BOTC_WraithReset () {
         g_wraithCancelTold[i] = false;
         g_wraithSess[i] = 0;
         g_wraithMine[i] = 0;
-        // 【亡魂 · 当晚告知】每夜重新允许告知一次「中毒 / 醉酒看不到今晚的事」。
-        g_wraithNoSeeTold[i] = false;
+        // 【亡魂 · 夜序一次判定】每夜重新判定；结论在夜序位上固定，之后不再实时查状态。
+        g_wraithCanSee[i] = false;
+        g_wraithStepDone[i] = false;
     }
 }
 
@@ -52575,7 +52577,9 @@ void BOTC_WraithPush (int skipSeat, string s) {
         if (w == skipSeat) {
             continue;
         }
-        if (!BOTC_WraithWorks(w)) {
+        // 【夜序固定标记】（用户 2026-12-18 规则核对）：只看夜序时算好的 g_wraithCanSee；
+        //   之后再中毒 / 醉酒也不影响当晚结论（死亡会立即把标记改回 false）。
+        if (!BOTC_WraithSeesTonight(w)) {
             continue;
         }
         // 私聊日志按**玩家**记：格子 w 上现在坐的是 g_who[w]。
@@ -52732,7 +52736,7 @@ void BOTC_WraithJoinChat (int q) {
         if (w == q) {
             continue;
         }
-        if (!BOTC_WraithWorks(w)) {
+        if (!BOTC_WraithSeesTonight(w)) {
             continue;
         }
         pw = g_who[w];
@@ -52790,7 +52794,7 @@ void BOTC_WraithWakeEnd (int q) {
 //   死亡的亡魂不能睁眼（不能参与）；中毒或醉酒时，说书人在当晚告知他不能睁眼。
 //   本作不做玩家自主开关眼、也不需要任何指令：邪恶玩家被唤醒时由 BOTC_WraithJoinChat 自动把
 //   亡魂加进该次唤醒的私聊；中毒 / 醉酒 / 死亡的亡魂既不加入私聊，也收不到任何唤醒 / 目标 / 答案
-//   推送（BOTC_WraithWorks 是唯一的统一状态判定），只说书人当晚私聊告知一次「今晚看不到」。
+//   推送（BOTC_WraithSeesTonight 是唯一的统一状态判定）。
 // -------------------------------------------------------------------------------------------------
 void BOTC_WraithTellSeat (int q, string s) {
     int pl;
@@ -52825,28 +52829,58 @@ void BOTC_WraithLeaveAll () {
     BOTC_RefreshSessListAll();
 }
 
-// 入夜：中毒 / 醉酒的亡魂由说书人当晚告知「今晚看不到」（每人每夜一次，不静默失败）。
-void BOTC_WraithNightTell () {
-    int q;
-    if (!g_started) {
-        return;
+// 夜序那一刻的判定：死亡 → 不能；否则看能力是否生效（中毒 / 醉酒 → 不能）。
+bool BOTC_WraithJudgeTonight (int q) {
+    if (q < 2 || q > 13) {
+        return false;
     }
+    if (!g_seatOn[q] || BOTC_SeatDead(q)) {
+        return false;
+    }
+    return BOTC_AbilityWorks(q, 180);
+}
+
+// 【亡魂 · 夜序第 1 位】到自己的夜序位算一次「今晚能不能发动」，把结论固定进 g_wraithCanSee
+//   并私聊告知本人（能 / 不能）。此后即使再中毒 / 醉酒也不影响当晚结论；死亡的亡魂直接判不能。
+//   夜序表里 180 只占这个非唤醒节点（+6，排在投毒者 +5 之后），不唤醒本人、不弹技能面板。
+bool BOTC_WraithStep (int beforeOrd) {
+    int q;
+    int ord;
+    int score;
+    bool done;
+    ord = BOTC_NightOrder(180);
+    if (ord <= 0) {
+        return false;
+    }
+    score = (ord * 10) + 6;
+    if (beforeOrd > 0 && score > beforeOrd) {
+        return false;
+    }
+    done = false;
     for (q = 2; q <= 13; q += 1) {
-        if (!g_seatOn[q] || BOTC_SeatDead(q)) {
+        if (!g_seatOn[q] || g_wraithStepDone[q]) {
             continue;
         }
         if (!BOTC_HasAbility(q, 180)) {
             continue;
         }
-        if (BOTC_AbilityWorks(q, 180)) {
+        g_wraithStepDone[q] = true;
+        done = true;
+        // 死亡的亡魂不能在夜晚睁眼：直接判不能，不打扰他。
+        if (BOTC_SeatDead(q)) {
+            g_wraithCanSee[q] = false;
             continue;
         }
-        if (g_wraithNoSeeTold[q]) {
-            continue;
+        if (BOTC_WraithJudgeTonight(q)) {
+            g_wraithCanSee[q] = true;
+            BOTC_WraithTellSeat(q, "【说书人】你今晚可以看到并分享夜晚发生的事情。");
         }
-        g_wraithNoSeeTold[q] = true;
-        BOTC_WraithTellSeat(q, "【说书人】你今晚中毒或醉酒，看不到今晚发生的事情。");
+        else {
+            g_wraithCanSee[q] = false;
+            BOTC_WraithTellSeat(q, "【说书人】你今晚中毒或醉酒，看不到今晚发生的事情。");
+        }
     }
+    return done;
 }
 
 // 死亡：死亡的亡魂不能参与 —— 立刻退出所有私聊（之后不再被加入）。
@@ -52857,6 +52891,8 @@ void BOTC_WraithDeath (int q) {
     if (!BOTC_HasAbility(q, 180)) {
         return;
     }
+    // 夜序时判定过的「今晚能看到」也要立刻作废：死亡的亡魂不能参与。
+    g_wraithCanSee[q] = false;
     BOTC_WraithLeaveAll();
 }
 
@@ -52898,7 +52934,7 @@ void BOTC_WraithExecRemind (int q) {
 }
 
 // 邪恶玩家集体被唤醒（军团「想要死亡」）：亡魂同样加入他们的统一私聊，并收到一条唤醒提示。
-//   状态判定统一走 BOTC_WraithWorks：中毒 / 醉酒 / 死亡一律不加入、也推不到任何信息。
+//   状态判定统一走 BOTC_WraithSeesTonight：夜序判为不能或已死亡一律不加入、也推不到任何信息。
 void BOTC_WraithGroupWake (int ses, string s) {
     int w;
     int pl;
@@ -52906,7 +52942,7 @@ void BOTC_WraithGroupWake (int ses, string s) {
         return;
     }
     for (w = 2; w <= 13; w += 1) {
-        if (!BOTC_WraithWorks(w)) {
+        if (!BOTC_WraithSeesTonight(w)) {
             continue;
         }
         pl = g_who[w];
@@ -74450,6 +74486,11 @@ void BOTC_AutoWakeNext () {
     }
     // 【失忆者（73）· 首夜选能力】在自己的夜序只弹说书人角色网格，不唤醒本人。
     if (BOTC_AmneFirstNightStep(stepOrd)) {
+        BOTC_WakeRender();
+        return;
+    }
+    // 【亡魂（180）】到自己的夜序位：只判定今晚能不能发动，把结论固定并私聊告知本人。
+    if (BOTC_WraithStep(stepOrd)) {
         BOTC_WakeRender();
         return;
     }
