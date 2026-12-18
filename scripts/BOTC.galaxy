@@ -465,16 +465,21 @@ bool        g_riotStPick;      // 3 秒超时后由说书人代提名，正在�
 int         g_riotSec;         // 3 秒倒数的剩余秒数
 int         g_riotTick;        // 当前秒内还剩的半秒拍数（2 拍 = 1 秒）
 // 【暴乱相克】（2026-12-18）：与利维坦同一套「每夜* 选一名存活善良玩家（与之前每个夜晚不同）」口径。
-int         g_riotTargetLast;  // 上一夜选中的善良玩家
-int[14]     g_riotTargetHist;  // 既往夜间目标计数（防止重复选择同一人）
+int         g_riotTargetLast;  // 最近一次选中的善良玩家
+int[14]     g_riotTargetNight; // 每个目标最近一次被选中的夜号（只排除之前夜晚，同夜两个步骤互不干扰）
 bool[14]    g_riotJinxWake;    // 【暴乱×守鸦人】今晚能力已触发，可像夜里死亡一样醒来
 bool[14]    g_riotJinxLost;    // 【暴乱×守鸦人/贤者/农夫】触发后本局失去能力
+// 【暴乱×狸猫】独立夜序步骤：只选「太子」，排在狸猫（20）之后；与位次 14 的四人相克步骤互不影响。
+int         g_riotTanukiNight; // 这一独立步骤已经排到哪一夜（0 = 还没排过）
+bool[14]    g_riotTanukiActing; // 这一座位正在执行「暴乱选太子」的独立步骤
+// 【暴乱×无神论者】提名说书人时的真实票型（复用提名投票面板与 g_vote）。
+bool        g_riotVoteOn;      // 正在跑暴乱的「说书人是否即将被处决」投票
 // 【暴乱×呆瓜】被暴乱致死后先宣布死亡，再给 3 秒声明呆瓜 / 选人窗口；确认后重新开始暴乱提名倒数。
 int         g_riotKlutz;       // 正在等待呆瓜声明 / 选择的座位（0 = 没有）
 int         g_riotKlutzArmed;  // 本次死亡已经交给暴乱链处理（BOTC_KlutzCheck 不再打开普通技能面板）
 int         g_riotKlutzSec;    // 呆瓜窗口剩余秒数
 int         g_riotKlutzTick;   // 呆瓜窗口当前秒内剩余半秒拍
-// 【暴乱×镇长 / 无神论者】说书人裁定入口
+// 【暴乱×镇长】停止入口
 int         g_riotMayorSeat;   // 正在询问是否停止提名链的镇长座位（0 = 没有）
 int         g_riotAtheistBy;   // 提名说书人的玩家座位（0 = 没有）
 int         g_sageViaRiot;     // 【暴乱×贤者】正在按暴乱相克打开贤者面板的座位（0 = 没有）
@@ -5244,6 +5249,8 @@ void   BOTC_RiotChainEnd ();
 void   BOTC_RiotTick ();
 bool   BOTC_RiotJinxTargetOn ();
 bool   BOTC_RiotJinxNightOn ();
+bool   BOTC_RiotTanukiNightOn ();
+int    BOTC_RiotLivingSeat ();
 void   BOTC_RiotSpecialSync ();
 void   BOTC_RiotJinxTrigger (int q);
 int    BOTC_RiotHeshangBefore (int p, int q);
@@ -5251,7 +5258,9 @@ bool   BOTC_RiotNominationJinx (int p, int q, int heshang);
 bool   BOTC_RiotGrandchildJinx (int q);
 void   BOTC_RiotMayorAsk (int seat);
 void   BOTC_RiotMayorStop (int seat);
+void   BOTC_RiotMayorStopByPlayer (int p);
 void   BOTC_RiotAtheistAsk (int p);
+void   BOTC_RiotAtheistVoteDone ();
 void   BOTC_RiotPromptStart (int seat);
 void   BOTC_RiotKlutzStart (int seat);
 void   BOTC_RiotKlutzEnd (bool picked);
@@ -21092,6 +21101,8 @@ void BOTC_NightGo () {
         if (g_dayNum > 0 || g_nightNum > 0) {
             g_nightNum = g_dayNum + 1;
         }
+        // 【暴乱×狸猫】独立夜序只在第二夜起出现：入夜时按新夜号重算技能面板目标位。
+        BOTC_RiotSpecialSync();
         // 【变脸师（117）】（用户 2026-11-10）：进入下一个夜晚立刻变回原身份并移除「是变脸师」标记。
         BOTC_FaceNightRevert();
         libNtve_gf_SetDialogItemText(g_nightBtn, StringToText("进入白天"), PlayerGroupSingle(g_teller));
@@ -23284,8 +23295,10 @@ void BOTC_ResetGameVars () {
     if (g_levRecDlg != 0) {
         DialogSetVisible(g_levRecDlg, PlayerGroupAll(), false);
     }
-    // 【暴乱（181）相克】新一局清掉夜间选人历史、失去能力与说书人裁定入口。
+    // 【暴乱（181）相克】新一局清掉夜间选人历史、失去能力与裁定 / 票型入口。
     g_riotTargetLast = 0;
+    g_riotTanukiNight = 0;
+    g_riotVoteOn = false;
     g_riotKlutz = 0;
     g_riotKlutzArmed = 0;
     g_riotKlutzSec = 0;
@@ -23417,9 +23430,10 @@ void BOTC_ResetGameVars () {
         g_levGoodExec[i] = false;  // 利维坦（127）：同一名善良玩家只计一次
         g_levJinxWake[i] = false;
         g_levJinxLost[i] = false;
-        g_riotTargetHist[i] = 0;   // 【暴乱（181）相克】新一局清空夜间选人历史
+        g_riotTargetNight[i] = 0;  // 【暴乱（181）相克】新一局清空夜间选人历史
         g_riotJinxWake[i] = false;
         g_riotJinxLost[i] = false;
+        g_riotTanukiActing[i] = false;
     }
     g_farmViaLevi = false;
     g_mmExtra = false;             // 主谋（42）：加时
@@ -42819,6 +42833,12 @@ void BOTC_PickChoose (int ob, int idx) {
             BOTC_DWOpenSelf(ob);
             return;
         }
+        // 【暴乱×镇长】（2026-12-18）：声称面板里的「停止暴乱提名链」，任意时刻可用；
+        //   资格在 BOTC_RiotMayorStopByPlayer 里按「活着 + 真镇长 + 能力有效」复核。
+        if (idx == 181) {
+            BOTC_RiotMayorStopByPlayer(ob);
+            return;
+        }
         // 【声称/猜测】（用户 2026-11-04）：第二行两个公开猜测入口。
         //   点击后进入「点头像」阶段，真正的有效性只在 BOTC_DeclareSlay 里判断。
         if (idx == 152) {
@@ -56903,6 +56923,16 @@ void BOTC_DeclareOpen (int p) {
             q = q + 1;
         }
     }
+    // 【暴乱×镇长】（2026-12-18）：提名链任意时刻，活着的镇长可以在声称面板里停止提名链。
+    //   槽位 50 与戏子（改）共用；169 与 181 互斥，所以实际游戏里不会同时出现。
+    if (g_riotDay && !g_gameOver && p != g_teller
+        && !BOTC_PublicDead(BOTC_PosOf(p))
+        && BOTC_HasAbility(BOTC_PosOf(p), 12) && BOTC_AbilityWorks(BOTC_PosOf(p), 12)) {
+        BOTC_DeclareGuessSlot(p, 50, 181, q, "停止暴乱提名链");
+        if (StringLength(s) > 0) { s = s + " / "; }
+        s = s + "停止暴乱提名链";
+        q = q + 1;
+    }
     // 【戏子（改）× 恶魔求死】只有戏子（改）存在于当前剧本时提供；所有在座玩家都能点，
     //   实际资格在 BOTC_DWOpenSelf 里按真实恶魔类型校验，非允许角色不会弹确认。
     if (p != g_teller && BOTC_RoleOnBoard(169)) {
@@ -65261,9 +65291,8 @@ void BOTC_JudgeAsk (int kind, string title, int a, int b, int c) {
     if (kind == 31) { yl = "是：获得能力"; nl = "取消"; }
     // 【炼金术士 × 借到的爪牙能力】同意后继续原结算，拒绝则清空目标并重开技能面板。
     if (kind == 32) { yl = "是：同意结算"; nl = "否：退回重选"; }
-    // 【暴乱×镇长 / 无神论者】（2026-12-18）
+    // 【暴乱×镇长】（2026-12-18）
     if (kind == 33) { yl = "是：停止提名链"; nl = "否：继续提名"; }
-    if (kind == 34) { yl = "是：即将被处决"; nl = "否：重新发起提名"; }
     if (g_judgeKind != 0) {
         BOTC_JudgeAnswer(0);                 // 上一个没答完 → 先按「否」收掉
     }
@@ -65324,26 +65353,7 @@ void BOTC_JudgeAnswer (int yes) {
         }
         return;
     }
-    // 【暴乱×无神论者】（2026-12-18）：是 = 说书人即将被处决（走处决说书人的统一胜负出口）；否 = 说书人重新发起提名。
-    if (kind == 34) {
-        if (yes != 0) {
-            BOTC_PmStore(g_teller, "【暴乱×无神论者】说书人「即将被处决」→ 游戏结束。");
-            BOTC_ExecToggleAt(1, -1);
-        }
-        else {
-            BOTC_PubAnnounce("【暴乱】说书人没有被处决：由说书人重新发起提名。");
-            g_riotAtheistBy = 0;
-            g_riotOn = true;
-            g_riotWait = 1;
-            g_riotAsk = false;
-            g_riotSec = 0;
-            g_riotTick = 0;
-            g_riotStPick = true;
-            BOTC_PhaseSet(2);
-            BOTC_NoticeKeep(g_teller, "【暴乱×无神论者】请点一名存活、今天未被提名过的玩家，作为重新发起提名的目标。");
-        }
-        return;
-    }
+    // 【暴乱×无神论者】（2026-12-18）：改为真实票型，见 BOTC_RiotAtheistAsk / BOTC_RiotAtheistVoteDone。
     if (kind == 19 || kind == 20) {
         if (yes == 0) {
             BOTC_PmStore(g_teller, "【狸猫】说书人判定这次不触发交换身份。" );
@@ -73814,6 +73824,10 @@ void BOTC_AutoWakeNext () {
     int lunOrd;
     int lunBestOrd;
     bool lunWake;
+    int riotTanukiSeat;
+    int riotTanukiOrd;
+    int riotTanukiBestOrd;
+    bool riotTanukiWake;
     int hatOrd2;
     bool hatWake;
     int poppyOrd2;
@@ -74020,6 +74034,10 @@ void BOTC_AutoWakeNext () {
     lunOrd = 0;
     lunBestOrd = 0;
     lunWake = false;
+    riotTanukiSeat = 0;
+    riotTanukiOrd = 0;
+    riotTanukiBestOrd = 0;
+    riotTanukiWake = false;
     hatOrd2 = 0;
     hatWake = false;
     poppyOrd2 = 0;
@@ -74279,6 +74297,29 @@ void BOTC_AutoWakeNext () {
             hatWake = false;
         }
     }
+    // 【暴乱×狸猫 · 独立夜序步骤】（2026-12-18）：狸猫在场且满足相克时，在狸猫（20）之后
+    //   单独给暴乱一次「选太子」的唤醒；不影响位次 14 的四人相克步骤，也不占普通夜序位。
+    if (g_riotTanukiNight != g_nightNum && BOTC_RiotTanukiNightOn()) {
+        riotTanukiSeat = BOTC_RiotLivingSeat();
+        if (riotTanukiSeat >= 2) {
+            riotTanukiOrd = BOTC_NightOrder(170);
+            if (riotTanukiOrd > 0) {
+                riotTanukiBestOrd = (riotTanukiOrd * 10) + 7;
+                if (best < 2 || riotTanukiBestOrd < bestOrd) {
+                    best = riotTanukiSeat;
+                    bestOrd = riotTanukiBestOrd;
+                    riotTanukiWake = true;
+                    boffinWake = false;
+                    bnestWake = false;
+                    grantWake = false;
+                    pedantWake = false;
+                    lunPedWake = false;
+                    lunWake = false;
+                    hatWake = false;
+                }
+            }
+        }
+    }
     // 【罂粟种植者（86）· 死亡后的邪恶互认】（用户 2026-11-06）：
     //   白天死亡 → 排到罂粟自己的夜序位；夜间死亡 → 紧接当前行动之后插入一步。
     //   这一步不唤醒任何人、不开私聊，直接自动发送互认信息。
@@ -74518,6 +74559,31 @@ void BOTC_AutoWakeNext () {
         BOTC_WakeRender();
         return;
     }
+    if (riotTanukiWake) {
+        g_boffinActing[best] = false;
+        g_boffinActingSource[best] = 0;
+        g_grantActing[best] = false;
+        g_bnestActing[best] = false;
+        g_bnestSource[best] = 0;
+        g_lunPedantActing[best] = false;
+        g_riotTanukiActing[best] = true;
+        g_riotTanukiNight = g_nightNum;
+        // 独立步骤也要保证技能面板会打开（只有狸猫在角色列表时，SpecialSync 可能在白天算成 0）。
+        g_roleTargets[181] = 1;
+        g_roleAct[181] = 2;
+        g_autoLast = best;
+        if (!g_awake[best]) {
+            BOTC_WakeToggle(best);
+        }
+        if (!g_awake[best]) {
+            g_riotTanukiActing[best] = false;
+            BOTC_WakeRender();
+            return;
+        }
+        BOTC_TellerPmTo(best);
+        BOTC_WakeRender();
+        return;
+    }
     if (grantWake) {
         g_boffinActing[best] = false;
         g_boffinActingSource[best] = 0;
@@ -74601,6 +74667,7 @@ void BOTC_AutoWakeNext () {
     g_grantActing[best] = false;
     g_bnestActing[best] = false;
     g_bnestSource[best] = 0;
+    g_riotTanukiActing[best] = false;
     g_autoWoke[best] = true;
     // 【逆臣（119）】（用户 2026-10-16）：第二晚起不唤醒他 → 也不跟他进私聊（这一步只告知阵营有没有转变）
     //   能力层口径（用户 2026-11-20）：哲学家 / 食人族 / 赋予能力借来的逆臣同样走这一步；
@@ -79774,10 +79841,15 @@ void BOTC_SkillConfirmCore (int p) {
             BOTC_NoticeSub(BOTC_SeatPid(p), "暴乱要选一名存活的善良玩家。");
             return;
         }
-        if (g_riotTargetHist[t] > 0) {
+        // 【与之前每个夜晚不同】同夜的两步（位次 14 的四人相克 / 狸猫独立步骤）互不干扰，
+        //   只排除此前夜晚已经选过的目标；如果别的合法目标都选过了，才允许重复。
+        if (g_riotTargetNight[t] > 0 && g_riotTargetNight[t] != g_nightNum) {
             n = 0;
             for (i = 2; i <= 13; i += 1) {
-                if (g_riotTargetHist[i] > 0 || !g_seatOn[i] || BOTC_SeatDead(i) || BOTC_SeatAlign(i) != 0) {
+                if (!g_seatOn[i] || BOTC_SeatDead(i) || BOTC_SeatAlign(i) != 0) {
+                    continue;
+                }
+                if (g_riotTargetNight[i] > 0 && g_riotTargetNight[i] != g_nightNum) {
                     continue;
                 }
                 n = n + 1;
@@ -79794,22 +79866,31 @@ void BOTC_SkillConfirmCore (int p) {
         g_skillT3[p] = 0;
         DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);
         if (!BOTC_SkillWorks(p)) {
+            g_riotTanukiActing[p] = false;
+            BOTC_RiotSpecialSync();
             BOTC_PmStore(g_teller, "【暴乱×相克】暴乱中毒 / 醉酒 / 失去能力 → 今夜的选择没有触发目标能力。");
             return;
         }
         g_riotTargetLast = t;
-        g_riotTargetHist[t] = g_riotTargetHist[t] + 1;
-        BOTC_PmStore(g_teller, "【暴乱×相克】暴乱 " + BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(t) + "。");
-        // 【相克 · 暴乱 × 狸猫】选中狸猫的太子 → 交换角色但不死亡。
-        if (BOTC_RoleInPlay(170)) {
-            for (i = 2; i <= 13; i += 1) {
-                if (g_seatOn[i] && !BOTC_SeatDead(i) && BOTC_SeatTrueRole(i) == 170 && g_limaoTarget[i] == t) {
-                    BOTC_NoticeKeep(g_teller, "【暴乱×狸猫】暴乱选中了狸猫的太子 " + BOTC_NameStr(t) + " → 太子与狸猫交换角色，不死亡。");
-                    BOTC_LimaoSwap(i, t);
-                    return;
+        g_riotTargetNight[t] = g_nightNum;
+        // 【暴乱×狸猫 · 独立夜序步骤】这一步只选「太子」；选中则交换角色且不死亡。
+        if (g_riotTanukiActing[p]) {
+            g_riotTanukiActing[p] = false;
+            if (BOTC_RoleInPlay(170)) {
+                for (i = 2; i <= 13; i += 1) {
+                    if (g_seatOn[i] && !BOTC_SeatDead(i) && BOTC_SeatTrueRole(i) == 170 && g_limaoTarget[i] == t) {
+                        BOTC_PmStore(g_teller, "【暴乱×狸猫】独立夜序：暴乱选中了狸猫的太子 " + BOTC_NameStr(t) + " → 太子与狸猫交换角色，不死亡。");
+                        BOTC_LimaoSwap(i, t);
+                        BOTC_RiotSpecialSync();
+                        return;
+                    }
                 }
             }
+            BOTC_PmStore(g_teller, "【暴乱×狸猫】独立夜序：暴乱选择了 " + BOTC_NameStr(t) + "，他不是太子 → 无事发生。");
+            BOTC_RiotSpecialSync();
+            return;
         }
+        BOTC_PmStore(g_teller, "【暴乱×相克】暴乱 " + BOTC_NameStr(p) + " 选择了 " + BOTC_NameStr(t) + "。");
         BOTC_RiotJinxTrigger(t);
         return;
     }
@@ -118271,6 +118352,11 @@ void BOTC_VoteDone () {
     int oldSeat;
     bool tie;
     bool askDisguise;
+    // 【暴乱×无神论者】这一轮走真实票型，结算走独立入口，不进入普通提名处决流程。
+    if (g_riotVoteOn) {
+        BOTC_RiotAtheistVoteDone();
+        return;
+    }
     yes = 0;
     good = 0;
     nom = g_nomTo;
@@ -118478,6 +118564,7 @@ void BOTC_RiotReset () {
     g_riotKlutzTick = 0;
     g_riotMayorSeat = 0;
     g_riotAtheistBy = 0;
+    g_riotVoteOn = false;
 }
 
 // 当前是否有一名活着的暴乱（真身 181，或说书人【赋予能力】给到的 181）。
@@ -118550,7 +118637,7 @@ bool BOTC_RiotHasTarget (int from) {
 }
 
 // 【暴乱相克 · 夜间选人是否启用】（2026-12-18）：相克角色在角色列表里（活着、拥有能力、尚未失去）。
-//   与利维坦同一口径：农夫 80 / 守鸦人 8 / 贤者 59 / 报丧女妖 131；狸猫 170 的「太子」也靠这一步选。
+//   位次 14 这一步只服务农夫 80 / 守鸦人 8 / 贤者 59 / 报丧女妖 131；狸猫 170 另走独立步骤。
 bool BOTC_RiotJinxTargetOn () {
     int i;
     for (i = 2; i <= 13; i += 1) {
@@ -118558,24 +118645,50 @@ bool BOTC_RiotJinxTargetOn () {
             continue;
         }
         if (BOTC_HasAbility(i, 8) || BOTC_HasAbility(i, 59) || BOTC_HasAbility(i, 80)
-            || BOTC_HasAbility(i, 131) || BOTC_HasAbility(i, 170)) {
+            || BOTC_HasAbility(i, 131)) {
             return true;
         }
     }
     return false;
 }
 
-// 真正需要唤醒暴乱：必须有一名活着的真身 181，且相克角色在角色列表里；否则 181 维持「不进夜序」。
-bool BOTC_RiotJinxNightOn () {
+// 场上活着的真身暴乱（0 = 没有）；夜间相克的两个步骤都以它为前提。
+int BOTC_RiotLivingSeat () {
     int i;
+    for (i = 2; i <= 13; i += 1) {
+        if (!g_seatOn[i] || BOTC_SeatDead(i)) {
+            continue;
+        }
+        if (BOTC_SeatTrueRole(i) == 181) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+// 位次 14 的四人相克步骤：必须有活着的真身 181，且 8 / 59 / 80 / 131 在角色列表里。
+bool BOTC_RiotJinxNightOn () {
     if (!BOTC_RiotJinxTargetOn()) {
+        return false;
+    }
+    return BOTC_RiotLivingSeat() >= 2;
+}
+
+// 【暴乱×狸猫】独立步骤（2026-12-18）：狸猫在场且活着、暴乱活着；每个夜晚*（第二夜起）。
+//   位次与四人相克步骤无关，由 BOTC_AutoWakeNext 单独排在狸猫（20）之后。
+bool BOTC_RiotTanukiNightOn () {
+    int i;
+    if (g_nightNum < 2) {
+        return false;
+    }
+    if (BOTC_RiotLivingSeat() < 2) {
         return false;
     }
     for (i = 2; i <= 13; i += 1) {
         if (!g_seatOn[i] || BOTC_SeatDead(i)) {
             continue;
         }
-        if (BOTC_SeatTrueRole(i) == 181) {
+        if (BOTC_HasAbility(i, 170)) {
             return true;
         }
     }
@@ -118583,10 +118696,11 @@ bool BOTC_RiotJinxNightOn () {
 }
 
 // 动态启用 / 关闭暴乱的夜间相克选人；普通板子仍然是纯被动恶魔。
+//   四人相克或狸猫独立步骤任一成立时，都需要技能面板的目标位（1 个目标）与夜序行动类别。
 void BOTC_RiotSpecialSync () {
     g_roleTargets[181] = 0;
     g_roleAct[181] = 0;
-    if (!BOTC_RiotJinxNightOn()) {
+    if (!BOTC_RiotJinxNightOn() && !BOTC_RiotTanukiNightOn()) {
         return;
     }
     g_roleTargets[181] = 1;
@@ -118716,7 +118830,10 @@ void BOTC_RiotMayorAsk (int seat) {
 void BOTC_RiotMayorStop (int seat) {
     int n;
     g_riotMayorSeat = 0;
-    if (g_gameOver || !g_riotDay) {
+    if (g_gameOver || !g_riotDay || seat < 2 || seat > 13) {
+        return;
+    }
+    if (!BOTC_HasAbility(seat, 12) || !BOTC_AbilityWorks(seat, 12)) {
         return;
     }
     n = BOTC_RiotLivingCount();
@@ -118734,17 +118851,108 @@ void BOTC_RiotMayorStop (int seat) {
     }
 }
 
-// 无神论者相克：暴乱提名链中说书人被提名，由说书人裁定「即将被处决」与否。
+// 【暴乱×镇长 · 声称面板入口】（2026-12-18）：提名链任意时刻，镇长在【声称】里点「停止暴乱提名链」。
+void BOTC_RiotMayorStopByPlayer (int p) {
+    int seat;
+    seat = BOTC_PosOf(p);
+    if (!g_riotDay || g_gameOver) {
+        BOTC_Notice(p, "【暴乱×镇长】现在不在暴乱的提名链里。");
+        return;
+    }
+    if (seat < 2 || seat > 13 || BOTC_PublicDead(seat)) {
+        BOTC_Notice(p, "【暴乱×镇长】只有活着的镇长能在声称面板里停止提名链。");
+        return;
+    }
+    if (!BOTC_HasAbility(seat, 12) || !BOTC_AbilityWorks(seat, 12)) {
+        BOTC_Notice(p, "【暴乱×镇长】你不是镇长（或能力已经失效），不能停止暴乱的提名链。");
+        return;
+    }
+    BOTC_RiotMayorStop(seat);
+}
+
+// 无神论者相克：暴乱提名链中说书人被提名 → 开真实票型（复用提名投票面板与 g_vote）。
 void BOTC_RiotAtheistAsk (int p) {
-    if (g_gameOver || !g_riotDay) {
+    int i;
+    if (g_gameOver || !g_riotDay || p < 2 || p > 13) {
         return;
     }
     g_riotAtheistBy = p;
     g_riotAsk = false;
     g_riotSec = 0;
     g_riotTick = 0;
-    BOTC_JudgeAsk(34, "【暴乱×无神论者】" + BOTC_NameStr(p) + " 提名了说书人：投票后说书人是否「即将被处决」？", p, 0, 0);
-    BOTC_PmStore(g_teller, "【暴乱×无神论者】说书人被提名：请选择【是：即将被处决】→ 游戏结束；【否】→ 由说书人重新发起提名。");
+    g_riotStPick = false;
+    g_riotVoteOn = true;
+    g_nomFrom = p;
+    g_nomTo = 1;
+    g_nomPickBy = 0;
+    for (i = 0; i <= 13; i += 1) {
+        g_vote[i] = 0;
+        g_voteWasDead[i] = false;
+    }
+    libNtve_gf_StopTimer(g_tVote);
+    TimerStart(g_tVote, 10.0, false, c_timeGame);
+    BOTC_PhaseSet(5);
+    BOTC_PubAnnounce("【暴乱×无神论者】" + BOTC_NameStr(p) + " 提名了说书人：请所有玩家投票（10 秒）。");
+    BOTC_NoticeKeep(g_teller, "【暴乱×无神论者】真实票型进行中：通过 → 说书人「即将被处决」，游戏结束；未通过 → 说书人重新发起提名。");
+}
+
+// 票型结算：严格过半（存活人数 / 2 向下取整 + 1）→ 处决说书人；否则重新发起提名。
+void BOTC_RiotAtheistVoteDone () {
+    int i;
+    int q;
+    int yes;
+    int alive;
+    int need;
+    bool deadVoteJustUsed;
+    if (!g_riotVoteOn) {
+        return;
+    }
+    g_riotVoteOn = false;
+    g_riotAtheistBy = 0;
+    yes = 0;
+    deadVoteJustUsed = false;
+    BOTC_BuildSeatList();
+    for (i = 0; i < g_seatN; i += 1) {
+        q = g_seatList[i];
+        if (g_vote[q] != 1 || !BOTC_ButlerVoteCounts(q)) {
+            continue;
+        }
+        yes = yes + BOTC_BansheeVoteWeight(q);
+        if (g_voteWasDead[q] && BOTC_BansheeVoteWeight(q) < 2 && !g_deadVoteUsed[q]) {
+            deadVoteJustUsed = true;
+            BOTC_DeadVoteMarkClear(q);
+            g_deadVoteUsed[q] = true;
+        }
+    }
+    if (deadVoteJustUsed) {
+        BOTC_GrimRelayout();
+    }
+    alive = BOTC_AliveCount();
+    need = (alive + 1) / 2;
+    if (need < 1) {
+        need = 1;
+    }
+    BOTC_PmStore(g_teller, "【暴乱×无神论者】赞成 " + IntToString(yes) + " 票（需要 " + IntToString(need) + "，存活 " + IntToString(alive) + "）。");
+    g_nomFrom = 0;
+    g_nomTo = 0;
+    if (g_gameOver) {
+        return;
+    }
+    if (yes >= need) {
+        BOTC_PubAnnounce("【暴乱×无神论者】投票通过：说书人即将被处决，游戏结束。");
+        BOTC_ExecToggleAt(1, -1);
+        return;
+    }
+    BOTC_PubAnnounce("【暴乱×无神论者】投票未通过：说书人重新发起提名。");
+    g_riotOn = true;
+    g_riotWait = 1;
+    g_riotAsk = false;
+    g_riotSec = 0;
+    g_riotTick = 0;
+    g_riotStPick = true;
+    g_nomPickBy = g_teller;
+    BOTC_PhaseSet(2);
+    BOTC_NoticeKeep(g_teller, "【暴乱×无神论者】请点一名存活、今天未被提名过的玩家，作为重新发起提名的目标。");
 }
 
 // 第三天【进入提名环节】时调用（BOTC_NomOpen 开头）：把存活爪牙变成 181。

@@ -412,11 +412,35 @@ class RiotJinxBehaviorTests(unittest.TestCase):
         # 失去能力后不再启用。
         scope["g_riotJinxLost"].set(5, True)
         self.assertFalse(run_function_body(body, dict(scope), funcs))
-        # 狸猫（170）在角色列表里也要启用（选到太子会交换身份）。
+        # 狸猫（170）不再启用位次 14 的四人步骤；它走独立夜序步骤。
         abilities = {(6, 170)}
-        self.assertTrue(run_function_body(body, dict(scope), funcs))
+        self.assertFalse(run_function_body(body, dict(scope), funcs))
         # 只有普通角色 → 维持 181 不进夜序。
         abilities = {(7, 11)}
+        self.assertFalse(run_function_body(body, dict(scope), funcs))
+
+    def test_tanuki_night_on_needs_living_tanuki_and_riot(self) -> None:
+        body = self.body("BOTC_RiotTanukiNightOn")
+        scope = {
+            "g_nightNum": 2,
+            "g_seatOn": Array(14, "g_seatOn"),
+        }
+        for q in range(2, 14):
+            scope["g_seatOn"].set(q, True)
+        dead = set()
+        funcs = {
+            "BOTC_RiotLivingSeat": lambda: 5,
+            "BOTC_SeatDead": lambda q: q in dead,
+            "BOTC_HasAbility": lambda q, r: q == 6 and r == 170,
+        }
+        self.assertTrue(run_function_body(body, dict(scope), funcs))
+        scope["g_nightNum"] = 1
+        self.assertFalse(run_function_body(body, dict(scope), funcs))
+        scope["g_nightNum"] = 2
+        dead = {6}
+        self.assertFalse(run_function_body(body, dict(scope), funcs))
+        dead = set()
+        funcs["BOTC_RiotLivingSeat"] = lambda: 0
         self.assertFalse(run_function_body(body, dict(scope), funcs))
 
     def test_jinx_night_on_needs_living_true_riot(self) -> None:
@@ -427,8 +451,7 @@ class RiotJinxBehaviorTests(unittest.TestCase):
         dead = set()
         funcs = {
             "BOTC_RiotJinxTargetOn": lambda: True,
-            "BOTC_SeatDead": lambda q: q in dead,
-            "BOTC_SeatTrueRole": lambda q: 181 if q == 5 else 0,
+            "BOTC_RiotLivingSeat": lambda: 0 if 5 in dead else 5,
         }
         self.assertTrue(run_function_body(body, dict(scope), funcs))
         dead = {5}
@@ -443,11 +466,25 @@ class RiotJinxBehaviorTests(unittest.TestCase):
             "g_roleTargets": Array(1001, "g_roleTargets"),
             "g_roleAct": Array(1001, "g_roleAct"),
         }
-        funcs = {"BOTC_RiotJinxNightOn": lambda: True}
+        funcs = {
+            "BOTC_RiotJinxNightOn": lambda: True,
+            "BOTC_RiotTanukiNightOn": lambda: False,
+        }
         run_function_body(body, scope, funcs)
         self.assertEqual(scope["g_roleTargets"].get(181), 1)
         self.assertEqual(scope["g_roleAct"].get(181), 2)
-        funcs = {"BOTC_RiotJinxNightOn": lambda: False}
+        # 只有狸猫在角色列表 → 也要启用夜间技能面板（独立步骤由自动唤醒安排）。
+        funcs = {
+            "BOTC_RiotJinxNightOn": lambda: False,
+            "BOTC_RiotTanukiNightOn": lambda: True,
+        }
+        run_function_body(body, scope, funcs)
+        self.assertEqual(scope["g_roleTargets"].get(181), 1)
+        self.assertEqual(scope["g_roleAct"].get(181), 2)
+        funcs = {
+            "BOTC_RiotJinxNightOn": lambda: False,
+            "BOTC_RiotTanukiNightOn": lambda: False,
+        }
         run_function_body(body, scope, funcs)
         self.assertEqual(scope["g_roleTargets"].get(181), 0)
         self.assertEqual(scope["g_roleAct"].get(181), 0)
@@ -515,12 +552,34 @@ class RiotJinxStructureTests(unittest.TestCase):
         self.assertIn("g_roleTargets[181] = 1", sync)
         self.assertIn("g_roleAct[181] = 2", sync)
         self.assertIn("BOTC_RiotJinxNightOn()", sync)
+        self.assertIn("BOTC_RiotTanukiNightOn()", sync)
         target = self.body("BOTC_RiotJinxTargetOn")
-        for role in ("8", "59", "80", "131", "170"):
+        for role in ("8", "59", "80", "131"):
             self.assertIn(f"BOTC_HasAbility(i, {role})", target)
+        self.assertNotIn("BOTC_HasAbility(i, 170)", target)
+        tanuki = self.body("BOTC_RiotTanukiNightOn")
+        self.assertIn("BOTC_HasAbility(i, 170)", tanuki)
+        self.assertIn("g_nightNum < 2", tanuki)
         no_other = self.body("BOTC_NoOtherOf")
         self.assertIn("r == 181 && BOTC_RiotJinxNightOn()", no_other)
         self.assertIn("return 14;", no_other)
+
+    def test_tanuki_has_independent_night_step_after_20(self) -> None:
+        wake = self.body("BOTC_AutoWakeNext")
+        self.assertIn("g_riotTanukiNight != g_nightNum", wake)
+        self.assertIn("BOTC_RiotTanukiNightOn()", wake)
+        self.assertIn("BOTC_NightOrder(170)", wake)
+        self.assertIn("(riotTanukiOrd * 10) + 7", wake)
+        self.assertIn("g_riotTanukiActing[best] = true", wake)
+        self.assertIn("g_riotTanukiNight = g_nightNum", wake)
+        # 既有的位次 14 步骤不能被挪走：NoOtherOf 仍返回 14。
+        no_other = self.body("BOTC_NoOtherOf")
+        self.assertIn("return 14;", no_other)
+        confirm = self.body("BOTC_SkillConfirmCore")
+        gate = confirm.index("if (r == 181)")
+        self.assertIn("g_riotTanukiActing[p]", confirm[gate:])
+        self.assertIn("BOTC_LimaoSwap(i, t)", confirm[gate:])
+        self.assertIn("BOTC_RiotSpecialSync()", confirm[gate:])
 
     def test_wake_chain_allows_181(self) -> None:
         wake = self.body("BOTC_WakeApply")
@@ -532,7 +591,8 @@ class RiotJinxStructureTests(unittest.TestCase):
         body = self.body("BOTC_SkillConfirmCore")
         gate = body.index("if (r == 181)")
         self.assertIn("BOTC_SeatAlign(t) != 0", body[gate:])
-        self.assertIn("g_riotTargetHist[t] > 0", body[gate:])
+        self.assertIn("g_riotTargetNight[t] != g_nightNum", body[gate:])
+        self.assertIn("g_riotTargetNight[t] = g_nightNum", body[gate:])
         self.assertIn("BOTC_RiotJinxTrigger(t)", body[gate:])
         self.assertIn("BOTC_LimaoSwap(i, t)", body[gate:])
         self.assertIn("BOTC_RoleInPlay(170)", body[gate:])
@@ -585,28 +645,53 @@ class RiotJinxStructureTests(unittest.TestCase):
         self.assertIn("g_riotKlutzArmed == q", check)
         self.assertIn("g_riotKlutz == q", check)
 
-    def test_mayor_and_atheist_use_teller_judgement(self) -> None:
-        prompt = self.body("BOTC_RiotPrompt")
-        self.assertIn("BOTC_HasAbility(seat, 12)", prompt)
-        self.assertIn("BOTC_RiotMayorAsk(seat)", prompt)
-        self.assertNotIn("g_riotSec = 3", prompt)     # 3 秒倒数在 PromptStart
-        ask = self.body("BOTC_RiotMayorAsk")
-        self.assertIn("BOTC_JudgeAsk(33", ask)
+    def test_mayor_can_stop_any_time_from_claim_panel(self) -> None:
+        # 声称面板：活着的镇长在暴乱日随时能看到「停止暴乱提名链」。
+        declare = self.body("BOTC_DeclareOpen")
+        self.assertIn("g_riotDay", declare)
+        self.assertIn('"停止暴乱提名链"', declare)
+        self.assertIn("BOTC_DeclareGuessSlot(p, 50, 181", declare)
+        self.assertIn("BOTC_HasAbility(BOTC_PosOf(p), 12)", declare)
+        # 点击分发：mode 3 里 idx==181 走镇长停止，不再依赖「轮到他再次提名」。
+        choose = self.body("BOTC_PickChoose")
+        self.assertIn("idx == 181", choose)
+        self.assertIn("BOTC_RiotMayorStopByPlayer(ob)", choose)
+        entry = self.body("BOTC_RiotMayorStopByPlayer")
+        self.assertIn("BOTC_HasAbility(seat, 12)", entry)
+        self.assertIn("BOTC_RiotMayorStop(seat)", entry)
+        # 停止后的胜负规则不变。
         stop = self.body("BOTC_RiotMayorStop")
         self.assertIn("BOTC_RiotLivingCount()", stop)
         self.assertIn("BOTC_ShowWin(0", stop)
         self.assertIn("BOTC_ShowWin(1", stop)
+        # 旧的说书人裁定入口仍保留（镇长被提名时的便捷入口）。
+        prompt = self.body("BOTC_RiotPrompt")
+        self.assertIn("BOTC_RiotMayorAsk(seat)", prompt)
+        self.assertIn("BOTC_JudgeAsk(33", self.body("BOTC_RiotMayorAsk"))
+
+    def test_atheist_uses_real_vote_panel(self) -> None:
         atheist = self.body("BOTC_RiotNom")
         self.assertIn("BOTC_AtheistOn()", atheist)
         self.assertIn("BOTC_RiotAtheistAsk(p)", atheist)
-        ask = self.body("BOTC_RiotAtheistAsk")
-        self.assertIn("BOTC_JudgeAsk(34", ask)
-        answer = self.body("BOTC_JudgeAnswer")
-        self.assertIn("kind == 33", answer)
-        self.assertIn("kind == 34", answer)
-        self.assertIn("BOTC_RiotMayorStop(a)", answer)
-        self.assertIn("BOTC_ExecToggleAt(1, -1)", answer)
-        self.assertIn("g_riotStPick = true", answer)
+        start = self.body("BOTC_RiotAtheistAsk")
+        self.assertIn("g_riotVoteOn = true", start)
+        self.assertIn("g_nomTo = 1", start)
+        self.assertIn("g_vote[i] = 0", start)
+        self.assertIn("TimerStart(g_tVote, 10.0", start)
+        self.assertIn("BOTC_PhaseSet(5)", start)
+        self.assertNotIn("BOTC_JudgeAsk(34", start)
+        done = self.body("BOTC_VoteDone")
+        self.assertIn("if (g_riotVoteOn)", done)
+        self.assertIn("BOTC_RiotAtheistVoteDone()", done)
+        tally = self.body("BOTC_RiotAtheistVoteDone")
+        self.assertIn("g_vote[q] != 1", tally)
+        self.assertIn("BOTC_ButlerVoteCounts(q)", tally)
+        self.assertIn("need = (alive + 1) / 2", tally)
+        self.assertIn("BOTC_ExecToggleAt(1, -1)", tally)
+        self.assertIn("g_riotStPick = true", tally)
+        self.assertIn("BOTC_PhaseSet(2)", tally)
+        # 34 号说书人裁定已移除，不再用裁定代替投票。
+        self.assertNotIn("kind == 34", self.body("BOTC_JudgeAnswer"))
 
     def test_king_and_execution_paths_include_riot(self) -> None:
         king = self.body("BOTC_KingConditionOK")
@@ -631,11 +716,12 @@ class RiotJinxStructureTests(unittest.TestCase):
     def test_riot_reset_clears_jinx_wait_states(self) -> None:
         reset = self.body("BOTC_RiotReset")
         for name in ("g_riotKlutz", "g_riotKlutzArmed", "g_riotKlutzSec", "g_riotKlutzTick",
-                     "g_riotMayorSeat", "g_riotAtheistBy"):
+                     "g_riotMayorSeat", "g_riotAtheistBy", "g_riotVoteOn"):
             self.assertIn(name, reset)
-        # 夜间选人历史 / 失去能力不能在这里清（要跨天保留）。
-        self.assertNotIn("g_riotTargetHist", reset)
+        # 夜间选人历史 / 失去能力 / 独立夜序夜号不能在这里清（要跨天保留）。
+        self.assertNotIn("g_riotTargetNight", reset)
         self.assertNotIn("g_riotJinxLost", reset)
+        self.assertNotIn("g_riotTanukiNight", reset)
 
     def test_actor_jinx_conflict_loops_include_181(self) -> None:
         body = self.body("BOTC_ActorJinxConflict")
