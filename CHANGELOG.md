@@ -11,6 +11,13 @@
 - 【清理与边界】`BOTC_PrincessDawnClear()` 挂在天亮死亡播报队列末尾，播完最后一条后移除 228 并清当晚免死（没有死讯时直接清）；`BOTC_SourceGoneCleanup()` 放行 179，公主死亡 / 离场走 `BOTC_PrincessGone()`，多名公主时只撤她那一份；`BOTC_RestoreOneShot()` 按地图口径恢复一次性能力并重算首个白天；`BOTC_SwapPerSeatRuntime()` 对调首日 / 触发记账 / 作用夜；`BOTC_GrimInitData()` / `BOTC_ResetGameVars()` / `BOTC_GameStartGo()` 新局清零。
 - 【索引守卫】`BOTC_AbilitySeat()` 的旧守卫 `role > 174` 放宽为 `BOTC_RoleIdValid()`，否则 179 的 `BOTC_AbilityInPlay()` / 借用能力查询读不到；`BOTC_SourceGoneCleanup()` 允许 179，并在通用 token 回收里跳过 228（共享标记由 `BOTC_PrincessGone()` 统一收）。
 - 【测试与文档】新增 `tools/tests/test_princess_179.py`（20 条）：首个白天触发、非公主提名、未被提名、第二天、已触发、公主死亡、重复处决、中毒 / 醉酒不放置、token 只放恶魔座位、黎明清除、单 / 多公主离场、执行 / 拦截 / 兜底接线、228 与 224 隔离、复活恢复；`galaxy_lite.py` 补一元 `+` 解析。同步 `roles/role_179_princess.json`、`docs/agents/game-flow.md`、`docs/agents/regression.md`、`docs/agents/role-index.md`、`docs/agents/role-wake-plan-179-181.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
+- 【亡魂（180）· 实时唤醒推送】所有玩家（善良 + 邪恶）在夜间被唤醒时，`BOTC_WakeApply()` 的四个唤醒分支调用 `BOTC_WraithNoteWake()`，把「谁被唤醒」立即私聊推给能力生效的亡魂；`BOTC_SkillConfirmCore()` 每次确认都把本次目标推给亡魂（读当前 `g_skillT1/T2/T3`，多阶段 / 多次确认按顺序各推一条，只有与上一条完全相同的目标才去重），`BOTC_PmInfo()` 的【信息】/【结果】推送说书人答案原文。每次唤醒 / 目标 / 答案即时推送，不做夜间结束合并。
+- 【亡魂（180）· 取消技能通知】玩家在技能面板点【取消】时，统一入口 `BOTC_SkillCancel()` 由 `BOTC_WraithNoteCancel()` 单独推一条「座位号 + 玩家名 取消了技能」，不混进目标 / 答案；单阶段和多阶段共用这个入口，同一次唤醒只报一次，面板已关闭 / 玩家不在 / 说书人自己的面板取消静默跳过。
+- 【亡魂（180）· 身份只用座位号 + 玩家名】推送的「谁」改为 `BOTC_NameStr()`（「玩家N」占位符，渲染时按 `g_who` 换成当前玩家名，换座后仍正确），不再读 `g_mark`、不再生成任何魔典 / 真实角色名，也不发送角色卡。
+- 【亡魂（180）· 同步入聊 / 整间退聊】只有真实阵营邪恶（`BOTC_SeatAlign(q) == 1`）的玩家被唤醒时，`BOTC_WraithJoinChat()` 才把亡魂加入该玩家与说书人的同一私聊；说书人结束这次唤醒时，`BOTC_WakeApply()` 收回分支调用 `BOTC_WraithWakeEnd()` → `BOTC_WraithLeaveChat()`，唤醒专用房整间 `BOTC_DissolveSessForNight()`：说书人、该邪恶玩家和亡魂一起结束会话，不保留 1:1 房间；房里有别的成员时只撤亡魂。房间已经解散 / 人已不在 / 越界时静默跳过，不报错；多名邪恶同夜先后唤醒时每次加入都在本次结束收掉，最后不留会话。入聊 / 退聊的「加入了私聊」「私聊已结束」提示保留。
+- 【亡魂（180）· 边界】亡魂死亡 / 中毒 / 醉酒 / 无能力 / 座位无人时 `BOTC_WraithWorks()` 统一拒绝推送与入聊（退聊只按记账执行，死亡后也能退出）；重复唤醒、重复目标、重复答案、重复取消分别去重，收回后下一次唤醒可再次推送 / 再次入聊。
+- 【亡魂（180）· 状态清理】新增 `g_wraithSeen` / `g_wraithAwakeNow` / `g_wraithLastTgt` / `g_wraithLastAns` / `g_wraithCancelTold` / `g_wraithSess` / `g_wraithMine`，由 `BOTC_WraithReset()` 在 `BOTC_NightGo()` 入夜、`BOTC_ResetGameVars()` 与 `BOTC_GrimInitData()` 清零。仍不登记 `g_boardRole`、Rs 随机配板、全员追忆、夜序表与 token 表，正常配板仍选不到 180。
+- 【测试与文档】新增 `tools/tests/test_wraith_180.py`（40 条）：整间解散 / 大房间只撤亡魂、房间已解散不报错、人已不在跳过、越界不动作、多阶段多目标按序推送与重复目标去重、取消通知走统一入口且与目标 / 答案分开、格子到玩家的私聊坐标转换、身份只含座位 + 玩家名不含角色名、善良 / 邪恶都推送、答案过滤、死亡 / 中毒 / 醉酒、无邪恶唤醒、重复唤醒去重、夜间与新局重置、未写 `g_wokeTonight` / `g_roleAct`。同步 `roles/role_180_wraith.json`、`docs/agents/game-flow.md`、`docs/agents/regression.md`、`docs/agents/role-index.md` 与 `AGENTS.md` 统计行。本轮未 build、未实机。
 
 ## 2026-12-17
 

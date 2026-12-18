@@ -2101,6 +2101,17 @@ int         g_nanaSeat;       // 祖母坐在哪个座位（0 = 场上没有祖�
 int         g_nanaKid;        // 祖母的孙子（首夜定下来；他被恶魔杀死 → 祖母一起死）
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 bool[14]    g_wokeTonight;    // 侍女（24）查询用：今晚因为自己的技能被唤醒过的座位
+// 【亡魂（180）】（用户 2026-12-18）：今晚的实时推送状态（按座位，跨夜清零）
+//   · 每次唤醒 / 目标 / 答案即时推给亡魂，不做夜间结束合并；
+//   · 身份只写座位号 + 玩家名（BOTC_NameStr），不写任何角色名；
+//   · 真实邪恶被唤醒时亡魂临时入聊，该次唤醒结束立刻退出。
+bool[14]    g_wraithSeen;       // 今晚已推送过唤醒的座位（答案归属）
+bool[14]    g_wraithAwakeNow;   // 当前正在唤醒中（同一座位重复唤醒去重）
+string[14]  g_wraithLastTgt;    // 上一次推送过的目标文本（同一目标去重，多阶段各自推送）
+string[14]  g_wraithLastAns;    // 最后一条答案（同一答案去重）
+bool[14]    g_wraithCancelTold; // 本次唤醒已推送「取消使用技能」（重复取消去重）
+int[14]     g_wraithSess;       // 本次唤醒给亡魂加入的私聊号（按被唤醒座位记；0 = 没有）
+int[14]     g_wraithMine;       // 被亡魂拉进私聊的玩家 → 私聊号（按玩家记，退聊时精确移除）
 // 【复活 · 重新进场】（用户 2026-09-20）：这个座位的「首夜」是第几夜 ----
 //   默认 1；被复活之后 = 下一个夜晚（所以首夜信息位复活后能再被唤醒一次、信息再给一次）。
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
@@ -3431,6 +3442,7 @@ void   BOTC_Notice (int p, string s);
 void   BOTC_NoticeKeep (int p, string s);      // 跟 Notice 一样，但"点界面期间"也照样写进私聊日志
 void   BOTC_NoticeBox (int p, string s);       // 只进私聊框、不进日志页（同时弹字幕；点按钮那类即时反馈用它）
 void   BOTC_PmStore (int p, string s);
+void   BOTC_WraithReset ();               // 【亡魂（180）】跨夜 / 新局清空实时推送与入聊状态
 bool   BOTC_PmOff ();                    // 剧本以外（选板页 / 取名页 / 自定义剧本页）禁用私聊与关键词上色
 bool   BOTC_PlayerHere (int p);
 void   BOTC_MezeListen (int p, string msg);    // 【灵言师】关键词监听（公聊 / 含说书人的私聊，定义在聊天区之后）
@@ -21092,6 +21104,8 @@ void BOTC_NightGo () {
         for (q = 0; q < 14; q += 1) {
             g_wokeTonight[q] = false;
         }
+        // 【亡魂（180）】新的一夜：清空实时推送 / 入聊去重状态。
+        BOTC_WraithReset();
         // 【陌客 / 间谍跨夜晚重掷】（用户 2026-12-14）：每一夜开始时清空「观察者 × 座位」的登记缓存，
         //   让陌客 / 间谍 / 半兽人失足 / 蛊雕蛊毒的伪装判定在新一夜重新掷骰。
         BOTC_PairClearNightly();
@@ -23808,6 +23822,7 @@ void BOTC_ResetGameVars () {
     }
     g_princessNoKill = 0;
     BOTC_PsyRpsClear();          // 新局 / 取消开局：猜拳状态和面板一起清掉
+    BOTC_WraithReset();          // 【亡魂（180）】新局清空实时推送 / 入聊状态
     BOTC_AutoWakeReset();
 }
 
@@ -34454,6 +34469,7 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
         g_nanaGainNight[i] = 0;
     }
     g_princessNoKill = 0;
+    BOTC_WraithReset();                // 【亡魂（180）】换局清空实时推送 / 入聊状态
     for (i = 0; i <= c_roleIdMax; i += 1) {
         g_scrUsed[i] = false;
     }
@@ -52381,6 +52397,374 @@ void BOTC_PmMirrorInfo (int p, string s) {
     g_pmBoxOnlyNow = boxBak;
 }
 
+//--------------------------------------------------------------------------------------------------
+// 【亡魂（180）】（用户 2026-12-18）：夜间实时推送 + 邪恶唤醒临时入聊
+//   · 任何玩家被唤醒：把「谁的座位号 + 玩家名」推给亡魂；
+//   · 该玩家确认目标：把目标（座位号 + 玩家名）推给亡魂；
+//   · 说书人给他答案（【信息】/【结果】）：把答案原文推给亡魂；
+//   · 只有真实阵营邪恶的玩家被唤醒时，亡魂才加入他与说书人的那条私聊，
+//     并在这次唤醒结束时（BOTC_WakeApply 收回分支）立刻退出，不留会话；
+//   · 不写 g_wokeTonight、不占 g_roleAct / 夜序、不弹技能面板；
+//   · 身份一律走 BOTC_NameStr（座位号 + 玩家名，渲染时按当前 g_who 换成真实战网名），
+//     不读 g_mark / 真实身份，不显示任何角色名、不发角色卡。
+//--------------------------------------------------------------------------------------------------
+bool BOTC_WraithWorks (int w) {
+    if (w < 2 || w > 13) {
+        return false;
+    }
+    if (!g_seatOn[w]) {
+        return false;
+    }
+    if (BOTC_SeatDead(w)) {
+        return false;
+    }
+    if (!BOTC_HasAbility(w, 180)) {
+        return false;
+    }
+    return BOTC_AbilityWorks(w, 180);
+}
+
+bool BOTC_WraithAny () {
+    int w;
+    for (w = 2; w <= 13; w += 1) {
+        if (BOTC_WraithWorks(w)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void BOTC_WraithReset () {
+    int i;
+    for (i = 0; i <= 13; i += 1) {
+        g_wraithSeen[i] = false;
+        g_wraithAwakeNow[i] = false;
+        g_wraithLastTgt[i] = "";
+        g_wraithLastAns[i] = "";
+        g_wraithCancelTold[i] = false;
+        g_wraithSess[i] = 0;
+        g_wraithMine[i] = 0;
+    }
+}
+
+void BOTC_WraithPush (int skipSeat, string s) {
+    int w;
+    int pl;
+    if (StringLength(s) <= 0) {
+        return;
+    }
+    for (w = 2; w <= 13; w += 1) {
+        if (w == skipSeat) {
+            continue;
+        }
+        if (!BOTC_WraithWorks(w)) {
+            continue;
+        }
+        // 私聊日志按**玩家**记：格子 w 上现在坐的是 g_who[w]。
+        pl = g_who[w];
+        if (pl < 1 || pl > 13) {
+            continue;
+        }
+        BOTC_PmStore(pl, s);
+    }
+}
+
+// 目标位掩码：1 / 2 / 4 分别对应 g_skillT1 / T2 / T3；只认仍然有人的 2..13 座位，去重。
+//   读**当前选择**而不是 g_choiceOrig*：多阶段 / 多次确认的技能每次确认都有自己的一组目标，
+//   g_choiceOrig* 只记第一次，用它会把后续阶段的确认吞掉。
+int BOTC_WraithTargetMask (int p) {
+    int m;
+    int t;
+    m = 0;
+    t = g_skillT1[p];
+    if (t >= 2 && t <= 13 && g_seatOn[t]) {
+        m = m + 1;
+    }
+    t = g_skillT2[p];
+    if (t >= 2 && t <= 13 && g_seatOn[t] && t != g_skillT1[p]) {
+        m = m + 2;
+    }
+    t = g_skillT3[p];
+    if (t >= 2 && t <= 13 && g_seatOn[t] && t != g_skillT1[p] && t != g_skillT2[p]) {
+        m = m + 4;
+    }
+    return m;
+}
+
+string BOTC_WraithTargetText (int p) {
+    string s;
+    int m;
+    s = "";
+    m = BOTC_WraithTargetMask(p);
+    if ((m % 2) == 1) {
+        s = BOTC_NameStr(g_skillT1[p]);
+    }
+    if (((m / 2) % 2) == 1) {
+        if (StringLength(s) > 0) {
+            s = s + "、";
+        }
+        s = s + BOTC_NameStr(g_skillT2[p]);
+    }
+    if (((m / 4) % 2) == 1) {
+        if (StringLength(s) > 0) {
+            s = s + "、";
+        }
+        s = s + BOTC_NameStr(g_skillT3[p]);
+    }
+    return s;
+}
+
+// 退聊：说书人结束这次唤醒 → 整个私聊房间解散（说书人 / 该邪恶玩家 / 亡魂一起结束）。
+//   房间已经解散 / 人已经不在 / 座位越界时静默跳过，不报错。
+//   只有「说书人 + 被唤醒的邪恶玩家 + 亡魂」这种唤醒专用房才整间解散；
+//   如果这个会话里还有别的成员（恶人频道 / 茶会等），只把亡魂撤出来，不动别人的会话。
+void BOTC_WraithLeaveChat (int q) {
+    int s;
+    int p;
+    bool wakeRoom;
+    if (q < 2 || q > 13) {
+        return;
+    }
+    s = g_wraithSess[q];
+    g_wraithSess[q] = 0;
+    if (s < 1 || s > 13) {
+        return;
+    }
+    if (!g_sessAlive[s]) {
+        // 房间已经解散（点【唤醒下一个】时 BOTC_ForceLeave 已收掉）：只清记账。
+        for (p = 1; p <= 13; p += 1) {
+            if (g_wraithMine[p] == s) {
+                g_wraithMine[p] = 0;
+            }
+        }
+        return;
+    }
+    wakeRoom = g_member[(s * 14) + g_teller];
+    for (p = 1; p <= 13; p += 1) {
+        if (!g_member[(s * 14) + p]) {
+            continue;
+        }
+        if (p == g_teller || p == g_who[q] || g_wraithMine[p] == s) {
+            continue;
+        }
+        wakeRoom = false;
+        break;
+    }
+    if (wakeRoom) {
+        BOTC_DissolveSessForNight(s);
+        for (p = 1; p <= 13; p += 1) {
+            if (g_wraithMine[p] == s) {
+                g_wraithMine[p] = 0;
+            }
+        }
+        BOTC_RefreshSessListAll();
+        return;
+    }
+    for (p = 1; p <= 13; p += 1) {
+        if (g_wraithMine[p] != s) {
+            continue;
+        }
+        g_wraithMine[p] = 0;
+        if (g_mySess[p] != s) {
+            continue;                    // 已经不在这个房间（被解散 / 手动退出）
+        }
+        if (!g_member[(s * 14) + p]) {
+            continue;
+        }
+        BOTC_Leave(p);
+    }
+    BOTC_RefreshSessListAll();
+}
+
+// 真实阵营邪恶 → 亡魂加入该玩家与说书人的私聊；没有现成私聊时由 BOTC_TellerPmTo 建一条。
+void BOTC_WraithJoinChat (int q) {
+    int w;
+    int s;
+    int pq;
+    int pw;
+    if (q < 2 || q > 13) {
+        return;
+    }
+    if (BOTC_HasAbility(q, 180)) {
+        return;
+    }
+    if (!BOTC_WraithAny()) {
+        return;
+    }
+    // 同一格上一轮留下的房间先退干净，避免连开两次时残留。
+    BOTC_WraithLeaveChat(q);
+    // q 是格子：g_mySess / g_member 都按玩家记，先换成坐在这一格的人。
+    pq = g_who[q];
+    if (pq < 1 || pq > 13) {
+        return;
+    }
+    s = g_mySess[pq];
+    if (s < 1 || s > 13 || !g_sessAlive[s] || !g_member[(s * 14) + pq] || !g_member[(s * 14) + g_teller]) {
+        s = 0;
+    }
+    if (s == 0) {
+        BOTC_TellerPmTo(q);
+        s = g_mySess[pq];
+    }
+    if (s < 1 || s > 13 || !g_sessAlive[s]) {
+        return;
+    }
+    g_wraithSess[q] = s;
+    for (w = 2; w <= 13; w += 1) {
+        if (w == q) {
+            continue;
+        }
+        if (!BOTC_WraithWorks(w)) {
+            continue;
+        }
+        pw = g_who[w];
+        if (pw < 1 || pw > 13) {
+            continue;
+        }
+        if (g_mySess[pw] == s) {
+            g_wraithMine[pw] = s;
+            continue;
+        }
+        BOTC_JoinSess(pw, s);
+        g_wraithMine[pw] = s;
+    }
+    BOTC_RefreshSessListAll();
+}
+
+void BOTC_WraithNoteWake (int q) {
+    if (!g_started || !g_isNight) {
+        return;
+    }
+    if (q < 2 || q > 13) {
+        return;
+    }
+    if (!BOTC_WraithAny()) {
+        return;
+    }
+    if (g_wraithAwakeNow[q]) {
+        return;
+    }
+    g_wraithAwakeNow[q] = true;
+    g_wraithSeen[q] = true;
+    g_wraithLastTgt[q] = "";
+    g_wraithLastAns[q] = "";
+    g_wraithCancelTold[q] = false;
+    // 身份只用「座位号 + 玩家名」：BOTC_NameStr 写的是「玩家N」占位符，
+    // 渲染时按 g_who[格子] 换成当前坐在这里的人，换座后依旧正确；不含任何角色名。
+    BOTC_WraithPush(q, "【亡魂】" + BOTC_NameStr(q) + " 被唤醒。");
+    if (BOTC_SeatAlign(q) == 1) {
+        BOTC_WraithJoinChat(q);
+    }
+}
+
+// 这次唤醒结束：允许同一座位下一次重新唤醒时再次推送，并把亡魂从该私聊里撤出来。
+void BOTC_WraithWakeEnd (int q) {
+    if (q < 2 || q > 13) {
+        return;
+    }
+    g_wraithAwakeNow[q] = false;
+    BOTC_WraithLeaveChat(q);
+}
+
+void BOTC_WraithNoteTarget (int p) {
+    string s;
+    if (!g_started || !g_isNight) {
+        return;
+    }
+    if (p < 2 || p > 13) {
+        return;
+    }
+    if (!g_wraithSeen[p]) {
+        return;
+    }
+    if (!BOTC_WraithAny()) {
+        return;
+    }
+    s = BOTC_WraithTargetText(p);
+    if (StringLength(s) <= 0) {
+        return;
+    }
+    // 多阶段 / 多次确认：每次确认都推，只有和上一次完全相同的目标才去重。
+    if (s == g_wraithLastTgt[p]) {
+        return;
+    }
+    g_wraithLastTgt[p] = s;
+    BOTC_WraithPush(p, "【亡魂】" + BOTC_NameStr(p) + " 选择目标：" + s + "。");
+}
+
+// 玩家点【取消】放弃这次技能：单独推一条「谁取消了技能」，不混进目标 / 答案。
+//   p 是格子（BOTC_SkillCancel 的入参口径）；重复取消、面板已关、人不在都静默跳过。
+void BOTC_WraithNoteCancel (int p) {
+    int pl;
+    if (!g_started || !g_isNight) {
+        return;
+    }
+    if (p < 2 || p > 13) {
+        return;
+    }
+    pl = g_who[p];
+    if (pl < 1 || pl > 13) {
+        return;
+    }
+    if (pl == g_teller) {
+        return;                          // 说书人自己的面板取消不算玩家技能
+    }
+    if (!g_wraithSeen[p]) {
+        return;
+    }
+    if (g_wraithCancelTold[p]) {
+        return;                          // 同一次唤醒只报一次取消
+    }
+    if (BOTC_HasAbility(p, 180)) {
+        return;
+    }
+    if (!BOTC_WraithAny()) {
+        return;
+    }
+    g_wraithCancelTold[p] = true;
+    BOTC_WraithPush(p, "【亡魂】" + BOTC_NameStr(p) + " 取消了技能。");
+}
+
+void BOTC_WraithNoteAnswer (int p, string s) {
+    int seat;
+    int cat;
+    if (!g_started || !g_isNight) {
+        return;
+    }
+    if (StringLength(s) <= 0) {
+        return;
+    }
+    seat = BOTC_PosOf(p);
+    if (seat < 2 || seat > 13 || g_who[seat] != p) {
+        return;
+    }
+    if (!g_wraithSeen[seat]) {
+        return;
+    }
+    if (BOTC_HasAbility(seat, 180)) {
+        return;
+    }
+    cat = BOTC_SysCatOfText(s);
+    if (cat != c_sysInfo && cat != c_sysResult) {
+        return;
+    }
+    // 唤醒 / 收回提示不是答案，跳过，避免把「你被唤醒了」刷进亡魂汇总。
+    if (StringFind(s, "你被唤醒了", false) >= 1) {
+        return;
+    }
+    if (StringFind(s, "说书人收回了你的技能", false) >= 1) {
+        return;
+    }
+    if (s == g_wraithLastAns[seat]) {
+        return;
+    }
+    if (!BOTC_WraithAny()) {
+        return;
+    }
+    g_wraithLastAns[seat] = s;
+    BOTC_WraithPush(seat, "【亡魂】" + BOTC_NameStr(seat) + " 的答案：" + s);
+}
+
 void BOTC_PmInfo (int p, string s) {
     int whoBak;
     if (p < 1 || p > 13) {
@@ -52390,6 +52774,8 @@ void BOTC_PmInfo (int p, string s) {
     s = BOTC_SysNormalize(5, s);
     // 【信息】你得知… 正文统一包进「」，是 / 否 单独成句时分别上蓝 / 红。
     s = BOTC_InfoWrap(s);
+    // 【亡魂（180）】实时转发说书人答案（只转【信息】/【结果】，不转唤醒提示）。
+    BOTC_WraithNoteAnswer(p, s);
     // 信息是系统行：保存时把说话人清 0，聊天窗才会走绿色关键词渲染。
     whoBak = g_chatWhoNow;
     g_chatWhoNow = 0;
@@ -74319,6 +74705,9 @@ void BOTC_WakeApply (int q, bool manual) {
         //   （模式 41 取消会重显技能面板、模式 12 取消会重显信息框）。
         BOTC_WakeActionPanelsClose(q);
         g_awake[q] = false;
+        // 【亡魂（180）】说书人结束这次唤醒：亡魂跟着退出这次拉进去的私聊，
+        //   并允许同一座位下一次重新唤醒时再次推送 / 再次入聊。
+        BOTC_WraithWakeEnd(q);
         if (g_proxySeat == q) {
             g_proxySeat = 0;
         }
@@ -74370,6 +74759,8 @@ void BOTC_WakeApply (int q, bool manual) {
     // 【对立双子·额外信息唤醒】：只发镜像双子能力带来的信息，不进入他自己的角色技能。
     if (q == g_twinInfoActive) {
         g_awake[q] = true;
+        // 【亡魂（180）】实时推送这次唤醒。
+        BOTC_WraithNoteWake(q);
         g_wakeCurrentOrd = 0;
         g_wokeTonight[q] = true;
         g_skillT1[q] = 0;
@@ -74388,6 +74779,8 @@ void BOTC_WakeApply (int q, bool manual) {
     //   所以效果按中毒 / 醉酒处理、一律不生效；这里也顺带不碰任何角色专用面板。
     if (g_lunFakeAct[q] && g_lunFakeAbil > 0 && g_lunFakeAbil <= 172) {
         g_awake[q] = true;
+        // 【亡魂（180）】实时推送这次唤醒。
+        BOTC_WraithNoteWake(q);
         g_wakeCurrentOrd = BOTC_LunFakeNightOrder(q);
         if (g_wakeCurrentOrd > g_nightCursorOrd) {
             g_nightCursorOrd = g_wakeCurrentOrd;
@@ -74411,6 +74804,8 @@ void BOTC_WakeApply (int q, bool manual) {
     if (q >= 2 && q <= 13 && g_philoLostRole[q] > 0 && BOTC_SeatImpaired(q) && !BOTC_SeatDead(q) && !g_grantActing[q] && !g_boffinActing[q] && !g_bnestActing[q] && g_mark[(g_teller * 14) + q] - 1 == 56) {
         g_philoFakeAct[q] = true;
         g_awake[q] = true;
+        // 【亡魂（180）】实时推送这次唤醒。
+        BOTC_WraithNoteWake(q);
         g_wakeCurrentOrd = BOTC_NightOrderOf(q);
         if (g_wakeCurrentOrd > g_nightCursorOrd) {
             g_nightCursorOrd = g_wakeCurrentOrd;
@@ -74537,6 +74932,8 @@ void BOTC_WakeApply (int q, bool manual) {
     }
     // （猎手那种「公开触发」的角色现在连唤都唤不醒，见 BOTC_CanWakeAt；所以这里不用再提醒）
     g_awake[q] = true;
+    // 【亡魂（180）】实时推送这次唤醒。
+    BOTC_WraithNoteWake(q);
     if (g_boffinActing[q]) {
         g_wakeCurrentOrd = BOTC_NightOrder(g_boffinRoleBy[g_boffinActingSource[q]] - 1);
     }
@@ -78635,6 +79032,8 @@ void BOTC_SkillConfirmCore (int p) {
     string blk;                   // 【道士（123）· 死亡保护预查】（用户 2026-12-04）
     int hdBefore;                 // 【混沌（121）】出刀前这一格是不是已经死了（回归修复）
     BOTC_ChoiceOrigCapture(p);
+    // 【亡魂（180）】确认目标时实时推送（只推一次；信息类没有目标则不推）。
+    BOTC_WraithNoteTarget(p);
     // 同意标记只对本次重入有效；即使下方因特殊分支提前返回，也不能残留到后续技能。
     demonJudgePass = g_skillPickingJudgePass;
     g_skillPickingJudgePass = false;
@@ -84259,6 +84658,8 @@ void BOTC_SkillCancel (int p) {
     if (p < 1 || p > 13) {
         return;
     }
+    // 【亡魂（180）】玩家取消使用技能：实时推给亡魂（单阶段 / 多阶段共用这一个入口）。
+    BOTC_WraithNoteCancel(p);
     // 炼金术士的说书人确认还挂着时，玩家取消面板会同时撤回这次待判定请求。
     if (g_judgeKind == 32 && g_judgeA == p) {
         g_judgeKind = 0;

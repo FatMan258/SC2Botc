@@ -6,7 +6,7 @@
   "team": "minion",
   "alignment": "evil",
   "text": "你可以在夜晚睁眼。当其他邪恶玩家被唤醒时，你也会被唤醒。",
-  "lore": "亡魂在夜里睁着眼，和其他邪恶玩家一起被唤醒，从而看到并分享夜晚发生的事情；它可以公开睁眼，也可以偷看。死亡的亡魂不能在夜晚睁眼，中毒或醉酒时由说书人私下告知当晚不能睁眼。本轮只接入角色元数据与文字，睁眼 / 同醒流程与相克均待实现。",
+  "lore": "亡魂在夜里睁着眼，和其他邪恶玩家一起被唤醒，从而看到并分享夜晚发生的事情；它可以公开睁眼，也可以偷看。死亡的亡魂不能在夜晚睁眼，中毒或醉酒时由说书人私下告知当晚不能睁眼。2026-12-18 已接入：真实阵营邪恶的玩家被唤醒时亡魂同步加入其与说书人的私聊（不弹技能面板），这次唤醒结束（说书人收回 / 唤醒下一个）时立刻退出，不留会话；当晚所有被唤醒玩家（善良 + 邪恶）的唤醒、目标与说书人答案都会实时私聊推给亡魂，身份只用座位号 + 玩家名（BOTC_NameStr），不显示任何魔典 / 真实角色名，也不发角色卡。",
   "timing": "passive",
   "frequency": "always",
   "action": "passive",
@@ -36,13 +36,23 @@
   "effects": [
     {
       "kind": "custom",
-      "id": "wraith_eyes_open_with_evil_wakes",
-      "notes": "待实现（占位）：每当说书人要在夜里唤醒一名邪恶玩家时，先唤醒亡魂，并在这名邪恶玩家重新入睡时让亡魂一起入睡；亡魂可在夜晚任意时刻自行睁眼、时长自理，可以选择公开睁眼或偷看。死亡后不能睁眼；中毒或醉酒时由说书人私下告知当晚不能睁眼，且不随其他邪恶玩家一起被唤醒。本轮未接入任何唤醒 / 同醒逻辑。"
+      "id": "wraith_realtime_wake_push",
+      "notes": "所有玩家（善良 + 邪恶）在夜间被唤醒时，BOTC_WakeApply() 的四个唤醒分支都会调用 BOTC_WraithNoteWake()：把「座位号 + 玩家名」实时私聊推给每名能力生效的亡魂；该玩家每次确认目标时 BOTC_WraithNoteTarget() 都推送本次目标（读当前 g_skillT1/T2/T3，多阶段 / 多次确认按顺序各推一条，只有与上一条完全相同的目标才去重）；说书人通过 BOTC_PmInfo() 发出【信息】/【结果】时 BOTC_WraithNoteAnswer() 推送答案原文。不做夜间结束合并。身份一律走 BOTC_NameStr，渲染时按 g_who 换成当前玩家名，换座后仍正确；不读 g_mark / 真实身份，不显示任何角色名、不发送角色卡。"
     },
     {
       "kind": "custom",
-      "id": "wraith_timing_placeholder",
-      "notes": "占位说明：timing 记为 passive、action 记为 passive 仅用于规格完整性，本轮不写 g_roleAct / g_roleTargets / g_roleTag，也不进入夜序、板池与随机配板；实现时按唤醒流程的挂接点再改写。"
+      "id": "wraith_cancel_notice",
+      "notes": "玩家在技能面板点【取消】放弃这次技能时，统一入口 BOTC_SkillCancel() 调用 BOTC_WraithNoteCancel()，单独推一条「座位号 + 玩家名 取消了技能」，不与目标 / 答案混在一起；单阶段和多阶段都走同一个入口。同一次唤醒只报一次（g_wraithCancelTold 去重），面板已关闭后重复调用、玩家已不在、说书人自己的面板取消都静默跳过，不报错。"
+    },
+    {
+      "kind": "custom",
+      "id": "wraith_sync_join_and_leave_evil_chat",
+      "notes": "只有真实阵营邪恶（BOTC_SeatAlign(q) == 1）的玩家被唤醒时，BOTC_WraithJoinChat() 才把亡魂加入该玩家与说书人的私聊：先把格子换成玩家（g_who[q]），已有会话就直接 BOTC_JoinSess(g_who[w], s)，没有会话时先用 BOTC_TellerPmTo() 建一条，并把私聊号记进 g_wraithSess[q] / g_wraithMine[player]。说书人结束这次唤醒时（BOTC_WakeApply 收回分支调用 BOTC_WraithWakeEnd(q)）BOTC_WraithLeaveChat(q) 把整个唤醒专用房解散：说书人、该邪恶玩家和亡魂一起结束会话；如果这个会话里还有别的成员（恶人频道 / 茶会等），只撤亡魂、不动别人的会话。房间已经解散 / 人已不在里面 / 座位越界时静默跳过，不报错。入聊 / 退聊的「加入了私聊」「私聊已结束」提示保留。亡魂不弹技能面板、不写 g_wokeTonight、不占 g_roleAct / 夜序。"
+    },
+    {
+      "kind": "custom",
+      "id": "wraith_impaired_boundary",
+      "notes": "亡魂死亡、中毒 / 醉酒、被改身份或座位无人时，BOTC_WraithWorks() 返回 false，不推送也不入聊；退聊只看 g_wraithMine / g_mySess 的记账，不受能力失效影响，保证死亡后也不会滞留在房间里。同一座位在同一夜重复唤醒由 g_wraithAwakeNow[] 去重，收回后下一次唤醒可再次推送 / 再次入聊；同一目标 / 同一答案 / 重复取消分别由 g_wraithLastTgt[] / g_wraithLastAns[] / g_wraithCancelTold[] 去重。"
     }
   ],
   "randomness": {
@@ -51,28 +61,71 @@
   },
   "detail_page": true,
   "implementation": {
-    "required_functions": [],
+    "required_functions": [
+      "BOTC_WraithWorks",
+      "BOTC_WraithAny",
+      "BOTC_WraithReset",
+      "BOTC_WraithPush",
+      "BOTC_WraithTargetMask",
+      "BOTC_WraithTargetText",
+      "BOTC_WraithLeaveChat",
+      "BOTC_WraithJoinChat",
+      "BOTC_WraithNoteWake",
+      "BOTC_WraithWakeEnd",
+      "BOTC_WraithNoteTarget",
+      "BOTC_WraithNoteCancel",
+      "BOTC_WraithNoteAnswer"
+    ],
     "required_symbols": [
       "g_roleName[180]",
       "g_roleTeam[180]",
       "g_roleAlign[180]",
       "g_tipAbility[180]",
       "g_tipRoleAt[180]",
-      "g_tipRoleN[180]"
+      "g_tipRoleN[180]",
+      "g_wraithSeen",
+      "g_wraithAwakeNow",
+      "g_wraithLastTgt",
+      "g_wraithLastAns",
+      "g_wraithCancelTold",
+      "g_wraithSess",
+      "g_wraithMine"
     ],
-    "state_fields": [],
-    "reset_points": [],
+    "state_fields": [
+      "g_wraithSeen[14]：今晚已推送过唤醒的座位，用于目标 / 取消 / 答案归属",
+      "g_wraithAwakeNow[14]：当前正在唤醒中，避免同一座位重复推送",
+      "g_wraithLastTgt[14]：上一次推送过的目标文本，多阶段各自推送、只对完全相同的目标去重",
+      "g_wraithLastAns[14]：最后一条答案原文，避免同一答案重复推送",
+      "g_wraithCancelTold[14]：本次唤醒已推送「取消使用技能」，重复取消只报一次",
+      "g_wraithSess[14]：本次唤醒给亡魂加入的私聊号（按被唤醒座位记，0 = 没有）",
+      "g_wraithMine[14]：被亡魂拉进私聊的玩家 → 私聊号（按玩家记，退聊时精确移除）"
+    ],
+    "reset_points": [
+      "BOTC_NightGo()：每夜开始清空七个亡魂状态数组",
+      "BOTC_ResetGameVars()：新局 / 取消开局清空",
+      "BOTC_GrimInitData()：换局初始化清空"
+    ],
     "integration_notes": [
-      "本轮只接入名称、阵营、阵营倾向、能力总表文本与详情页文本：角色详情使用 g_tipLine[21257..21285]，g_tipRoleAt[180] = 21257、g_tipRoleN[180] = 29。",
-      "角色索引数组（g_roleName 等）表长为 1001，180 不需要扩容；g_tipAbility / g_tipAbilityC / g_tipAbilityCDone 与 g_tip* 详情页数组已从 179 扩到 182，覆盖 0..181。",
-      "不登记 g_roleTag / g_roleTargets / g_roleAct，不写入 g_boardRole、Rs 随机配板、全员追忆、g_noAllFirst / g_noAllOther 与 token 表；本板没有该角色时不会出现在任何角色面板。",
-      "钟楼百科该页面缺「角色类型」行，阵营按 wiki 角色名单归入爪牙（g_roleTeam = 2、g_roleAlign = 1）；详情页文本已注明这一口径。相克规则（魔术师 / 炼金术士 / 瘟疫医生 / 戏子 / 姑获鸟）只写进详情页文本，未接入 g_jinxText。",
-      "身份图 botc_role180.dds 与夜序图 botc_night180.dds 未入库，BOTC_IconName / BOTC_NightIconName 会拼出不存在的文件名，补齐前图标为空白。"
+      "唤醒挂接：BOTC_WakeApply() 的四个 g_awake[q] = true 分支（对立双子信息、疯子假能力、中毒 / 醉酒哲学家假行动、通用分支）各调用一次 BOTC_WraithNoteWake(q)。",
+      "退聊挂接：BOTC_WakeApply() 的收回分支在 g_awake[q] = false 之后调用 BOTC_WraithWakeEnd(q)；它清 g_wraithAwakeNow[q] 并调用 BOTC_WraithLeaveChat(q)。唤醒专用房（说书人 + 该邪恶玩家 + 亡魂）整间 BOTC_DissolveSessForNight(s)，说书人和该玩家一起结束会话；房里有别的成员时只撤亡魂。点【唤醒下一个】时 BOTC_AutoWakeNext() 先用 BOTC_ForceLeave(g_teller) 解散房间，所以退聊看到房间已解散会静默跳过。",
+      "目标挂接：BOTC_SkillConfirmCore() 在 BOTC_ChoiceOrigCapture(p) 之后调用 BOTC_WraithNoteTarget(p)，读当前 g_skillT1/T2/T3；每次确认都推一条，多阶段 / 多次确认按顺序推送，只有与上一条完全相同的目标才去重。",
+      "取消挂接：BOTC_SkillCancel() 的统一入口（单阶段 / 多阶段共用）在范围检查之后调用 BOTC_WraithNoteCancel(p)，单独推「谁取消了技能」；重复取消、面板已关闭、玩家不在、说书人自己的面板取消都静默跳过。",
+      "答案挂接：BOTC_PmInfo() 在 BOTC_InfoWrap() 之后调用 BOTC_WraithNoteAnswer(p, s)，只转【信息】/【结果】，跳过「你被唤醒了 / 说书人收回了你的技能」。",
+      "身份口径：推送只用 BOTC_NameStr(q)（「玩家N」占位符，渲染时按 g_who 换成当前玩家名，含座位号），不读 g_mark / BOTC_SeatTrueRole / BOTC_SeatRoleStr，不出现任何角色名与角色卡。",
+      "入聊：BOTC_WraithJoinChat() 先把格子 q 换成坐在这里的玩家（g_who[q]），在 g_mySess 里找同时有该玩家与说书人的会话；没有就调用 BOTC_TellerPmTo(q) 建一条，再对每个能力生效的亡魂 BOTC_JoinSess(g_who[w], s) 并记 g_wraithMine。会话满员时仍可强制加入；没有技能面板。",
+      "退聊：BOTC_WraithLeaveChat(q) 从 g_wraithSess[q] 取房间号；唤醒专用房整间解散，否则按 g_wraithMine 精确找出被拉进来的玩家，只在他仍在这个房间时调用 BOTC_Leave(p)。房间已解散、人已不在、座位越界都静默跳过，不报错。",
+      "边界：BOTC_WraithWorks() 统一检查 g_seatOn、BOTC_SeatDead、BOTC_HasAbility(180)、BOTC_AbilityWorks(180)；真实阵营判断只用 BOTC_SeatAlign(q) == 1，不写 g_wokeTonight、不占 g_roleAct / g_roleTargets / g_roleTag。",
+      "不登记 g_boardRole、Rs 随机配板、全员追忆、g_noAllFirst / g_noAllOther 与 token 表；正常配板仍选不到 180，只能靠说书人手动分配或后续单独提交的板池接入做实测。"
     ]
   },
   "tests": [
-    "元数据占位：g_roleName[180] = 亡魂、g_roleTeam[180] = 2、g_roleAlign[180] = 1，g_tipAbility[180] 与详情页 21257..21285 文本与钟楼百科原文一致。",
-    "本轮不接入：脚本中没有 g_roleTag[180] / g_roleTargets[180] / g_roleAct[180]，180 不在任何 g_boardRole 板子、Rs 随机配板候选、全员追忆、夜序表与 token 表中。",
-    "待实现清单（非验收项）：与邪恶玩家同步唤醒、死亡 / 中毒 / 醉酒时禁止睁眼、相克规则的三条替代结算均未实现，需要后续单独提交。"
+    "同步入聊：真实阵营邪恶的玩家被唤醒时，亡魂加入其与说书人的私聊；善良玩家被唤醒只推送、不入聊。",
+    "同步退聊：这次唤醒结束（BOTC_WakeApply 收回分支）时整个唤醒专用房解散，说书人与该邪恶玩家一起结束；房里有别的成员时只撤亡魂；房间已解散 / 人已不在 / 越界都静默跳过；多名邪恶同夜先后唤醒时每次加入都在本次结束收掉，最后不留会话。",
+    "无技能弹窗：BOTC_WraithJoinChat / BOTC_WraithNoteWake 不调用 BOTC_SkillOpen / BOTC_SkillBtn，亡魂不写 g_wokeTonight、不占 g_roleAct。",
+    "身份格式：唤醒 / 目标 / 取消 / 答案的「谁」只用 BOTC_NameStr（座位号 + 玩家名），不使用 BOTC_WraithRoleName / g_mark / BOTC_SeatTrueRole / BOTC_SeatRoleStr，不出现角色名与角色卡。",
+    "实时推送：每次唤醒推送「谁被唤醒」，每次确认目标推送目标（多阶段按序各推一条，完全相同的目标去重），BOTC_PmInfo 的【信息】/【结果】即时推送答案原文；不做夜间结束合并。",
+    "取消通知：玩家点【取消】时单独推「谁取消了技能」，不混进目标 / 答案；重复取消只报一次，面板已关闭 / 玩家不在 / 说书人面板取消不报错。",
+    "边界：亡魂死亡 / 中毒 / 醉酒 / 无能力 / 座位无人时不推送也不入聊；同一座位重复唤醒去重，收回后可再次推送；无邪恶唤醒时善良唤醒仍推送；死亡后仍能按记账退出已加入的房间。",
+    "接线守卫：BOTC_NightGo / BOTC_ResetGameVars / BOTC_GrimInitData 调用 BOTC_WraithReset；BOTC_WakeApply 四个唤醒分支与一个收回分支均有挂接。"
   ]
 }
