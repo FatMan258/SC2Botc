@@ -43929,7 +43929,9 @@ void BOTC_PrincessGone (int q) {
     BOTC_PrincessGoneNote(q);
 }
 
-// 条件满足且能力生效：记账 + 在恶魔标记旁放「没有死亡」
+// 条件成立：记账 + 在恶魔标记旁放「没有死亡」
+//   白天不判中毒 / 醉酒：这里只记「她首日提名的人被处决了」这个事实，
+//   能力到当晚结算时再按公主**当时**的状态判定（白天醉酒、夜里清醒照样生效）。
 void BOTC_PrincessTrig (int p) {
     g_princessDone[p] = true;
     g_princessNight[p] = g_dayNum + 1;
@@ -43937,14 +43939,57 @@ void BOTC_PrincessTrig (int p) {
     BOTC_PrincessMarkDemons();
 }
 
-void BOTC_PrincessPoisonNote (int p, int execSeat) {
-    BOTC_PmStore(g_teller, "【公主】" + BOTC_NameStr(p) + " 提名并处决了 " + BOTC_NameStr(execSeat) + "，但公主中毒 / 醉酒 → 不放置「没有死亡」，今晚恶魔照常造成死亡。");
+// 夜晚结算时才发现公主这一晚中毒 / 醉酒 / 已死亡：不生效，只提醒说书人。
+void BOTC_PrincessPoisonNote (int p) {
+    BOTC_PmStore(g_teller, "【公主】" + BOTC_NameStr(p) + " 今晚中毒 / 醉酒 / 已死亡 → 「没有死亡」不生效，今晚恶魔照常造成死亡（不向玩家提示）。");
 }
 
 void BOTC_PrincessAnnounce (int p, int execSeat) {
     BOTC_InfoSeat(p, "【信息】你的能力已生效：今晚恶魔不会造成死亡。");
     BOTC_PmStore(g_teller, "【公主】" + BOTC_NameStr(p) + " 在首个白天提名并处决了 " + BOTC_NameStr(execSeat) + " → 已在恶魔标记旁放置「没有死亡」，今晚恶魔不造成死亡。");
     BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：公主触发了能力，当晚恶魔不造成死亡 ----");
+}
+
+// 今晚「没有死亡」是否真的生效：按**夜晚结算的当下**取公主当时的状态。
+//   白天醉酒、夜里清醒 → 生效；白天清醒、夜里醉酒 → 不生效（只提醒说书人，不告诉玩家）。
+bool BOTC_PrincessNoKillNow () {
+    int i;
+    int badSeat;
+    bool on;
+    bool bad;
+    if (g_princessNoKill <= 0 || g_princessNoKill != g_nightNum) {
+        return false;
+    }
+    on = false;
+    bad = false;
+    badSeat = 0;
+    for (i = 2; i <= 13; i += 1) {
+        if (g_princessNight[i] != g_nightNum) {
+            continue;                  // 这一夜不是她那份「没有死亡」
+        }
+        if (!g_seatOn[i] || BOTC_SeatDead(i) || !BOTC_HasAbility(i, 179)) {
+            bad = true;
+            if (badSeat <= 0) {
+                badSeat = i;
+            }
+            continue;
+        }
+        if (BOTC_AbilityWorks(i, 179)) {
+            on = true;                 // 任意一名公主当场清醒健康就拦
+        }
+        else {
+            bad = true;
+            if (badSeat <= 0) {
+                badSeat = i;
+            }
+        }
+    }
+    if (!on && bad && g_princessSettled != g_nightNum) {
+        g_princessSettled = g_nightNum;
+        BOTC_PrincessPoisonNote(badSeat);
+        BOTC_PrincessClearTok();
+    }
+    return on;
 }
 
 // 提名时调用：记下「公主本人在自己的首个白天提名了谁」。
@@ -43992,10 +44037,7 @@ bool BOTC_PrincessExecCheck (int execSeat) {
         if (g_princessDone[p]) {
             continue;                  // 一局一次
         }
-        if (!BOTC_AbilityWorks(p, 179)) {
-            BOTC_PrincessPoisonNote(p, execSeat);
-            continue;
-        }
+        // 中毒 / 醉酒不在这里判：留到当晚结算，取公主当时的状态。
         BOTC_PrincessTrig(p);
         BOTC_PrincessAnnounce(p, execSeat);
         return true;
@@ -50014,8 +50056,9 @@ string BOTC_DeathBlocker (int q, int kind, int byDemon, bool ignoreProtect) {
         return "";
     }
     // 【公主（179）】（用户 2026-12-18）：今晚恶魔不造成死亡。
-    //   放在穿透判断之前，刺客一类「无视保护」的恶魔击杀同样被拦住。
-    if (byDemon == 1 && g_princessNoKill > 0 && g_princessNoKill == g_nightNum) {
+    //   放在穿透判断之前，刺客一类「无视保护」的恶魔击杀同样被拦住；
+    //   是否生效按夜晚结算的当下取公主当时的状态（见 BOTC_PrincessNoKillNow）。
+    if (byDemon == 1 && BOTC_PrincessNoKillNow()) {
         return "今晚恶魔不造成死亡（公主）";
     }
     // 维齐尔在白天不会因为任何原因死亡（刺客的夜间穿透不影响这条保护）。
@@ -81037,7 +81080,8 @@ void BOTC_DemonStrike (int src, int srcRole, int q, bool selfPromote) {
     // 【公主（179）】（用户 2026-12-18）：今晚恶魔照常选目标，但不造成死亡。
     //   必须放在麻脸巫婆候选收集之前，否则她的「生死无常」仍会把目标收进去。
     //   g_demonTar 仍按原逻辑记下真恶魔今晚的第一个目标（疯子 × 数学家相克要读）。
-    if (g_princessNoKill > 0 && g_princessNoKill == g_nightNum) {
+    //   是否生效按夜晚结算的当下取公主当时的状态（见 BOTC_PrincessNoKillNow）。
+    if (BOTC_PrincessNoKillNow()) {
         if (g_demonTar < 2 && srcRole >= 0 && srcRole <= 172 && BOTC_RoleTeam(srcRole) == 3) {
             g_demonTar = q;
             BOTC_MalfLunCheck();
