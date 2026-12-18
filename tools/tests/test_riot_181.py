@@ -278,11 +278,11 @@ class RiotStructureTests(unittest.TestCase):
         body = self.body("BOTC_RiotNom")
         self.assertIn("被提名了，但并没有死亡；他仍然必须在 3 秒内再次提名", body)
         self.assertGreater(body.index("BOTC_RiotPrompt(q)"), body.index("被提名了，但并没有死亡"))
-        prompt = self.body("BOTC_RiotPrompt")
+        prompt = self.body("BOTC_RiotPromptStart")
         self.assertIn("你已被提名：请在 3 秒内点一名存活玩家再次提名", prompt)
 
     def test_three_second_countdown_and_timeout(self) -> None:
-        prompt = self.body("BOTC_RiotPrompt")
+        prompt = self.body("BOTC_RiotPromptStart")
         self.assertIn("g_riotSec = 3", prompt)
         self.assertIn("g_riotTick = 2", prompt)
         self.assertIn('BOTC_BigNoticeC("3"', prompt)
@@ -382,6 +382,268 @@ class RiotGuardSourceTests(unittest.TestCase):
         self.assertIn("r <= 181", body)
         self.assertIn("if (g_riotDay)", body)
         self.assertNotIn("r <= 172", body)
+
+
+class RiotJinxBehaviorTests(unittest.TestCase):
+    """相克机制的真实函数体：启用条件、夜间选人、提名即处决、祖母、戏子（改）互斥。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = SCRIPT.read_bytes().decode("utf-8-sig")
+        cls.clean = mask_galaxy_comments_and_strings(cls.text)
+
+    def body(self, name: str) -> str:
+        return function_body(self.clean, self.clean, name)
+
+    def test_jinx_target_on_only_when_jinx_role_in_play(self) -> None:
+        body = self.body("BOTC_RiotJinxTargetOn")
+        abilities = {(5, 80)}
+        scope = {
+            "g_seatOn": Array(14, "g_seatOn"),
+            "g_riotJinxLost": Array(14, "g_riotJinxLost"),
+        }
+        for q in range(2, 14):
+            scope["g_seatOn"].set(q, True)
+        funcs = {
+            "BOTC_HasAbility": lambda q, r: (q, r) in abilities,
+            "BOTC_SeatDead": lambda q: False,
+        }
+        self.assertTrue(run_function_body(body, dict(scope), funcs))
+        # 失去能力后不再启用。
+        scope["g_riotJinxLost"].set(5, True)
+        self.assertFalse(run_function_body(body, dict(scope), funcs))
+        # 狸猫（170）在角色列表里也要启用（选到太子会交换身份）。
+        abilities = {(6, 170)}
+        self.assertTrue(run_function_body(body, dict(scope), funcs))
+        # 只有普通角色 → 维持 181 不进夜序。
+        abilities = {(7, 11)}
+        self.assertFalse(run_function_body(body, dict(scope), funcs))
+
+    def test_jinx_night_on_needs_living_true_riot(self) -> None:
+        body = self.body("BOTC_RiotJinxNightOn")
+        scope = {"g_seatOn": Array(14, "g_seatOn")}
+        for q in range(2, 14):
+            scope["g_seatOn"].set(q, True)
+        dead = set()
+        funcs = {
+            "BOTC_RiotJinxTargetOn": lambda: True,
+            "BOTC_SeatDead": lambda q: q in dead,
+            "BOTC_SeatTrueRole": lambda q: 181 if q == 5 else 0,
+        }
+        self.assertTrue(run_function_body(body, dict(scope), funcs))
+        dead = {5}
+        self.assertFalse(run_function_body(body, dict(scope), funcs))
+        dead = set()
+        funcs["BOTC_RiotJinxTargetOn"] = lambda: False
+        self.assertFalse(run_function_body(body, dict(scope), funcs))
+
+    def test_special_sync_enables_and_disables_night_action(self) -> None:
+        body = self.body("BOTC_RiotSpecialSync")
+        scope = {
+            "g_roleTargets": Array(1001, "g_roleTargets"),
+            "g_roleAct": Array(1001, "g_roleAct"),
+        }
+        funcs = {"BOTC_RiotJinxNightOn": lambda: True}
+        run_function_body(body, scope, funcs)
+        self.assertEqual(scope["g_roleTargets"].get(181), 1)
+        self.assertEqual(scope["g_roleAct"].get(181), 2)
+        funcs = {"BOTC_RiotJinxNightOn": lambda: False}
+        run_function_body(body, scope, funcs)
+        self.assertEqual(scope["g_roleTargets"].get(181), 0)
+        self.assertEqual(scope["g_roleAct"].get(181), 0)
+
+    def test_nomination_jinx_conditions_and_win_side(self) -> None:
+        # 这些函数带公聊 / 私聊文本，galaxy_lite 不执行字符串参数；用结构断言锁定每条相克。
+        body = self.body("BOTC_RiotNominationJinx")
+        self.assertIn("BOTC_HasAbility(p, 181)", body)
+        self.assertIn("heshang >= 2", body)
+        self.assertIn("BOTC_HasAbility(q, 11)", body)                 # 士兵
+        self.assertIn("g_monkNight == g_dayNum && g_monkA == q", body)  # 僧侣
+        self.assertIn("g_innNight == g_dayNum", body)                 # 旅店老板
+        self.assertIn("g_exoJinxNight == g_dayNum", body)             # 驱魔人
+        self.assertEqual(body.count("BOTC_ShowWin(0"), 5)     # 和尚 / 士兵 / 僧侣 / 旅店老板 / 驱魔人
+        self.assertNotIn("BOTC_ShowWin(1", body)                      # 善良胜出口只在这里
+        grand = self.body("BOTC_RiotGrandchildJinx")
+        self.assertIn("+ 30]", grand)
+        self.assertIn("BOTC_RiotInPlay()", grand)
+        self.assertIn("BOTC_ShowWin(1", grand)
+
+    def test_grandchild_jinx_requires_token_and_riot_in_play(self) -> None:
+        # 只做结构断言：函数带聊天文本，galaxy_lite 不能执行。
+        grand = self.body("BOTC_RiotGrandchildJinx")
+        self.assertIn("q < 2 || q > 13", grand)
+        self.assertIn("BOTC_RiotInPlay()", grand)
+        self.assertIn("BOTC_ShowWin(1", grand)
+
+    def test_actor_jinx_role_includes_riot(self) -> None:
+        body = self.body("BOTC_ActorJinxRole")
+        self.assertTrue(run_function_body(body, {"r": 181}, {}))
+
+    def test_no_other_of_riot_uses_conditional_position(self) -> None:
+        body = self.body("BOTC_NoOtherOf")
+        scope = {
+            "r": 181,
+            "g_noAllOther": Array(1001, "g_noAllOther"),
+        }
+        funcs = {
+            "BOTC_RoleIdValid": lambda r: True,
+            "BOTC_RiotJinxNightOn": lambda: True,
+        }
+        self.assertEqual(run_function_body(body, scope, funcs), 14)
+        funcs = {
+            "BOTC_RoleIdValid": lambda r: True,
+            "BOTC_RiotJinxNightOn": lambda: False,
+        }
+        self.assertEqual(run_function_body(body, scope, funcs), 0)
+
+
+class RiotJinxStructureTests(unittest.TestCase):
+    """相克接线 / 夜序限定 / 说书人裁定入口的结构断言。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = SCRIPT.read_bytes().decode("utf-8-sig")
+        cls.clean = mask_galaxy_comments_and_strings(cls.text)
+
+    def body(self, name: str) -> str:
+        return function_body(self.text, self.clean, name)
+
+    def test_night_action_only_enabled_by_jinx_roles(self) -> None:
+        sync = self.body("BOTC_RiotSpecialSync")
+        self.assertIn("g_roleTargets[181] = 0", sync)
+        self.assertIn("g_roleAct[181] = 0", sync)
+        self.assertIn("g_roleTargets[181] = 1", sync)
+        self.assertIn("g_roleAct[181] = 2", sync)
+        self.assertIn("BOTC_RiotJinxNightOn()", sync)
+        target = self.body("BOTC_RiotJinxTargetOn")
+        for role in ("8", "59", "80", "131", "170"):
+            self.assertIn(f"BOTC_HasAbility(i, {role})", target)
+        no_other = self.body("BOTC_NoOtherOf")
+        self.assertIn("r == 181 && BOTC_RiotJinxNightOn()", no_other)
+        self.assertIn("return 14;", no_other)
+
+    def test_wake_chain_allows_181(self) -> None:
+        wake = self.body("BOTC_WakeApply")
+        self.assertIn("|| r == 181", wake)
+        render = self.body("BOTC_SkillRender")
+        self.assertIn("r != 181", render)
+
+    def test_skill_confirm_selects_good_and_excludes_history(self) -> None:
+        body = self.body("BOTC_SkillConfirmCore")
+        gate = body.index("if (r == 181)")
+        self.assertIn("BOTC_SeatAlign(t) != 0", body[gate:])
+        self.assertIn("g_riotTargetHist[t] > 0", body[gate:])
+        self.assertIn("BOTC_RiotJinxTrigger(t)", body[gate:])
+        self.assertIn("BOTC_LimaoSwap(i, t)", body[gate:])
+        self.assertIn("BOTC_RoleInPlay(170)", body[gate:])
+
+    def test_jinx_trigger_death_and_lost_ability(self) -> None:
+        body = self.body("BOTC_RiotJinxTrigger")
+        self.assertIn("BOTC_HasAbility(q, 131)", body)
+        self.assertIn("BOTC_MarkDeathQuiet(q, 1, 1)", body)
+        self.assertIn("BOTC_HasAbility(q, 8)", body)
+        self.assertIn("g_riotJinxWake[q] = true", body)
+        self.assertIn("BOTC_HasAbility(q, 59)", body)
+        self.assertIn("BOTC_HasAbility(q, 80)", body)
+        self.assertIn("g_riotJinxLost[q] = true", body)
+        self.assertIn("g_sageViaRiot = q", body)
+        self.assertIn("BOTC_SageOpen(q, false)", body)
+        self.assertIn("BOTC_FarmerOpen(q, true)", body)
+
+    def test_riot_nomination_runs_jinx_after_real_death(self) -> None:
+        body = self.body("BOTC_RiotNom")
+        death = body.index("BOTC_DeathToggle(q, 2, 0, 181)")
+        jinx = body.index("BOTC_RiotNominationJinx(p, q, heshang)")
+        grand = body.index("BOTC_RiotGrandchildJinx(q)")
+        prompt = body.index("BOTC_RiotPrompt(q)")
+        self.assertLess(death, jinx)
+        self.assertLess(jinx, grand)
+        self.assertLess(grand, prompt)
+        # 和尚邻座必须在死亡前算出来。
+        self.assertLess(body.index("BOTC_RiotHeshangBefore(p, q)"), death)
+        # 免死挡下的不算「处决」。
+        self.assertIn("!saved && (BOTC_PublicDead(q) || BOTC_SeatDead(q))", body)
+
+    def test_klutz_window_sits_between_death_and_riot_prompt(self) -> None:
+        body = self.body("BOTC_RiotNom")
+        death = body.index("BOTC_DeathToggle(q, 2, 0, 181)")
+        klutz = body.index("BOTC_RiotKlutzStart(q)")
+        prompt = body.index("BOTC_RiotPrompt(q)")
+        self.assertLess(death, klutz)
+        self.assertLess(klutz, prompt)
+        start = self.body("BOTC_RiotKlutzStart")
+        self.assertIn("g_riotKlutzSec = 3", start)
+        self.assertIn('BOTC_BigNoticeC("3"', start)
+        tick = self.body("BOTC_RiotTick")
+        self.assertLess(tick.index("g_riotKlutz >= 2"), tick.index("if (!g_riotAsk)"))
+        self.assertIn("BOTC_RiotKlutzEnd(false)", tick)
+        end = self.body("BOTC_RiotKlutzEnd")
+        self.assertIn("BOTC_RiotPromptStart(seat)", end)
+        pick = self.body("BOTC_KlutzPick")
+        self.assertIn("BOTC_RiotKlutzEnd(true)", pick)
+        check = self.body("BOTC_KlutzCheck")
+        self.assertIn("g_riotKlutzArmed == q", check)
+        self.assertIn("g_riotKlutz == q", check)
+
+    def test_mayor_and_atheist_use_teller_judgement(self) -> None:
+        prompt = self.body("BOTC_RiotPrompt")
+        self.assertIn("BOTC_HasAbility(seat, 12)", prompt)
+        self.assertIn("BOTC_RiotMayorAsk(seat)", prompt)
+        self.assertNotIn("g_riotSec = 3", prompt)     # 3 秒倒数在 PromptStart
+        ask = self.body("BOTC_RiotMayorAsk")
+        self.assertIn("BOTC_JudgeAsk(33", ask)
+        stop = self.body("BOTC_RiotMayorStop")
+        self.assertIn("BOTC_RiotLivingCount()", stop)
+        self.assertIn("BOTC_ShowWin(0", stop)
+        self.assertIn("BOTC_ShowWin(1", stop)
+        atheist = self.body("BOTC_RiotNom")
+        self.assertIn("BOTC_AtheistOn()", atheist)
+        self.assertIn("BOTC_RiotAtheistAsk(p)", atheist)
+        ask = self.body("BOTC_RiotAtheistAsk")
+        self.assertIn("BOTC_JudgeAsk(34", ask)
+        answer = self.body("BOTC_JudgeAnswer")
+        self.assertIn("kind == 33", answer)
+        self.assertIn("kind == 34", answer)
+        self.assertIn("BOTC_RiotMayorStop(a)", answer)
+        self.assertIn("BOTC_ExecToggleAt(1, -1)", answer)
+        self.assertIn("g_riotStPick = true", answer)
+
+    def test_king_and_execution_paths_include_riot(self) -> None:
+        king = self.body("BOTC_KingConditionOK")
+        self.assertIn("BOTC_RiotInPlay()", king)
+        for name in ("BOTC_ExecApplyKillCore", "BOTC_ExecApplyKill"):
+            body = self.body(name)
+            if "BOTC_LeviathanGrandchildJinx(q)" in body:
+                self.assertIn("BOTC_RiotGrandchildJinx(q)", body, name)
+
+    def test_raven_and_farmer_lost_checks_include_riot(self) -> None:
+        wake = self.body("BOTC_CanWakeAt")
+        self.assertIn("g_riotJinxWake[q]", wake)
+        self.assertIn("g_riotJinxLost[q]", wake)
+        for name in ("BOTC_SyncDeathFromTokCore", "BOTC_MarkDeathRowTokCore"):
+            body = self.body(name)
+            if "g_levJinxLost[q]" in body:
+                self.assertIn("!g_riotJinxLost[q]", body, name)
+        confirm = self.body("BOTC_SkillConfirmCore")
+        self.assertIn("g_riotJinxWake[p]", confirm)
+        self.assertIn("g_riotJinxLost[p] = true", confirm)
+
+    def test_riot_reset_clears_jinx_wait_states(self) -> None:
+        reset = self.body("BOTC_RiotReset")
+        for name in ("g_riotKlutz", "g_riotKlutzArmed", "g_riotKlutzSec", "g_riotKlutzTick",
+                     "g_riotMayorSeat", "g_riotAtheistBy"):
+            self.assertIn(name, reset)
+        # 夜间选人历史 / 失去能力不能在这里清（要跨天保留）。
+        self.assertNotIn("g_riotTargetHist", reset)
+        self.assertNotIn("g_riotJinxLost", reset)
+
+    def test_actor_jinx_conflict_loops_include_181(self) -> None:
+        body = self.body("BOTC_ActorJinxConflict")
+        self.assertIn("j <= 181", body)
+        pick = self.body("BOTC_ActorJinxPickConflict")
+        self.assertIn("j <= 181", pick)
+        used = self.body("BOTC_ActorJinxUsedConflict")
+        self.assertIn("j <= 181", used)
 
 
 if __name__ == "__main__":
