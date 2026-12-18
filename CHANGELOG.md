@@ -25,6 +25,11 @@
 - 【隐士（174）· 关键词与能力分类】补 `g_roleKey[174] = "获得能力|中毒|醉酒|角色变化"`，本局板上有隐士时名词页会列出中毒 / 醉酒与角色变化词条；`g_roleAbilCat` 从 `171×31 = 5301` 扩到 `175×31 = 5425`（覆盖 `0..174`），并用 `BOTC_AbilCatMark(174, 10/19/20)` 登记「获得能力 / 认知覆盖 / 设置调整」，`roles/role_174_hermit.json` 的 `ability_categories` 同步为这三类。
 - 【隐士（174）· 五处 `<=172` 扫描放行】逐处核对后按 `r == 174 || r <= 172` 的显式口径包含 174，未使用 `<= 174`（避免 173 奇遇与 175 以上被一起带进来）：① 限（147）初始外来者计数 `BOTC_XaanSetupSync()`；② 戏子（改）169 善良判定 `BOTC_LimaoGoodRole()`（`BOTC_LimaoEvilSource()` 因 174 是善良阵营保持不放行）；③ 食人族处决后自动获得死者能力；④ 入殓师 × 小怪宝照看者接管 `BOTC_MorticianExecTransform()`；⑤ 死亡行死因 token 来源 `BOTC_MarkDeathRowTokCore()`。固定板池与全员追忆仍不含隐士。
 
+### 角色素材
+- 【179 公主 / 180 亡魂 / 181 暴乱 · 原图入库】用户上传的三张原图按字节原样入库 `assets/source/role_179_princess.png`（49,255 字节）、`assets/source/role_180_wraith.png`（73,256 字节）、`assets/source/role_181_riot.png`（72,331 字节），均为 300×300 RGBA、四角全透明；未拉伸、未裁主体、未改色，只做了入库复制。
+- 【179 公主 / 180 亡魂 / 181 暴乱 · 角色图】用 `tools/icon_assets.py` 的 PNG 解码与 `encode_dds()` 生成 `assets/game/botc_role179.dds` / `botc_role180.dds` / `botc_role181.dds`：128×128、未压缩 BGRA32、128 字节标准头（`dwSize 124`、`flags 0x100f`、`pitch 512`、`caps 0x1000`、`pfSize 32`、A/R/G/B = `ff000000/00ff0000/0000ff00/000000ff`）、单 mip、65,664 字节；等比缩放并保留透明背景（透明像素 13,665 / 12,009 / 11,375）。`ffprobe` 读出 `dds 128×128 bgra`，`ffmpeg -f rawvideo -pix_fmt bgra` 解出的载荷与 DDS 像素段逐字节相同。
+- 【LFS 与规格】三张 DDS 与三张 PNG 沿用既有 `*.dds` / `*.png` Git LFS 规则，仓库内是 130 字节 pointer，不提交 raw 65,664 字节；`roles/role_179_princess.json` / `role_180_wraith.json` / `role_181_riot.json` 的 `artwork.source` 改为指向入库原图并写明 128×128 BGRA 规格，删除「图标未入库 / 尚未提供」的说明，夜序图仍注明由构建期按角色图兜底派生。脚本、token、夜序与 179/180/181 功能代码均未改动。
+
 ### 测试与文档
 - 新增 `tools/tests/test_riot_181.py`（30 条）：用 `galaxy_lite` 执行 `BOTC_RiotTargetOk` / `BOTC_RiotHasTarget` / `BOTC_IsDemonSeat` / `BOTC_GoodWinNow` / `BOTC_AbilitySeat` 的真实函数体，并用结构断言锁定黎明变身时点、存活 / 死亡爪牙、提名链、3 秒倒数、说书人代提名、自提名、无可提名目标、全灭判胜、第四天边界、普通提名不被接管与 181 守卫。同步 `roles/role_181_riot.json`、`docs/agents/game-flow.md`、`docs/agents/regression.md`、`docs/agents/role-index.md`、`docs/agents/roles.md` 与 `AGENTS.md` 统计。本轮未 build、未实机。
 - 新增 `tools/tests/test_hermit_completion.py`（21 条）：详情页区间 / 23 行正文 / 不越界到 21358、`botc_tk174.dds` 的 9344 字节与 DDS 头逐字段、token 179 图标接线、`g_roleKey[174]`、`g_roleAbilCat` 容量与三条类别标记、五处残留的显式放行写法以及「不得写成 `<= 174`」的反向断言。
