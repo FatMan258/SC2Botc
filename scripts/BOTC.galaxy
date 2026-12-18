@@ -2133,7 +2133,10 @@ int[14]     g_seatFirstDay;
 bool[14]    g_princessDone;      // 一局一次的触发记账（复活时按地图口径恢复）
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_princessNight;     // 这次「没有死亡」作用在哪一夜（0 = 没有）
+// [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
+int[14]     g_princessNom;       // 公主本人在首个白天提名的那个人（0 = 没有；处决时只认这条记录）
 int         g_princessNoKill;    // 当前生效的「恶魔今晚不造成死亡」夜号（0 = 没有）
+int         g_princessSettled;   // 夜里已经判定并提示过「能力不生效」的夜号（0 = 没有）
 // [SEAT] 按格随人走，换座位时必须对调（lint 自动扫描）
 int[14]     g_nanaGainNight;      // 当晚后天获得祖母：只在获取夜改用其他夜位次，复活重选仍走首夜位次
 // 【黯月初升 · 第 2 批】驱魔人（25）/ 旅店老板（26）/ 赌徒（27）
@@ -23856,9 +23859,11 @@ void BOTC_ResetGameVars () {
         g_seatFirstDay[i] = 1;         // 【公主（179）】换局：首个白天从第 1 天重新算
         g_princessDone[i] = false;     // 【公主（179）】一局一次的触发记账
         g_princessNight[i] = 0;
+        g_princessNom[i] = 0;          // 【公主（179）】首个白天的提名记录
         g_nanaGainNight[i] = 0;
     }
     g_princessNoKill = 0;
+    g_princessSettled = 0;
     BOTC_PsyRpsClear();          // 新局 / 取消开局：猜拳状态和面板一起清掉
     BOTC_WraithReset();          // 【亡魂（180）】新局清空实时推送 / 入聊状态
     BOTC_AutoWakeReset();
@@ -34506,9 +34511,11 @@ g_tcTab[6] = 3;   g_ocTab[6] = 1;   g_mcTab[6] = 1;
         g_seatFirstDay[i] = 1;         // 【公主（179）】换局：每个座位的首个白天都从第 1 天重新算
         g_princessDone[i] = false;     // 【公主（179）】一局一次的触发记账
         g_princessNight[i] = 0;
+        g_princessNom[i] = 0;          // 【公主（179）】首个白天的提名记录
         g_nanaGainNight[i] = 0;
     }
     g_princessNoKill = 0;
+    g_princessSettled = 0;
     BOTC_WraithReset();                // 【亡魂（180）】换局清空实时推送 / 入聊状态
     for (i = 0; i <= c_roleIdMax; i += 1) {
         g_scrUsed[i] = false;
@@ -43739,6 +43746,7 @@ void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {
     if (ob == g_teller && seat >= 2 && seat <= 13 && g_started && oldR != roleIdx && roleIdx == 179) {
         g_princessDone[seat] = false;
         g_princessNight[seat] = 0;
+        g_princessNom[seat] = 0;
         BOTC_SetSeatFirstDayNow(seat);
     }
 }
@@ -43939,7 +43947,27 @@ void BOTC_PrincessAnnounce (int p, int execSeat) {
     BOTC_PeriodRecord("---- " + BOTC_PeriodStr() + "：公主触发了能力，当晚恶魔不造成死亡 ----");
 }
 
-// 处决结算时调用：判断是不是「公主本人提名 + 被提名者今天被处决 + 公主首个白天 + 能力生效」
+// 提名时调用：记下「公主本人在自己的首个白天提名了谁」。
+//   处决结算只认这条记录：条件永远是「提名者是公主」，不是「被处决者是谁」；
+//   之后的处决原因不限（洗脑师 / 贞洁者 / 说书人手动处决都走同一个入口），
+//   被处决者是否真的死亡也不影响（士兵 / 水手一类免死挡下同样算）。
+void BOTC_PrincessNomHook (int p, int q) {
+    if (p < 2 || p > 13 || q < 2 || q > 13) {
+        return;
+    }
+    if (!BOTC_HasAbility(p, 179)) {
+        return;
+    }
+    if (BOTC_SeatDead(p)) {
+        return;
+    }
+    if (g_dayNum != g_seatFirstDay[p]) {
+        return;                        // 只记她的首个白天
+    }
+    g_princessNom[p] = q;
+}
+
+// 处决结算时调用：判断是不是「公主本人首日提名的人被处决 + 公主首个白天 + 能力生效」
 bool BOTC_PrincessExecCheck (int execSeat) {
     int p;
     if (execSeat < 2 || execSeat > 13) {
@@ -43948,32 +43976,31 @@ bool BOTC_PrincessExecCheck (int execSeat) {
     if (g_execUsedToday) {
         return false;                  // 今天已经处决过：后面的重复点击会被拒绝，不能记账
     }
-    p = g_nomFromOf[execSeat];
-    if (p < 2 || p > 13) {
-        return false;
+    for (p = 2; p <= 13; p += 1) {
+        if (g_princessNom[p] != execSeat) {
+            continue;                  // 不是「公主本人提名」的那个人
+        }
+        if (!g_seatOn[p] || BOTC_SeatDead(p)) {
+            continue;
+        }
+        if (!BOTC_HasAbility(p, 179)) {
+            continue;
+        }
+        if (g_dayNum != g_seatFirstDay[p]) {
+            continue;                  // 只认公主自己的首个白天
+        }
+        if (g_princessDone[p]) {
+            continue;                  // 一局一次
+        }
+        if (!BOTC_AbilityWorks(p, 179)) {
+            BOTC_PrincessPoisonNote(p, execSeat);
+            continue;
+        }
+        BOTC_PrincessTrig(p);
+        BOTC_PrincessAnnounce(p, execSeat);
+        return true;
     }
-    if (!g_nomTargeted[execSeat]) {
-        return false;                  // 今天没有被提名过的人不算「被提名者」
-    }
-    if (!BOTC_HasAbility(p, 179)) {
-        return false;
-    }
-    if (BOTC_SeatDead(p)) {
-        return false;
-    }
-    if (g_dayNum != g_seatFirstDay[p]) {
-        return false;                  // 只认公主自己的首个白天
-    }
-    if (g_princessDone[p]) {
-        return false;                  // 一局一次
-    }
-    if (!BOTC_AbilityWorks(p, 179)) {
-        BOTC_PrincessPoisonNote(p, execSeat);
-        return false;
-    }
-    BOTC_PrincessTrig(p);
-    BOTC_PrincessAnnounce(p, execSeat);
-    return true;
+    return false;
 }
 
 // 处决某个座位：盖红叉 + 算死亡、占掉今天的处决名额，并立刻结束提名阶段
@@ -67043,6 +67070,7 @@ void BOTC_RestoreOneShot (int q) {
     g_sabRegurgDone[q] = false;                    // 沙巴洛斯（45）：一局一次的反刍恢复
     g_princessDone[q] = false;                     // 公主（179）：复活 = 重新进场，一次性能力恢复
     g_princessNight[q] = 0;
+    g_princessNom[q] = 0;
     g_tokOn[(((g_teller * 14) + q) * 256) + 101] = false;        // 无法提名（魔像 81）：一局一次的提名恢复
     // 【方古（68）**不**在这里恢复】（用户 2026-10-14）：它的「限一次转化」是**整局全局**的效果 ----
     //   连之后上位的新方古也一样不能传刀，所以复活时不清 g_fangUsed / token 78。
@@ -90234,6 +90262,7 @@ void BOTC_SwapPerSeatRuntime (int x, int y) {
     t = g_seatFirstDay[x]; g_seatFirstDay[x] = g_seatFirstDay[y]; g_seatFirstDay[y] = t;
     b = g_princessDone[x]; g_princessDone[x] = g_princessDone[y]; g_princessDone[y] = b;
     t = g_princessNight[x]; g_princessNight[x] = g_princessNight[y]; g_princessNight[y] = t;
+    t = g_princessNom[x]; g_princessNom[x] = g_princessNom[y]; g_princessNom[y] = t;
     t = g_kingKnown[x]; g_kingKnown[x] = g_kingKnown[y]; g_kingKnown[y] = t;
     t = g_nanaGainNight[x]; g_nanaGainNight[x] = g_nanaGainNight[y]; g_nanaGainNight[y] = t;
     t = g_skillT1[x];        g_skillT1[x] = g_skillT1[y];      g_skillT1[y] = t;
@@ -117872,6 +117901,8 @@ void BOTC_NomPick (int p, int q, bool force) {
     }
     g_nomUsed[p] = true;
     g_nomTargeted[q] = true;
+    // 【公主（179）】记下「公主本人在首个白天提名了谁」：处决时只认这条记录。
+    BOTC_PrincessNomHook(p, q);
     g_nomDayCount = g_nomDayCount + 1;
     if (g_nomDayCount >= BOTC_NomDayMax()) {
         // 最后一次提名本身仍要完成发言和投票，但自由提名倒计时立刻停掉，之后也不再恢复。
