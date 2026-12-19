@@ -12,13 +12,13 @@
 - Galaxy 检查器：`tools\vendor\galaxy_checker`（galaxy-checker 0.1.0，GPL-3.0）
 - 官方 Galaxy 库：`tools\vendor\galaxy_libs\98370`（Build 98370 精简集）
 - 正式脚本：`scripts\BOTC.galaxy`
-- 基础地图：`base\BOTC.map`
+- 基础地图：`base\BOTC.SC2Map`
 - 构建输出：默认仓库根目录的 `work/`
 
 路径可以通过环境变量覆盖：
 
 ```powershell
-$env:BOTC_MAP = (Join-Path $PWD "base\BOTC.map")
+$env:BOTC_MAP = (Join-Path $PWD "base\BOTC.SC2Map")
 $env:BOTC_SCRIPT = (Join-Path $PWD "scripts\BOTC.galaxy")
 $env:BOTC_BUILD_DIR = (Join-Path $PWD "work")
 $env:BOTC_SC2_ROOT = "C:\Program Files (x86)\StarCraft II"

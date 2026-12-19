@@ -50,7 +50,7 @@ py -3 -m unittest discover -s tools\tests -v
 - 保留编辑器生成的文件头尾、触发器初始化、`InitCustomScript()` 和 `InitMap()`。
 - 不得把整个 `MapScript.galaxy` 替换成 `BOTC.galaxy`，也不要改回内联模式。
 - 写入后回读确认自定义脚本首尾标记、初始化函数和 `InitMap()` 均存在。
-- 基础地图 `base/BOTC.map` 不被原地修改；每次构建生成新的输出地图。
+- 基础地图 `base/BOTC.SC2Map` 不被原地修改；每次构建生成新的输出地图。
 - 只有用户明确要求、构建器无法写入当前格式或需要核对编辑器编译器差异时，才允许临时回退编辑器粘贴。
 - 临时回退后仍须把最终脚本同步到 `scripts/BOTC.galaxy`，下次继续使用解包构建。
 

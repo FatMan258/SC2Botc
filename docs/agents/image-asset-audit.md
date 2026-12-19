@@ -16,9 +16,9 @@
 > §5.3 的 3,364,152 B 压缩收益需按新基数重算。
 >
 > 仍成立：BGRA 未压缩且无 mipmap；`assets/source` 与 `assets/game` 会漂移；LFS 指针可能被当图片打进地图；
-> 126 号只有 DDS、没有 PNG 源图；`base/BOTC.map` 才是资产大头；图集 / 合图在本项目里做不到。
+> 126 号只有 DDS、没有 PNG 源图；`base/BOTC.SC2Map` 才是资产大头；图集 / 合图在本项目里做不到。
 
-审计对象：`assets/game`、`assets/source`、`data/local_assets`、`base/BOTC.map` 及构建实际收集的图片。
+审计对象：`assets/game`、`assets/source`、`data/local_assets`、`base/BOTC.SC2Map` 及构建实际收集的图片。
 审计基线：main `a9ddfe3`。本次**没有**改资源、没有提交、没有 `build` / `inspect` / 实机。
 
 ---
@@ -37,7 +37,7 @@
 | 疑似缺失 | `botc_tk174.dds` 被 `g_tokIcon[179]` 引用但仓库无此文件 | 需实机确认隐士 token 图标是否空白 |
 | 格式重制收益上限 | **3,364,152 B（74.3%）** | 全部 98 个 DDS 转 BC3/DXT5；MPQ 已压缩，实际收益要 build 后测 |
 | 结构去重收益 | **1,095,096 B（24.2%）** | 夜序图 30 个 + token 图 24 个与角色图同源，可只留角色图 |
-| 真正的资产大头不在此仓库 | `base/BOTC.map` 为 **67,980,246 B** 的 LFS pointer，内含约 400+ 张老图 | 见第 7 节限制 |
+| 真正的资产大头不在此仓库 | `base/BOTC.SC2Map` 为 **67,980,246 B** 的 LFS pointer，内含约 400+ 张老图 | 见第 7 节限制 |
 
 一句话：**「256 封面塞进 230 控件」的降采样不建议做**（1080p 省 0.25 MB，1440p/4K 直接糊）；性价比最高的是删 6 个孤儿、把 BGRA 换成 DXT5、以及评估「夜序/token 复用角色图」这一项需要改脚本的结构调整。
 
@@ -49,7 +49,7 @@
 | --- | --- | --- |
 | **实测** | 直接解析文件字节 | `assets/game/botc_board_xili.dds`（唯一被拉取的运行图）、`assets/source/board_200_xili.png` |
 | **推断（高置信）** | LFS pointer 的 `size` 与 128 字节 DDS 头逐一对齐，且宽度与脚本控件尺寸互证 | 其余 97 个 DDS |
-| **不可测** | LFS 对象未拉取 / 文件不在仓库 | `base/BOTC.map` 内部成员、依赖 Mod 内的老图、`data/local_assets`（本检出不存在） |
+| **不可测** | LFS 对象未拉取 / 文件不在仓库 | `base/BOTC.SC2Map` 内部成员、依赖 Mod 内的老图、`data/local_assets`（本检出不存在） |
 
 本环境无 `git-lfs`（`git lfs` 不是命令），`tools/vendor/StormLib.dll` 同样是 131 字节 pointer，因此**无法**读 base map 成员、无法构建、无法 inspect。审计按用户要求只依据 pointer 的 `size` 与已知规范标注，不猜像素内容。
 
@@ -77,7 +77,7 @@
 | `assets/game` | 98（全 DDS） | 4,527,032 | 97（仅 `botc_board_xili.dds` 已拉取） | **是**，注入到包根 |
 | `assets/source` | 36（全 PNG） | 1,423,972 | 35（仅 `board_200_xili.png` 已拉取） | 否 |
 | `data/local_assets` | 0 | 0 | — | 本该是，但目录不存在（`.gitignore` 已忽略） |
-| `base/BOTC.map` | 未知 | 67,980,246（pointer） | 是 | 作为构建底图整包复制 |
+| `base/BOTC.SC2Map` | 未知 | 67,980,246（pointer） | 是 | 作为构建底图整包复制 |
 
 `assets/game` 里除图片外还有 7,460,982 B 非图片文件（CJK 字体 7,176,936 + 226,196、`*.SC2Layout`、`GameUIData.xml`、`SoundData.xml`、`GameStrings.txt`、`NewFontStyles.SC2Style`）。**所以要注入的整包素材是 11.99 MB，图片只占 37.8%，字体占 60%**——图片不是构建体积的第一矛盾。
 
@@ -260,7 +260,7 @@ caps                  0x1000（仅 TEXTURE）
 1. `TRACKED_ASSETS_DIR = assets/game`，`LOCAL_ASSETS_DIR = data/local_assets`（[botc_config.py L19-L28](../../tools/botc_config.py#L19-L28)）。
 2. `collect_local_assets` 按 `sorted(root.rglob("*"))` 递归，跳过符号链接，**路径必须 ASCII**，并拒绝保留成员 `MapScript.galaxy` / `Triggers` / `BOTC_CustomLogic.galaxy`（[build_map.py L47-L67](../../tools/build_map.py#L47-L67)）。
 3. `merge_asset_payloads(tracked, local)`：**先仓库、后本地**；同名成员直接 `ValueError("素材路径冲突")`（[L70-L84](../../tools/build_map.py#L70-L84)）。→ **`data/local_assets` 不能覆盖 `assets/game`，只能补不在仓库里的文件**，想本地改一张已有图必须改仓库文件或临时删掉它。
-4. 复制 `base/BOTC.map` → 对每个成员 `put_file(member, path, replace=True)`（[L271-L278](../../tools/build_map.py#L271-L278)）→ **仓库素材按同名覆盖 base map 内的老图**。
+4. 复制 `base/BOTC.SC2Map` → 对每个成员 `put_file(member, path, replace=True)`（[L271-L278](../../tools/build_map.py#L271-L278)）→ **仓库素材按同名覆盖 base map 内的老图**。
 5. `compact()` 重打包，最后逐成员回读比对字节（[L288-L315](../../tools/build_map.py#L288-L315)）。
 
 **一个真实的坑**：回读只比字节、**不校验图片格式**。LFS 未拉取时，`assets/game/*.dds` 就是 129~131 字节的 pointer 文本，构建会一路通过回读校验，把这些 pointer 当图片塞进地图 → 进图全是空白贴图，且没有任何报错。建议构建前加 magic 校验（`DDS ` / `\x89PNG`），这是**防回归**，比省字节更重要。
@@ -307,7 +307,7 @@ caps                  0x1000（仅 TEXTURE）
 
 ## 7. 本次未覆盖 / 静态无法判定
 
-1. **`base/BOTC.map` 内部成员完全未审计**（67,980,246 B，LFS pointer，无 `git-lfs`、无 StormLib）。按脚本请求量推算，约 **147 角色图 + 147 夜序图 + 105 token + 13 板子封面 + 约 10 个 UI 图**都在里面；若同样是无压缩 BGRA，估算 15~20 MB 图片，**这才是包体的主要图片成本**。要量化必须 `git lfs pull` 后 `inspect`。
+1. **`base/BOTC.SC2Map` 内部成员完全未审计**（67,980,246 B，LFS pointer，无 `git-lfs`、无 StormLib）。按脚本请求量推算，约 **147 角色图 + 147 夜序图 + 105 token + 13 板子封面 + 约 10 个 UI 图**都在里面；若同样是无压缩 BGRA，估算 15~20 MB 图片，**这才是包体的主要图片成本**。要量化必须 `git lfs pull` 后 `inspect`。
 2. **依赖 Mod 的图片**：`BOTC_IconName` 注释写「打包在依赖的 Mod 里」，该 Mod 不在本仓库，未审计。
 3. **像素内容一律未打开**：夜序/token 是否与角色图完全同源、exec 三色能否染色替代、DXT5 后的观感，全部需要拉取 LFS + 实机目检。
 4. **MPQ 压缩后的实际体积**：未 `build`，74.3% 只是未压缩理论上限。

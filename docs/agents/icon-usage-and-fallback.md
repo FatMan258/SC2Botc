@@ -188,7 +188,7 @@ token 面板的格子是 83×83，图片固定 43×43；`g_tokIcon[t] == ""` 时
 
 ### 5.2 需要 build / LFS 后才能确认
 
-- `base/BOTC.map` 在本工作区是 133 字节的 LFS 指针，无法列出包内成员；
+- `base/BOTC.SC2Map` 在本工作区是 133 字节的 LFS 指针，无法列出包内成员；
   0..147 的角色图、夜序图、token 图以及多数板子封面都在基础地图里，
   不能因为 `assets/game` 没有就判定缺失。
 - 已确认仓库层缺失、但可能已内嵌在基础地图的 token：
@@ -311,7 +311,7 @@ Galaxy 没有图片解码、缩放、像素写入或 DDS 打包 API；地图脚�
 
 ### 9.2 实施派生逻辑后的验证顺序
 
-1. `git lfs pull`，确认 `base/BOTC.map` 与 `assets/game/*.dds` 可读。
+1. `git lfs pull`，确认 `base/BOTC.SC2Map` 与 `assets/game/*.dds` 可读。
 2. 读取真实 DDS 头，确认第 2.2 节的 128/85/48/256 与 BGRA 格式。
 3. 先跑只读盘点：应报告 179..181 缺角色图、`botc_tk174` 缺 token 图，
    以及基础地图中已存在、无需派生的成员。

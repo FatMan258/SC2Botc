@@ -65,6 +65,8 @@ class StormLib:
             wintypes.BOOL,
         ]
         dll.SFileCompactArchive.restype = wintypes.BOOL
+        dll.SFileRemoveFile.argtypes = [HANDLE, ctypes.c_char_p, wintypes.DWORD]
+        dll.SFileRemoveFile.restype = wintypes.BOOL
 
         cls._dll = dll
         return dll
@@ -159,6 +161,18 @@ class MPQArchive:
         if not self.dll.SFileFlushArchive(self.handle):
             _fail("刷新地图", self.path)
         if not self.dll.SFileCompactArchive(self.handle, None, False):
+            _fail("压缩地图", self.path)
+
+    def remove_file(self, archived_name: str, compact: bool = True) -> None:
+        if not self.writable:
+            raise StormError("地图不是以可写方式打开的")
+        if not self.dll.SFileRemoveFile(
+            self.handle, archived_name.encode("ascii"), 0
+        ):
+            _fail(f"删除 {archived_name}", self.path)
+        if not self.dll.SFileFlushArchive(self.handle):
+            _fail("刷新地图", self.path)
+        if compact and not self.dll.SFileCompactArchive(self.handle, None, False):
             _fail("压缩地图", self.path)
 
     def listfile(self) -> list[str]:

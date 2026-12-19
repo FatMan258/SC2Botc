@@ -11,7 +11,7 @@ SCRIPT_PATH = Path(
     os.environ.get("BOTC_SCRIPT", str(PROJECT_ROOT / "scripts" / "BOTC.galaxy"))
 )
 MAP_PATH = Path(
-    os.environ.get("BOTC_MAP", str(PROJECT_ROOT / "base" / "BOTC.map"))
+    os.environ.get("BOTC_MAP", str(PROJECT_ROOT / "base" / "BOTC.SC2Map"))
 )
 BUILD_DIR = Path(
     os.environ.get("BOTC_BUILD_DIR", str(PROJECT_ROOT / "work"))

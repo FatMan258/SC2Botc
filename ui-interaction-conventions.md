@@ -26,12 +26,11 @@
 
 ## 2. XML UI 结构与控件命名
 
-### 2.1 仓库内只有两份 Layout，且都用于屏蔽原生 UI
+### 2.1 仓库内只有一份 Layout，且只用于屏蔽原生 UI
 
-**【事实】** 除 `tools/vendor/` 的官方库外，仓库内 `.SC2Layout` 只有两个：
+**【事实】** 除 `tools/vendor/` 的官方库外，仓库内 `.SC2Layout` 只剩一份：
 
-1. [BotcChatHide.SC2Layout](assets/game/Base.SC2Data/UI/Layout/BotcChatHide.SC2Layout) —— 隐藏星际原生聊天区、日志面板、右下角按钮组、盟友/资源交易、Ping 标记、LeaderPanel(APM/CPM)、底部控制台、资源栏。
-2. [Observer_LeaderPanels.SC2Layout](assets/game/Base.SC2Data/UI/Layout/Observer_LeaderPanels.SC2Layout#L1-L60) —— 观察者 LeaderPanel 的模板副本，用于把 APM/CPM 数值彻底压掉（补充 `Alpha=0` 的过程见 [CHANGELOG.md#L145](CHANGELOG.md#L145)）。
+1. [BotcChatHide.SC2Layout](assets/game/Base.SC2Data/UI/Layout/BotcChatHide.SC2Layout) —— 只保留不对应同步帧类型的覆写（聊天区、日志面板、盟友/资源对话框本体、小地图 Ping 标记、控制台 Stub 尺寸与 3D Model）。MenuBar、盟友/资源按钮、PingPanel、底部控制台、Idle/Pylon/Army 按钮、资源栏等同步帧已由脚本 `BOTC_LeaderPanelSuppress()` 遍历 0..39 一次性全关，不再逐帧兜底。
 
 **【事实】** 游戏内所有业务面板（魔典、技能、日志、笔记、身份网格等）都不是 XML 自定义 Frame，而是在 Galaxy 里用 `DialogCreate` + `DialogControlCreate` 运行时创建（例如 [37611-37617](scripts/BOTC.galaxy#L37611-L37617) 建魔典）。【推断】这套工程把 XML 层限定为"改原生界面"，业务 UI 全部走脚本，因此改 UI 基本等于改 `BOTC.galaxy`，不存在独立的 UI 描述文件。
 
@@ -378,7 +377,7 @@
 8. **拖动命中的分辨率列表是否要扩展。** 目前写死 16:9 / 16:10 / 4:3 / 1920×1080 四种（[9161-9205](scripts/BOTC.galaxy#L9161-L9205)），21:9 或 2K/4K 下拖动是否可用？未实机验证。
 9. **Tab 键依赖链的兼容性。** Tab 绑定在 `c_hotkeySubgroupNext`（"选择英雄 1"槽）并另配地图触发器 `qiehuan`（[115726-115738](scripts/BOTC.galaxy#L115726-L115738)）。若未来改动热键表或技能栏，是否需要同步维护？未在实机确认两条路径是否都生效。
 10. **性能预算是否作为硬指标。** 日志 320/80、魔典每拍一人、250 毫秒切换冷却都是经验值（第 10 节），没有文档化的 SLO。新增面板是否必须给出预算？
-11. **`base/BOTC.map` 内是否还有仓库外的 UI/Layout 成员。** Linux 环境无法 `inspect`（需 StormLib + Windows），本文只能按 `assets/game/` 现有文件判断。构建后应核对包内 UI 文件清单（[workflow.md#L59-L64](docs/agents/workflow.md#L59-L64)）。
+11. **`base/BOTC.SC2Map` 内是否还有仓库外的 UI/Layout 成员。** Linux 环境无法 `inspect`（需 StormLib + Windows），本文只能按 `assets/game/` 现有文件判断。构建后应核对包内 UI 文件清单（[workflow.md#L59-L64](docs/agents/workflow.md#L59-L64)）。
 12. **字体样式与中文字形覆盖。** `assets/game/Fonts/` 提供 BH-CJK / BH-Serif 字体与 NotoSansCJK 授权文件，但脚本只按样式名（`ModLeftSize16/20`、`ObjectiveDisplay`）引用，未看到样式与字体的显式绑定关系；新增字号前需确认字形是否齐全（未实机验证）。
 
 ---
