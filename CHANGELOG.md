@@ -2,6 +2,11 @@
 
 本文件记录面向玩家和说书人的主要变化；内部实现约定见 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-20
+
+### Bug 修复
+- 【加载屏提示 · 压掉内置提示池】`assets/game/Base.SC2Data/GameData/GameUIData.xml` 原来只写了 3 条不带 `index` 的 `LoadingScreenHelp`，误以为会整组替换 `CGameUI id="Dflt"` 的数组；实际地图级 GameData 对数组是**按 `index` 合并**，Liberty 的 60 条内置提示（`Help00..Help59`）和 Swarm 追加的 `Help60..Help62` 仍留在池里，所以本图 3 条提示生效的同时内置提示继续轮播。现在显式把 `Help11/12/13` 放到 `index="0..2"`，并对 `index="3..64"` 逐条 `removed="1"`，加载屏只在这 3 条里随机抽；三条文案仍由 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt` 覆盖。与 `fa384a1` 的基础图瘦身无关：该提交只删 `BOTC_CustomLogic.galaxy`，未触碰 `GameUIData.xml`。新增 `tools/tests/test_loading_screen_tips.py`（3 条：保留槽位、3..64 全部移除、三条文案已本地化），同步 `docs/agents/workflow.md` 的数组覆盖说明。未改 `scripts/BOTC.galaxy`；本轮未 build、未实机。
+
 ## 2026-12-19
 
 ### 角色与机制

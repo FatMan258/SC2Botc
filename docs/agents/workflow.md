@@ -12,7 +12,7 @@
 - 可提交素材：`assets/source/` 保存原图，`assets/game/` 保存自动注入地图的运行素材。
 - 仅本地素材：`data/local_assets/`。
 - 本地化字符串 `zhCN.SC2Data/LocalizedData/GameStrings.txt`（含加载屏文字 `LoadingScreen/Title`、`LoadingScreen/TextBody`）已从二进制包导出为独立可入库文件 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt`。日后改加载屏文字或地图名、PatchNote 等本地化内容，只改这份 txt，不要在 SC2 编辑器里直接改 `base/BOTC.SC2Map` 内部的同名成员——否则下次 build 会被这份 `assets/game/` 文件覆盖回去。
-- 加载屏进度条上方的提示语不在地图的 `MapInfo` 里，来自暴雪内置提示池：`Liberty.SC2Mod/Base.SC2Data/GameData/GameUIData.xml` 的 `CGameUI id="Dflt"` 登记了 60 条 `LoadingScreenHelp`（指向 `LoadingScreen/Help00..Help59`），加载屏每次随机抽一条。地图用 `assets/game/Base.SC2Data/GameData/GameUIData.xml` 覆盖该数组（当前只保留 `Help11` / `Help12` / `Help13` 三条），再用上面那份 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt` 覆盖这三条的中文文案；调整提示池改前者，改文案改后者，两者都由 build 注入，不要改 `base/BOTC.SC2Map`。
+- 加载屏进度条上方的提示语不在地图的 `MapInfo` 里，来自暴雪内置提示池：`Liberty.SC2Mod/Base.SC2Data/GameData/GameUIData.xml` 的 `CGameUI id="Dflt"` 登记了 60 条 `LoadingScreenHelp`（指向 `LoadingScreen/Help00..Help59`），`Swarm.SC2Mod` 再追加 `Help60..Help62`，加载屏每次从依赖链合并后的池里随机抽一条。地图用 `assets/game/Base.SC2Data/GameData/GameUIData.xml` 覆盖：**地图级 `<CGameUI>` 对数组是按 `index` 合并，不是整组替换**，只写 3 条不带 `index` 的条目时其余内置条目仍会保留。所以该文件显式占住 `index="0..2"`（`Help11` / `Help12` / `Help13`），并把 `index="3..64"` 逐条写成 `removed="1"`（覆盖 Liberty 的 60 条、Swarm 追加的 3 条并留余量），加载屏最终只剩三条。三条中文文案由上面那份 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt` 覆盖同名 key；调整提示池改前者，改文案改后者，两者都由 build 注入，不要改 `base/BOTC.SC2Map`。
 - 构建输出：由 `BOTC_BUILD_DIR` 指定，默认 `work/`。
 - 工具目录：仓库内的 `tools/`；完整说明见 [tools/README.md](../../tools/README.md)。
 - 脚本检查器：`tools/vendor/galaxy_checker`（galaxy-checker 0.1.0，GPL-3.0）；官方库精简集在 `tools/vendor/galaxy_libs/98370`，可用 `BOTC_GALAXY_LIBS` 覆盖。
