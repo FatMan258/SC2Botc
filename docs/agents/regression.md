@@ -118,12 +118,14 @@
 
 ### 小怪宝 × 提线木偶
 
-- 小怪宝局没有固定恶魔座位：`BOTC_MarionetteSeatAlign()` 的锚点必须是当前带宝者（`g_lmSeat`，其次 `BOTC_SeatOfRole(112)`，即带 134 的座位），不得再退回 `BOTC_SeatOfRole(111)`（堤丰之首）；普通局仍优先 `BOTC_FindDemon()`。
-- 首夜带宝者确认后（`BOTC_LmCarryApply()` 或说书人手动打 134 两条正式入局路径）由 `BOTC_LmMarionetteOnce()` 对齐一次，并把「谁是提线木偶」只发给当前带宝者；`g_marionetteAligned` 落地后，同一局第二夜起换带宝者不再重排、不再补发，`g_marionetteSent` 继续防重复。
-- 首夜第 19 位的 `BOTC_SendFirstNightMarionetteInfo()` 在小怪宝局没人可发（带宝者要到第 26 位才产生），不得因此给玩家发出任何信息，也不得把「本局没有可告知恶魔的提线木偶」误报给玩家；补发只进当前带宝者私聊。
-- 开局配板检测第 ⑦ 条在小怪宝局取不到锚点（开局前禁止打 134）时不得静默跳过：场上真有提线木偶时给说书人一条「带宝者确定后自动对齐」提示；普通局仍按真恶魔硬校验，不通过照样拦下正式开始。
-- 普通局行为不变：发牌末尾 `BOTC_MarionetteSync()` 仍按真恶魔换座；`BOTC_LmMarionetteOnce()` 因 `g_lmOn` 为假直接返回，不得影响发牌结果。
-- 换局 / 第二局：`BOTC_ResetGameVars()` 必须清 `g_marionetteAligned`，否则下一局首夜不会再对齐；提线木偶换座后 token 118、红鲱鱼与双方魔典仍按原逻辑刷新。
+- 只搬 token、不动座位：`BOTC_MarionetteSeatAlign()` 不再调用换座（`BOTC_MarionetteSwap` / `BOTC_MarionetteCanSwap` 已删除），玩家座位、`g_mark` 镜像行都不改，只把「是提线木偶」118 从原座位挪到接手者身上。
+- 锚点：普通局取 `BOTC_FindDemon()`；小怪宝局取当前带宝者（`g_lmSeat`，其次 `BOTC_SeatOfRole(112)`，即带 134 的座位），不得退回 `BOTC_SeatOfRole(111)`（堤丰之首）。
+- 接手者由 `BOTC_MarionetteTakerOk()` 判定：锚点环上先 `+1` 再 `-1` 找一名**善良**（镇民 / 外来者）活人，跳过已死座位与已带认知 token（8 / 49 / 70 / 97 / 118）的座位；两侧都没有时只私聊说书人「请手动把标记挪到恶魔邻座的善良玩家身上」，不搬。
+- 搬法：`BOTC_MarionetteMove()` 撤原座位 118、给接手者 118。接手者真身变 93、认知仍是他原来的善良角色（不另抽假身份）；原座位撤掉 118 后回退成镜像行上那个「不在场」善良角色，不会与场上重复。红鲱鱼重算，说书人魔典重绘，游戏中还要刷新两名当事人的本人魔典。
+- 时机：普通局在发牌结束（`BOTC_MarionetteSync()`）一次；小怪宝局在首夜带宝者确认后（`BOTC_LmCarryApply()` 或手动打 134 → `BOTC_LmMarionetteOnce()`）一次。两者共用 `g_marionetteAligned`，锚点还没出现时不计入；落地后换带宝者 / 角色变化都不再搬。
+- 告知：搬完之后才 `BOTC_SendMarionetteToDemons()`，带宝者看到的是新座位；`g_marionetteSent` 继续防重复，首夜第 19 位已发过就跳过。
+- 开局配板检测第 ⑦ 条：小怪宝局取不到锚点时不得静默，场上有提线木偶就给说书人「带宝者确定后自动处理」提示；普通局仍按真恶魔硬校验，不通过照样拦下正式开始（不再依赖换座）。
+- 换局 / 第二局：`BOTC_ResetGameVars()` 必须清 `g_marionetteAligned`，否则下一局不会再处理。
 
 ### 革命者
 

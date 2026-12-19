@@ -71251,8 +71251,9 @@ void BOTC_SendFirstNightMarionetteInfo () {
 }
 
 // 【小怪宝 × 提线木偶】（用户 2026-12-19）：小怪宝局没有固定恶魔座位，首夜第 19 位的提线信息
-//   没人可发（那时还没有带宝者）。改到带宝者确定之后再补一次：按带宝者对齐座位 + 把「谁是提线木偶」
-//   私聊给当前带宝者。只在首夜做一次（g_marionetteAligned），此后换带宝者不再重排。
+//   没人可发（那时还没有带宝者）。改到带宝者确定之后再补一次：把「是提线木偶」搬到带宝者邻座的
+//   善良玩家身上（座位不动），再把「谁是提线木偶」私聊给当前带宝者。只在首夜做一次
+//   （g_marionetteAligned，由 BOTC_MarionetteSeatAlign 落地），此后换带宝者不再搬。
 //   对照官方相克原文：「如果提线木偶本应初始在场，他们会在恶魔之后进场并与恶魔相邻。」
 void BOTC_LmMarionetteOnce () {
     if (g_marionetteAligned) {
@@ -71262,13 +71263,14 @@ void BOTC_LmMarionetteOnce () {
         return;                        // 还不是小怪宝局 / 带宝者还没定：等下一次确认携带者
     }
     if (g_nightNum > 1) {
-        return;                        // 只处理首夜；第二夜起不再重排
+        return;                        // 只处理首夜；第二夜起不再搬
     }
-    g_marionetteAligned = true;
     if (BOTC_SeatOfRole(93) < 2) {
-        return;                        // 本局没有提线木偶：不用对齐，也不用发「本局没有可告知的提线木偶」
+        g_marionetteAligned = true;
+        return;                        // 本局没有提线木偶：不用搬，也不用发「本局没有可告知的提线木偶」
     }
-    BOTC_MarionetteSeatAlign();
+    BOTC_MarionetteSeatAlign();        // 只搬 token：先搬，再发，保证告诉带宝者的是搬完之后的新座位
+    g_marionetteAligned = true;        // 没有可接手座位 / 锚点异常时也保证整局只处理一次
     // 小怪宝局的「恶魔」只有带宝者（真身被 134 覆盖成 112），所以这里只会发给他一个人；
     // 首夜第 19 位若已经发过，BOTC_SendMarionetteToDemons 会按 g_marionetteSent 直接跳过。
     BOTC_SendMarionetteToDemons();
@@ -112228,7 +112230,7 @@ int BOTC_MarionetteFakeRole (int self) {
     return -1;
 }
 
-bool BOTC_MarionetteCanSwap (int q) {
+bool BOTC_MarionetteTakerOk (int q) {
     int rt;
     if (q < 2 || q > 13) {
         return false;
@@ -112236,15 +112238,15 @@ bool BOTC_MarionetteCanSwap (int q) {
     if (!g_seatOn[q]) {
         return false;
     }
+    if (BOTC_SeatDead(q)) {
+        return false;                               // 已死座位不接手（复活当晚仍按存活处理，交给 BOTC_SeatDead 判断）
+    }
     rt = BOTC_SeatTrueRole(q);
-    // 【堤丰之首局与爪牙互换】（用户 2026-11-18）：堤丰之首要求全部邪恶连续相邻、恶魔坐正中，
-    //   恶魔两侧本来就是爪牙。提线木偶若没挨着恶魔，必须允许和那一侧的爪牙互换，
-    //   否则会一直卡在「没有善良邻居可换」→ 提线木偶永远坐不到恶魔邻座。
-    if (BOTC_RoleTeam(rt) != 0 && BOTC_RoleTeam(rt) != 1 && BOTC_RoleTeam(rt) != 2) {
-        return false;
+    if (BOTC_RoleTeam(rt) != 0 && BOTC_RoleTeam(rt) != 1) {
+        return false;                               // 只让善良（镇民 / 外来者）接手：他本来就以为自己是个好人
     }
     if (g_tokOn[(((g_teller * 14) + q) * 256) + 8]) {
-        return false;
+        return false;                               // 已带认知 token 的座位不叠第二层认知
     }
     if (g_tokOn[(((g_teller * 14) + q) * 256) + 49]) {
         return false;
@@ -112256,36 +112258,27 @@ bool BOTC_MarionetteCanSwap (int q) {
         return false;
     }
     if (g_tokOn[(((g_teller * 14) + q) * 256) + 118]) {
-        return false;                               // 【认知覆盖】（用户 2026-10-16）：已经是提线木偶的不换
-    }
-    if (g_tokOn[(((g_teller * 14) + q) * 256) + 140]) {
-        return false;                               // 【认知覆盖】（用户 2026-10-16）：悟道者（真身 118）不换 —— 换了会留下「是悟道者」140 又挂上「是提线木偶」118
+        return false;                               // 已经是提线木偶
     }
     return true;
 }
 
-void BOTC_MarionetteSwap (int a, int b) {
+// 【提线木偶只搬 token】（用户 2026-12-19）：座位一个人都不动，只把「是提线木偶」118 挪到接手者身上。
+//   接手者：真身被 118 覆盖成 93，认知仍是自己原来那个善良角色（不另抽假身份）；
+//   原座位：118 撤掉后真身自然回退成镜像行上那个善良角色（当初抽的「不在场」角色，不会和场上重复）。
+void BOTC_MarionetteMove (int from, int to) {
     int i;
-    int ra;
-    int rb;
-    ra = g_mark[(g_teller * 14) + a] - 1;
-    rb = g_mark[(g_teller * 14) + b] - 1;
-    g_tokOn[(((g_teller * 14) + a) * 256) + 118] = false;
-    BOTC_SetSeatRole(g_teller, a, rb);
-    BOTC_SetSeatRole(g_who[a], a, rb);
-    BOTC_SetSeatRole(g_teller, b, ra);
-    BOTC_SetSeatRole(g_who[b], b, ra);
-    g_tokOn[(((g_teller * 14) + b) * 256) + 118] = true;
+    g_tokOn[(((g_teller * 14) + from) * 256) + 118] = false;
+    g_tokOn[(((g_teller * 14) + to) * 256) + 118] = true;
     for (i = 2; i <= 13; i += 1) {
         g_tokOn[(((g_teller * 14) + i) * 256) + 6] = false;
     }
     BOTC_PickRedHerring();
     BOTC_GrimRender(g_teller);
-    // 【本人魔典同步】（用户 2026-11-05）：提线木偶换身份发生在游戏中途时，
-    //   两个被交换的玩家也要刷新自己那份魔典，不能只刷说书人那一份。
+    // 【本人魔典同步】（用户 2026-11-05）：中途搬 token 时两个玩家各自的魔典也要刷新。
     if (g_started) {
-        BOTC_GrimRender(g_who[a]);
-        BOTC_GrimRender(g_who[b]);
+        BOTC_GrimRender(g_who[from]);
+        BOTC_GrimRender(g_who[to]);
     }
 }
 
@@ -112317,14 +112310,19 @@ void BOTC_MarionetteRoleSync () {
     }
 }
 
-// 【提线木偶邻座】（用户 2026-11-12）：只做换座位，不改假身份。
-//   普通局与恶魔邻座；小怪宝局没有真恶魔，把小怪宝本人当恶魔锚点。
+// 【提线木偶邻座】（用户 2026-11-12；2026-12-19 改为只搬 token、不动座位）
+//   普通局与真恶魔相邻；小怪宝局没有真恶魔，以带宝者为锚点。
+//   整局只处理一次（g_marionetteAligned）：普通局在发牌结束时、小怪宝局在首夜带宝者确定后，
+//   之后换带宝者或角色变化都不再搬。锚点还没出现时不算处理过（小怪宝首夜之前那次直接返回）。
 void BOTC_MarionetteSeatAlign () {
     int i;
     int dm;
     int mq;
     int nb;
     int cand;
+    if (g_marionetteAligned) {
+        return;
+    }
     mq = 0;
     for (i = 2; i <= 13; i += 1) {
         if (!g_seatOn[i]) {
@@ -112338,33 +112336,40 @@ void BOTC_MarionetteSeatAlign () {
         }
     }
     if (mq < 2) {
-        return;
+        return;                        // 本局没有提线木偶：不算处理过，说书人之后真改了身份再来一次
     }
     dm = BOTC_FindDemon();
     if (dm < 2 && g_lmOn && g_lmSeat >= 2) {
-        dm = g_lmSeat;                        // 小怪宝局：照看人就是恶魔锚点
+        dm = g_lmSeat;                 // 小怪宝局：照看人就是恶魔锚点
     }
     if (dm < 2) {
-        dm = BOTC_SeatOfRole(112);            // 小怪宝局：没有真恶魔，带宝者（134 覆盖成 112）就是恶魔锚点
+        dm = BOTC_SeatOfRole(112);     // 小怪宝局：没有真恶魔，带宝者（134 覆盖成 112）就是恶魔锚点
+    }
+    if (dm < 2) {
+        return;                        // 锚点还没出现（小怪宝首夜带宝者之前）：等确定后再来
+    }
+    g_marionetteAligned = true;        // 整局只搬一次
+    if (BOTC_RingDist(mq, dm) <= 1) {
+        BOTC_PmStore(g_teller, "【提线木偶】" + BOTC_NameStr(mq) + " 已经与恶魔相邻，以为自己是「" + g_roleName[g_mark[(g_teller * 14) + mq] - 1] + "」。");
+        return;
     }
     cand = 0;
-    if (dm >= 2 && BOTC_RingDist(mq, dm) > 1) {
-        nb = BOTC_RingNext(dm, 1);
-        if (BOTC_MarionetteCanSwap(nb)) {
+    nb = BOTC_RingNext(dm, 1);
+    if (BOTC_MarionetteTakerOk(nb)) {
+        cand = nb;
+    }
+    if (cand < 2) {
+        nb = BOTC_RingNext(dm, -1);
+        if (BOTC_MarionetteTakerOk(nb)) {
             cand = nb;
         }
-        if (cand < 2) {
-            nb = BOTC_RingNext(dm, -1);
-            if (BOTC_MarionetteCanSwap(nb)) {
-                cand = nb;
-            }
-        }
-        if (cand >= 2) {
-            BOTC_MarionetteSwap(mq, cand);
-            mq = cand;
-        }
     }
-    BOTC_PmStore(g_teller, "【提线木偶】" + BOTC_NameStr(mq) + " 以为自己是「" + g_roleName[g_mark[(g_teller * 14) + mq] - 1] + "」。");
+    if (cand < 2) {
+        BOTC_PmStore(g_teller, "【提线木偶】" + BOTC_NameStr(mq) + " 不在恶魔相邻位，且恶魔两侧没有可接手的善良玩家（已排除已死 / 已带认知 token 的座位），请手动把「是提线木偶」标记挪到恶魔邻座的善良玩家身上。");
+        return;
+    }
+    BOTC_MarionetteMove(mq, cand);
+    BOTC_PmStore(g_teller, "【提线木偶】「是提线木偶」已由 " + BOTC_NameStr(mq) + " 挪到 " + BOTC_NameStr(cand) + "，座位不变；他以为自己是「" + g_roleName[g_mark[(g_teller * 14) + cand] - 1] + "」。");
 }
 
 void BOTC_MarionetteSync () {
