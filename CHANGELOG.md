@@ -11,6 +11,9 @@
 - 【小怪宝照看者告知】新增 `tools/tests/test_lm_carry_notice.py`（10 条）：开局前打 134 被拒且没有 token 变化、没有玩家侧消息；局中切回选板页同样被拒并只提示说书人；进局后正常打上并私聊本人；`BOTC_LmCarryNotice()` 的开关判定与文案一致性；入殓师、舞蛇人、召唤师三条接手路径各调用一次。本轮未 build、未实机。
 - 【文档 · 大厅侧配置清单】新增 [docs/agents/lobby-config.md](docs/agents/lobby-config.md)：按 `Map → 游戏变体` / `Map → 玩家属性` 两条编辑器路径，列出 `Access`（Unlocked / Locked / Hidden）三值含义，并把玩家侧（每个玩家行的 `Handicap` / `Color` / `Race` 设 `Hidden`，或把 `Color`、`Race` 定死）与游戏属性（`Game Duration` / `Locked Alliances` / `Game Privacy` 设 `Hidden`，游戏速度与延迟同页）逐项写成可勾选清单；模式与队伍没有 `Access`，只保留「真人说书」变体和「说书人 / 玩家」一套布局，并锁定结盟。文中写明队伍 1 的语义不能改（`BOTC_TeamTellerSeat()` 取队伍 1 在座真人中玩家号最小者作说书人，只在 `BOTC_InitMode` 调用一次），这些项不由 `tools/build_map.py` 接管，编辑器改完须另存新基础图再 `inspect` / `build`；`docs/agents/workflow.md` 第 3.3 节增加一条指向本文档。
 
+### 测试与文档
+- 【文档 · 三份历史方案稿并入与状态订正】把三份只读调查稿原样并入 `docs/agents/`，正文不改，只在顶部各加一段状态说明：[bank-integrity-plan.md](docs/agents/bank-integrity-plan.md)（Bank 篡改防护分期；P0 本地完整性已落地——`acct` 段、`BOTC_AcctSeal()` / `BOTC_AcctCheck()` / `BOTC_AcctAuditPush()`、`BOTC_TrustStat*` 与 `tools/bank_audit.py`，P1 服务端账本与购买回执、P2 服务端聚合仍未做）、[shop-intro-broadcast-plan.md](docs/agents/shop-intro-broadcast-plan.md)（积分商城【入场播报】已实现——`BOTC_ShopBuyIntro()` / `BOTC_ShopHasIntro()` / `BOTC_ShopIntroText()` / `BOTC_ShopIntroCheck()` / `BOTC_ShopIntroAnnounce()` / `BOTC_ShopIntroTick()`，5000 积分买断、说书人同价同权，与方案不一致处按代码订正）、[image-asset-audit.md](docs/agents/image-asset-audit.md)（2026-12-18 图片审计快照；179–181 角色图与 `botc_tk174.dds` 此后已补齐、`botc_night179..181.dds` 仍缺、130 规格已重做、孤儿素材已清理）。`docs/agents/workflow.md` 第 7 节补三条链接。只改文档，未动脚本，未 build、未实机。
+
 ## 2026-12-18
 
 ### 角色与机制

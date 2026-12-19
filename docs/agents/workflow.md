@@ -184,4 +184,8 @@ rg -n -F -m 20 'BOTC_函数名' scripts\BOTC.galaxy
 - 详细长期规则维护在 `docs/agents/`，不要把单次事故过程、临时任务状态或大段函数清单重新堆回 AGENTS.md。
 - 工具入口、正式路径、依赖结构、角色 DSL、座位/会话规则或函数导航改变时，必须同步对应专题文档。
 - 历史设计只作参考；当前行为以正式脚本、工具测试和游戏实测为准。
+- 历史方案稿与审计稿（正文为当时快照，顶部各有状态说明，现状以脚本与实测为准）：
+  [bank-integrity-plan.md](bank-integrity-plan.md)（Bank 篡改防护分期，P0 已落地）、
+  [shop-intro-broadcast-plan.md](shop-intro-broadcast-plan.md)（积分商城【入场播报】，已实现）、
+  [image-asset-audit.md](image-asset-audit.md)（2026-12-18 图片资源审计）。
 - 新增或移动文档后，检查相对 Markdown 链接有效；导航函数必须能在 `scripts/BOTC.galaxy` 中找到定义或声明。
