@@ -1,13 +1,14 @@
-"""小怪宝 × 提线木偶：首夜带宝者确认后对齐一次 + 补发「谁是提线木偶」。
+"""小怪宝 × 提线木偶：只搬 token、不动座位。
 
-用户口径（2026-12-19）：
-  · 小怪宝局没有固定恶魔座位，「与恶魔邻座」以当前带宝者为锚点；
-    首夜第 19 位的提线信息没人可发时，留到带宝者确认后补发。
-  · 只在首夜、只做一次：`g_marionetteAligned` 落地后，后续换带宝者不再重排、不再重复发送。
-  · 普通局（有真恶魔）行为不变，仍由 `BOTC_MarionetteSync()` 在发牌末尾对齐。
+用户口径（2026-12-19 第二次调整）：
+  · 玩家座位一个人都不动：把「是提线木偶」118 从原座位挪到恶魔 / 带宝者邻座的一个善良玩家身上。
+  · 接手者真身被 118 覆盖成 93，认知仍是自己原来那个善良角色（不另抽假身份）；
+    原座位撤掉 118 后，真身自然回退成镜像行上那个「不在场」的善良角色。
+  · 整局只搬一次（`g_marionetteAligned`）：普通局在发牌结束时、小怪宝局在首夜带宝者确认后；
+    之后换带宝者或角色变化都不再搬。搬完再发「谁是提线木偶」，所以带宝者看到的是新座位。
 
-行为用例在 galaxy_lite 里执行脚本的真实代码块（注释按原样屏蔽），接线断言锁定两条
-正式入局路径（`BOTC_LmCarryApply()` / 说书人手动打 134）都调用同一个函数。
+行为用例在 galaxy_lite 里执行脚本的真实代码块（注释按原样屏蔽），接线断言锁定两条正式
+入局路径（`BOTC_LmCarryApply()` / 说书人手动打 134）、112 锚点与「不再换座」。
 """
 
 import re
@@ -21,13 +22,16 @@ sys.path.insert(0, str(TOOL_ROOT))
 sys.path.insert(0, str(TOOL_ROOT / "tests"))
 
 from galaxy_check import mask_galaxy_comments_and_strings, matching_brace
-from galaxy_lite import run_function_body
+from galaxy_lite import Array, run_function_body
 
 SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
 
 TOKEN_134_COND = (
     "if (ob == g_teller && t == 134 && g_tokOn[((((g_teller * 14) + seat) * 256) + t)])"
 )
+
+TELLER = 2
+SEATS = range(2, 14)
 
 
 def function_body(text: str, clean: str, name: str) -> str:
@@ -70,6 +74,31 @@ class _Recorder:
     def __call__(self, *args):
         self.calls.append(args)
 
+    @property
+    def count(self) -> int:
+        return len(self.calls)
+
+
+def _seats() -> Array:
+    arr = Array(14, "g_seatOn")
+    for seat in SEATS:
+        arr.set(seat, True)
+    return arr
+
+
+def _tokens(size: int = 12000) -> Array:
+    return Array(size, "g_tokOn")
+
+
+def ring_dist(a: int, b: int) -> int:
+    n = 12
+    d = abs(a - b) % n
+    return 0 if a == b else min(d, n - d)
+
+
+def ring_next(seat: int, step: int) -> int:
+    return 2 + ((seat - 2 + step) % 12)
+
 
 class LmMarionetteOnceBehaviourTests(unittest.TestCase):
     """`BOTC_LmMarionetteOnce()` 的开关、次数与调用顺序。"""
@@ -107,8 +136,8 @@ class LmMarionetteOnceBehaviourTests(unittest.TestCase):
     def test_first_night_carrier_aligns_once_and_notifies_once(self) -> None:
         scope, align, send = self.run_once(lm_seat=9, night=1, marionette_seat=4)
         self.assertTrue(scope["g_marionetteAligned"])
-        self.assertEqual(len(align.calls), 1)
-        self.assertEqual(len(send.calls), 1)
+        self.assertEqual(align.count, 1)
+        self.assertEqual(send.count, 1)
 
     def test_second_carrier_same_game_does_not_realign_or_resend(self) -> None:
         scope, align, send = self.run_once(aligned=True, lm_seat=11)
@@ -140,15 +169,241 @@ class LmMarionetteOnceBehaviourTests(unittest.TestCase):
         self.assertEqual(align.calls, [])
         self.assertEqual(send.calls, [])
 
-    def test_align_runs_before_notifying_the_carrier(self) -> None:
+    def test_token_move_runs_before_notifying_the_carrier(self) -> None:
         body = self.clean
         start = body.index("BOTC_MarionetteSeatAlign();")
         send = body.index("BOTC_SendMarionetteToDemons();", start)
         self.assertLess(start, send)
 
 
+class MarionetteTokenMoveTests(unittest.TestCase):
+    """`BOTC_MarionetteSeatAlign()`：只搬 118，座位不动。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = SCRIPT.read_bytes().decode("utf-8-sig")
+        cls.clean = mask_galaxy_comments_and_strings(cls.text)
+        cls.align = executable(function_body(cls.text, cls.clean, "BOTC_MarionetteSeatAlign"))
+
+    def run_align(
+        self,
+        marionette: int = 5,
+        demon: int = 9,
+        lm_on: bool = False,
+        lm_seat: int = 0,
+        anchor_112: int = 0,
+        taker_ok=(10,),
+        aligned: bool = False,
+    ):
+        moved = _Recorder()
+        pm = _Recorder()
+        taker_checks = _Recorder()
+        seat_on = _seats()
+        mark = Array(64, "g_mark")
+        for seat in SEATS:
+            mark.set((TELLER * 14) + seat, 61)      # 魔典镜像行：61 = 角色 60
+        role_name = Array(180, "g_roleName")
+        scope = {
+            "g_marionetteAligned": aligned,
+            "g_seatOn": seat_on,
+            "g_teller": TELLER,
+            "g_mark": mark,
+            "g_roleName": role_name,
+            "g_lmOn": lm_on,
+            "g_lmSeat": lm_seat,
+        }
+
+        def check_taker(seat):
+            taker_checks(seat)
+            return seat in taker_ok
+
+        funcs = {
+            "BOTC_IsMarionette": lambda q: q == marionette,
+            "BOTC_FindDemon": lambda: demon,
+            "BOTC_SeatOfRole": lambda role: anchor_112 if role == 112 else 0,
+            "BOTC_RingDist": ring_dist,
+            "BOTC_RingNext": ring_next,
+            "BOTC_MarionetteTakerOk": check_taker,
+            "BOTC_MarionetteMove": moved,
+            "BOTC_PmStore": pm,
+            "BOTC_NameStr": lambda q: 0,
+        }
+        run_function_body(self.align, scope, funcs)
+        return scope, moved, pm, taker_checks
+
+    def test_moves_token_to_positive_neighbour_once(self) -> None:
+        scope, moved, pm, _ = self.run_align(marionette=5, demon=9, taker_ok=(10,))
+        self.assertEqual(moved.calls, [(5, 10)])
+        self.assertTrue(scope["g_marionetteAligned"])
+        self.assertEqual(pm.count, 1)
+
+    def test_prefers_positive_neighbour_over_negative(self) -> None:
+        _, moved, _, _ = self.run_align(marionette=5, demon=9, taker_ok=(10, 8))
+        self.assertEqual(moved.calls, [(5, 10)])
+
+    def test_falls_back_to_negative_neighbour(self) -> None:
+        _, moved, _, _ = self.run_align(marionette=5, demon=9, taker_ok=(8,))
+        self.assertEqual(moved.calls, [(5, 8)])
+
+    def test_already_adjacent_does_nothing(self) -> None:
+        scope, moved, pm, checks = self.run_align(marionette=10, demon=9)
+        self.assertEqual(moved.calls, [])
+        self.assertEqual(checks.calls, [])
+        self.assertTrue(scope["g_marionetteAligned"])
+        self.assertEqual(pm.count, 1)            # 只提示「已经与恶魔相邻」
+        self.assertIn(0, pm.calls[0])
+
+    def test_no_good_neighbour_only_tells_the_storyteller(self) -> None:
+        scope, moved, pm, checks = self.run_align(marionette=5, demon=9, taker_ok=())
+        self.assertEqual(moved.calls, [])
+        self.assertEqual(checks.calls, [(10,), (8,)])
+        self.assertTrue(scope["g_marionetteAligned"])
+        self.assertEqual(pm.count, 1)
+
+    def test_second_call_never_moves_again(self) -> None:
+        scope, moved, _, _ = self.run_align(marionette=5, demon=9, taker_ok=(10,))
+        self.assertEqual(moved.count, 1)
+        # 同一局第二次（换了带宝者 / 角色变化）：标记已落地，直接返回
+        scope2, moved2, pm2, checks2 = self.run_align(
+            marionette=5, demon=7, taker_ok=(6,), aligned=scope["g_marionetteAligned"]
+        )
+        self.assertEqual(moved2.calls, [])
+        self.assertEqual(pm2.calls, [])
+        self.assertEqual(checks2.calls, [])
+
+    def test_lil_monsta_uses_carrier_as_anchor(self) -> None:
+        _, moved, _, _ = self.run_align(
+            marionette=5, demon=0, lm_on=True, lm_seat=9, taker_ok=(10,)
+        )
+        self.assertEqual(moved.calls, [(5, 10)])
+
+    def test_unknown_anchor_does_not_burn_the_once_flag(self) -> None:
+        scope, moved, _, _ = self.run_align(marionette=5, demon=0, lm_on=False, anchor_112=0)
+        self.assertEqual(moved.calls, [])
+        self.assertFalse(scope["g_marionetteAligned"])   # 小怪宝首夜带宝者之前那次不算处理过
+
+    def test_without_marionette_nothing_happens(self) -> None:
+        scope, moved, pm, _ = self.run_align(marionette=0, demon=9)
+        self.assertEqual(moved.calls, [])
+        self.assertEqual(pm.calls, [])
+        self.assertFalse(scope["g_marionetteAligned"])
+
+
+class MarionetteTakerTests(unittest.TestCase):
+    """`BOTC_MarionetteTakerOk()`：只让恶魔邻座的善良活人接手。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = SCRIPT.read_bytes().decode("utf-8-sig")
+        cls.clean = mask_galaxy_comments_and_strings(cls.text)
+        cls.body = executable(function_body(cls.text, cls.clean, "BOTC_MarionetteTakerOk"))
+
+    def check(self, seat: int = 10, role: int = 60, team: int = 0, dead: bool = False, tokens=()):
+        toks = _tokens()
+        for tok in tokens:
+            toks.set((((TELLER * 14) + seat) * 256) + tok, True)
+        scope = {"g_seatOn": _seats(), "g_teller": TELLER, "g_tokOn": toks, "q": seat}
+        funcs = {
+            "BOTC_SeatDead": lambda q: dead,
+            "BOTC_SeatTrueRole": lambda q: role,
+            "BOTC_RoleTeam": lambda r: team,
+        }
+        return bool(run_function_body(self.body, scope, funcs))
+
+    def test_townsfolk_and_outsider_can_take_it(self) -> None:
+        self.assertTrue(self.check(team=0))
+        self.assertTrue(self.check(team=1))
+
+    def test_minion_demon_and_traveller_cannot(self) -> None:
+        self.assertFalse(self.check(team=2))
+        self.assertFalse(self.check(team=3))
+
+    def test_dead_or_off_seat_cannot(self) -> None:
+        self.assertFalse(self.check(dead=True))
+        toks = _tokens()
+        seat_on = _seats()
+        seat_on.set(10, False)                   # 该座位没开
+        scope = {"g_seatOn": seat_on, "g_teller": TELLER, "g_tokOn": toks, "q": 10}
+        funcs = {
+            "BOTC_SeatDead": lambda q: False,
+            "BOTC_SeatTrueRole": lambda q: 60,
+            "BOTC_RoleTeam": lambda r: 0,
+        }
+        self.assertFalse(bool(run_function_body(self.body, scope, funcs)))
+
+    def test_cognition_tokens_block_the_taker(self) -> None:
+        for tok in (8, 49, 70, 97, 118):
+            with self.subTest(token=tok):
+                self.assertFalse(self.check(tokens=(tok,)))
+
+
+class MarionetteMoveTokenTests(unittest.TestCase):
+    """`BOTC_MarionetteMove()`：118 换人，魔典镜像行不动。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = SCRIPT.read_bytes().decode("utf-8-sig")
+        cls.clean = mask_galaxy_comments_and_strings(cls.text)
+        cls.body = executable(function_body(cls.text, cls.clean, "BOTC_MarionetteMove"))
+
+    def run_move(self, from_seat: int = 5, to_seat: int = 10, started: bool = False):
+        toks = _tokens()
+        toks.set((((TELLER * 14) + from_seat) * 256) + 118, True)
+        toks.set((((TELLER * 14) + 7) * 256) + 6, True)     # 旧红鲱鱼
+        mark = Array(64, "g_mark")
+        for seat in SEATS:
+            mark.set((TELLER * 14) + seat, 61)              # 每人镜像行 61 = 角色 60
+        mark.set((TELLER * 14) + from_seat, 61)             # 原座位：抽到的「不在场」善良角色 60
+        mark.set((TELLER * 14) + to_seat, 47)               # 接手者：本来就是善良角色 46
+        who = Array(14, "g_who")
+        for seat in SEATS:
+            who.set(seat, seat + 10)
+        scope = {
+            "g_tokOn": toks,
+            "g_teller": TELLER,
+            "g_started": started,
+            "g_who": who,
+            "g_mark": mark,
+            "from": from_seat,
+            "to": to_seat,
+        }
+        red = _Recorder()
+        grim = _Recorder()
+        funcs = {"BOTC_PickRedHerring": red, "BOTC_GrimRender": grim}
+        run_function_body(self.body, scope, funcs)
+
+        def true_role(seat):
+            if toks.get((((TELLER * 14) + seat) * 256) + 118):
+                return 93
+            return mark.get((TELLER * 14) + seat) - 1
+
+        return scope, toks, mark, red, grim, true_role
+
+    def test_token_moves_and_both_true_roles_flip(self) -> None:
+        _, toks, _, _, _, true_role = self.run_move()
+        self.assertFalse(toks.get((((TELLER * 14) + 5) * 256) + 118))
+        self.assertTrue(toks.get((((TELLER * 14) + 10) * 256) + 118))
+        self.assertEqual(true_role(10), 93)      # 接手者真身变提线木偶
+        self.assertEqual(true_role(5), 60)       # 原座位回退成那个「不在场」善良角色
+
+    def test_cognition_rows_are_untouched(self) -> None:
+        _, _, mark, _, _, _ = self.run_move()
+        self.assertEqual(mark.get((TELLER * 14) + 10), 47)   # 接手者认知不变（角色 46）
+        self.assertEqual(mark.get((TELLER * 14) + 5), 61)    # 原座位镜像行也没被改写
+
+    def test_red_herring_is_recomputed_and_grim_rerendered(self) -> None:
+        _, toks, _, red, grim, _ = self.run_move()
+        self.assertFalse(toks.get((((TELLER * 14) + 7) * 256) + 6))
+        self.assertEqual(red.count, 1)
+        self.assertEqual(grim.calls, [(TELLER,)])
+
+    def test_player_grims_refresh_mid_game(self) -> None:
+        _, _, _, _, grim, _ = self.run_move(started=True)
+        self.assertEqual(grim.count, 3)          # 说书人 + 两个玩家各一次
+
+
 class LmMarionetteJinxWiringTests(unittest.TestCase):
-    """接线：两条正式入局路径、112 锚点、重置点与配板检测的不静默提示。"""
+    """接线：两条正式入局路径、112 锚点、重置点、不静默提示与「不再换座」。"""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -176,6 +431,19 @@ class LmMarionetteJinxWiringTests(unittest.TestCase):
         # 普通局仍优先用真恶魔，其次才退回带宝者
         self.assertLess(body.index("BOTC_FindDemon()"), body.index("BOTC_SeatOfRole(112)"))
         self.assertLess(body.index("g_lmSeat"), body.index("BOTC_SeatOfRole(112)"))
+
+    def test_no_role_swap_any_more(self) -> None:
+        for name in ("BOTC_MarionetteSeatAlign", "BOTC_LmMarionetteOnce"):
+            body = self.body(name)
+            self.assertNotIn("BOTC_MarionetteSwap", body)
+            self.assertNotIn("BOTC_MarionetteCanSwap", body)
+        self.assertNotIn("BOTC_MarionetteSwap", self.clean)
+        self.assertNotIn("BOTC_MarionetteCanSwap", self.clean)
+
+    def test_alignment_is_token_move(self) -> None:
+        body = self.body("BOTC_MarionetteSeatAlign")
+        self.assertIn("BOTC_MarionetteMove(mq, cand);", body)
+        self.assertIn("BOTC_MarionetteTakerOk(nb)", body)
 
     def test_aligned_flag_is_reset_between_games(self) -> None:
         self.assertIn("bool        g_marionetteAligned;", self.clean)
