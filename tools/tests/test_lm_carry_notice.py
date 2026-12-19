@@ -135,10 +135,13 @@ class LilMonstaCarryNoticeBehaviourTests(unittest.TestCase):
     def run_apply(self, seat: int = 7):
         sends = _Recorder()
         state_syncs = _Recorder()
+        marionette = _Recorder()
         scope = {"g_lmOn": False, "g_lmSeat": 0, "seat": seat}
         funcs = {
             "BOTC_InfoSend": sends,
             "BOTC_SeatStateSync": state_syncs,
+            # 【小怪宝 × 提线木偶】（2026-12-19）：确认携带者后按带宝者对齐一次（另见 test_lm_marionette_jinx）
+            "BOTC_LmMarionetteOnce": marionette,
         }
         run_function_body(self.apply_block, scope, funcs)
         return scope, sends, state_syncs
