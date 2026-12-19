@@ -7,6 +7,7 @@
 - 点击分发：`BOTC_Click_Func()` / `BOTC_ClickDo()`。
 - 聊天分发：`BOTC_Chat_Func()` / `BOTC_ChatDo()`。
 - 系统信息格式：`BOTC_SysNormalize()` / `BOTC_SysNormalizeCat()` / `BOTC_SysSubText()` / `BOTC_PubAnnounce()` / `BOTC_PmStore()` / `BOTC_Notice()`。
+- 玩家情报：`BOTC_InfoSend()`（统一发送 + 可选说书人回执）、`BOTC_InfoRoleLine()`、`BOTC_InfoSeatLine()`、`BOTC_InfoSeatRoleLine()`、`BOTC_InfoNumLine()`、`BOTC_TellAlignChange()`、`BOTC_ChangeRoleMsg()`。
 - UI 创建：各界面的 Build 前缀函数，例如 `BOTC_BuildSeatList()`。
 - 座位：`BOTC_PosOf()`、`BOTC_BuildSeatList()`、`BOTC_AfterSeatChange()`。
 - 中途退出 / 说书人退出：`BOTC_LeftCheck()`、`BOTC_TellerLeftHandover()`、`BOTC_ClearLeftSeats()`。
@@ -15,8 +16,10 @@
 - 板子：`BOTC_BoardOpen()`、`BOTC_BoardRender()`、`BOTC_BoardPick()`、`BOTC_BoardFinish()`、`BOTC_BoardSwitch()`。
 - 自定义板：`BOTC_CustomOpenSlot()`、`BOTC_CustomSection()`、`BOTC_CustomSaveBank()`、`BOTC_CustomLoadBank()`、`BOTC_CustomBankApply()`。
 - 私货商人：`BOTC_BootleggerCapture()`、`BOTC_BootleggerEditRefresh()`、`BOTC_BootleggerEffectiveText()`、`BOTC_BootleggerSyncText()`、`BOTC_BootleggerAnnounce()`。
+- 积分商店：`BOTC_BuildShop()`、`BOTC_ShopRender()`、`BOTC_ShopBuyColor()`、`BOTC_ShopHasColor()`、`BOTC_ShopBuyIntro()`、`BOTC_ShopHasIntro()`、`BOTC_ShopIntroText()`、`BOTC_ShopIntroCheck()`、`BOTC_ShopIntroSave()`、`BOTC_ShopIntroPreview()`、`BOTC_ShopIntroClear()`、`BOTC_ShopIntroTick()`。
 - 发牌：`BOTC_Deal()`、`BOTC_ConfirmDeal()`、`BOTC_RsOpen()`、`BOTC_RsRender()`、`BOTC_RsApply()`、`BOTC_ResetGameVars()`。
 - 魔典和技能：`BOTC_GrimRender()`、`BOTC_GrimRelayout()`、`BOTC_PickOpen()`、`BOTC_PickChoose()`、`BOTC_PickFilter()`、`BOTC_SkillOpen()`、`BOTC_SkillRender()`、`BOTC_SkillConfirm()`、`BOTC_SkillBtnRender()`。
+- 局内测试模式：`BOTC_TestSoloAvailable()`、`BOTC_TestModeToggle()`、`BOTC_TestProxyArm()`、`BOTC_TestSeatSink()`、`BOTC_InfoSeat()`、`BOTC_SeatGroup()`、`BOTC_SeatPid()`。
 - 声称和 token：`BOTC_DeclareOpen()`、`BOTC_DeclareRender()`、`BOTC_DeclareClick()`、`BOTC_TokOpen()`、`BOTC_TokRender()`、`BOTC_TokHidden()`、`BOTC_TokToggleAt()`。
 - 私聊：`BOTC_RequestChat()`、`BOTC_RequestJoinSess()`、`BOTC_RequestJoin()`、`BOTC_CreateSess()`、`BOTC_JoinSess()`、`BOTC_Leave()`、`BOTC_SessRepair()`。
 - 私聊加入两阶段：`BOTC_RequestJoinSessTo()`、`BOTC_JoinAskClearPlayer()`、`BOTC_JoinMemberYes()`、`BOTC_JoinMemberNo()`、`BOTC_JoinAskOwner()`、`BOTC_JoinVoid()`。
@@ -26,5 +29,7 @@
 - 书生：`BOTC_PedantWakeSeat()`、`BOTC_PedantOpen()`、`BOTC_PedantResolve()`、`BOTC_PedantDawnClear()`。
 - 狐媚娘：`BOTC_VixenChoose()`、`BOTC_VixenSync()`、`BOTC_VixenExecPending()`、`BOTC_VixenNightStep()`、`BOTC_VixenClear()`。
 - 饕餮：`BOTC_BuildTaotie()`、`BOTC_TaotieOpen()`、`BOTC_TaotieToggle()`、`BOTC_TaotieSubmit()`、`BOTC_TaotieNone()`、`BOTC_TaotieClear()`。
-- 提名：`BOTC_NomOpen()`、`BOTC_NomClose()`、`BOTC_NomPick()`、`BOTC_NomTally()`、`BOTC_NomFreeFunc()`、`BOTC_NomSelfFunc()`、`BOTC_PhaseSet()`。
+- 提名：`BOTC_NomOpen()`、`BOTC_NomClose()`、`BOTC_NomPick()`、`BOTC_NomTally()`、`BOTC_NomFreeFunc()`、`BOTC_NomSelfFunc()`、`BOTC_NomFullNotice()`、`BOTC_PhaseSet()`。
 - 存档：`BOTC_BankInit()`、`BOTC_MyBank()`、`BOTC_BankEnsure()`、`BOTC_StatsSnapTake()`、`BOTC_StatsRecord()`、`BOTC_StatsRender()`、`BOTC_StatsSaveTick()`、`BOTC_StatsSaveFlush()`。
+- 存档完整性（P0 `acct` 段）：`BOTC_AcctSeal()`、`BOTC_AcctCheck()`、`BOTC_AcctHash()`、`BOTC_AcctDigest()`、`BOTC_AcctKeyInt()`、`BOTC_AcctAuditPush()`、`BOTC_AcctNoteFlush()`；离线审计用 `python tools/bank_audit.py <存档>`。
+- 场次幂等与可信门控（P2 本地部分）：`BOTC_MatchNewId()`、`BOTC_MatchSeen()`、`BOTC_MatchAppend()`、`BOTC_AcctTrusted()`、`BOTC_TrustStat()`、`BOTC_TrustStatOf()`；判定读点必须走后三个 helper。

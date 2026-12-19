@@ -18,7 +18,7 @@
 
 仓库保存源码、工具、文档、构建基线，以及授权明确的附加资源；以下内容不会提交：
 
-- 除 `base/BOTC.map` 外的 `.SC2Map`、`.SC2Mod` 和本地 Bank。
+- 除 `base/BOTC.SC2Map` 外的 `.SC2Map`、`.SC2Mod` 和本地 Bank。
 - 构建目录、测试地图、地图解包临时目录。
 - 私人项目记忆、账号信息和本机绝对路径。
 - 未经确认授权的第三方图片、音频或模型。
@@ -80,7 +80,7 @@ tools\botc.cmd build --out work\BOTC_BOTC1.SC2Map --split-script
 默认构建输入已经放在仓库里：
 
 ```text
-base/BOTC.map
+base/BOTC.SC2Map
 scripts/BOTC.galaxy
 ```
 
@@ -88,7 +88,7 @@ scripts/BOTC.galaxy
 
 ```powershell
 $env:BOTC_SCRIPT = (Join-Path $PWD "scripts\BOTC.galaxy")
-$env:BOTC_MAP = (Join-Path $PWD "base\BOTC.map")
+$env:BOTC_MAP = (Join-Path $PWD "base\BOTC.SC2Map")
 $env:BOTC_BUILD_DIR = (Join-Path $PWD "work")
 $env:BOTC_SC2_ROOT = "C:\Program Files (x86)\StarCraft II"
 ```

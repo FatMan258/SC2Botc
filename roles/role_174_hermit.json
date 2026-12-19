@@ -6,7 +6,7 @@
   "team": "outsider",
   "alignment": "good",
   "text": "你拥有所有外来者能力。[-0~1外来者]",
-  "lore": "隐士是实验性外来者：他拥有本剧本中所有其他外来者的能力（含酒鬼与疯子的认知偏差），但不包括自己与全员追忆占位身份。配板时按 50/50 决定是否把外来者 -1、镇民 +1，换局重掷。说书人可以把隐士登记成酒鬼 / 疯子认知，玩家自己只看到他「以为」的角色。",
+  "lore": "隐士是实验性外来者：他拥有本剧本中所有其他外来者的能力（含酒鬼与疯子的认知偏差），但不包括自己与全员追忆占位身份；本剧本有 5 名以上外来者时同样全部拥有，剧本里没有的外来者不会凭空获得。配板时按 50/50 决定本局外来者是否 -1：掷到 -1 时被移除的就是隐士本人（本局不在场，可作恶魔伪装），外来者 -1、镇民 +1；换局重掷。说书人可以把隐士登记成酒鬼 / 疯子认知，玩家自己只看到他「以为」的角色。隐士死亡时只保留「死后能力保留」与「死亡触发能力」这两类外来者能力。",
   "timing": "passive",
   "frequency": "always",
   "action": "passive",
@@ -21,53 +21,100 @@
   "script": [],
   "collection": null,
   "ability_categories": [
-    "获得能力"
+    "获得能力",
+    "认知覆盖",
+    "设置调整"
   ],
   "artwork": {
-    "source": "assets/source/role_174_hermit.png；转换后的运行素材位于 assets/game",
+    "source": "assets/source/role_174_hermit.png（200×200 RGBA）；运行素材为 assets/game/botc_role174.dds（128×128）、assets/game/botc_night174.dds 与 assets/game/botc_tk174.dds（48×48、未压缩 BGRA、128 字节标准头、9344 字节，由源图缩放生成），token 179 按命名规则指向 botc_tk174.dds。",
     "role_icon": "botc_role174.dds",
     "night_icon": "botc_night174.dds",
-    "token_icons": []
+    "token_icons": [
+      "botc_tk174.dds"
+    ]
   },
   "night_order": null,
-  "tokens": [],
+  "tokens": [
+    {
+      "id": "role_174_tok_179",
+      "index": 174,
+      "slot": 179,
+      "name": "是隐士",
+      "short": "隐士",
+      "effect": "说书人真值行上的表面身份标记：这一格真身是隐士（174），魔典上写的是他「以为的角色」。BOTC_SeatTrueRole 靠它读回 174，BOTC_PlayerRoleView 靠 g_hermitBelieveRole 给玩家显示认知身份。",
+      "place": "随机发牌抽到隐士并带酒鬼 / 疯子认知偏差时自动放置；说书人在【认知偏差】面板改认知偏差时一并打上；随机配板页面（g_boardOpen）与正式开局前的配板阶段，说书人可以在 token 面板 / 圆桌上手动打上或撤掉（2026-12-19 放行）。",
+      "remove": "隐士换身份、离场或换局时清除；理发师这类换身份把它连同「以为的角色」一起搬到对面。",
+      "visibility": "storyteller",
+      "icon": "botc_tk174.dds",
+      "duration": "game"
+    }
+  ],
   "jinxes": [],
   "effects": [
     {
       "kind": "custom",
       "id": "grant_all_board_outsider_abilities",
-      "notes": "BOTC_HasAbility()：真身为 174 时，只要目标能力属于外来者（team=1）、不是 174、不是 143..146，且该外来者在本剧本 g_boardRole 中，就返回 true；能力是否生效仍由 BOTC_AbilityWorks() 等能力层判定。"
+      "notes": "BOTC_HasAbility()：真身为 174 时，只要目标能力属于外来者（team=1）、不是 174、不是 143..146，且该外来者在本剧本 g_boardRole 中（BOTC_BoardHasRole），就返回 true；不设「最多 4 名外来者」上限，剧本里没有的外来者不会凭空获得。能力是否生效仍由 BOTC_AbilityWorks() 等能力层判定。"
+    },
+    {
+      "kind": "custom",
+      "id": "dead_hermit_keeps_only_persistent_or_death_trigger",
+      "notes": "BOTC_HasAbility()：隐士死亡（BOTC_SeatDead）后，只有 g_roleAbilCat 里带「死后能力保留」（类别 21：陌客 15 / 异端分子 101 / 无神论者 83）或「死亡触发能力」（类别 22：瘟疫医生 137、圣徒 16、呆瓜 63、心上人 61 等）的外来者能力继续拥有，其余外来者能力随死亡失去。死亡瞬间的触发（例如按「瘟疫医生 × 红唇女郎」把能力交给存活爪牙）落在类别 22 内，照常结算。"
+    },
+    {
+      "kind": "custom",
+      "id": "inherited_jinx_applies_to_hermit",
+      "notes": "隐士自身没有相克规则；经由外来者能力拿到的相克同样作用于隐士：陌客（15）/ 异端分子（101）/ 瘟疫医生（137）的相关结算都走 BOTC_HasAbility / BOTC_IsRecluseAbility / BOTC_AbilityWorks 能力层，因此隐士自动适用。另在 BOTC_HagApply / BOTC_HagApplyReal 增加：角色列表里有异端分子（101）时，隐士拥有异端分子能力，按「麻脸巫婆 × 异端分子」相克，麻脸巫婆不能创造隐士。"
     },
     {
       "kind": "custom",
       "id": "outsider_count_minus_zero_or_one",
-      "notes": "配板时 g_hermitSeeded 为 false 才掷一次 50/50 写入 g_hermitMinus；为真时外来者 -1、镇民 +1，换局重新掷。"
+      "notes": "配板时 g_hermitSeeded 为 false 才掷一次 50/50 写入 g_hermitMinus；为真时被移除的外来者就是隐士本人：BOTC_PickBoardRoleKind / 外来者兜底 / outPoolN 计数都跳过 174，隐士本局不在场，外来者 -1、镇民 +1，换局重新掷。隐士不在场时按通用「不在场身份」规则可作恶魔伪装。"
     },
     {
       "kind": "custom",
       "id": "believed_role_overlay",
-      "notes": "说书人把座位改成酒鬼 / 疯子认知的隐士时，真身写 174，同时打内部标记 179「是隐士」并同步 g_hermitSeat 与 g_hermitBelieveRole[座位]；BOTC_PlayerRoleView() 对玩家显示 g_hermitBelieveRole，BOTC_SeatTrueRole() 优先读回 174。"
+      "notes": "说书人把座位改成酒鬼 / 疯子认知的隐士时，真身写 174，同时打内部标记 179「是隐士」并同步 g_hermitSeat 与 g_hermitBelieveRole[座位]；BOTC_PlayerRoleView() 对玩家显示 g_hermitBelieveRole，BOTC_SeatTrueRole() 优先读回 174。酒鬼认知下玩家不会得知自己是隐士，其他外来者能力照常拥有（隐士不会因此变成真正的醉酒状态）。"
+    },
+    {
+      "kind": "custom",
+      "id": "pregame_manual_toggle",
+      "notes": "BOTC_TokToggleAt()：局前白名单（!g_started && ob == g_teller && 座位 2..13 && 该格还没有这枚）只额外放行 179，随机配板页面（选板页 g_boardOpen）与正式开局前的配板阶段都能打上 / 撤掉；8 / 49 / 118 / 140 / 220 / 14 / 15 与其余常驻标记的拦截完全不变，134「是恶魔（小怪宝）」的局前拒绝也保持原样。打上后只给说书人一条提示：私聊频道可用（BOTC_PmOff 为假）走 BOTC_PmStore，选板页 / 取名页（BOTC_PmOff 为真）改走 UIDisplayMessage 的本地提示条，绝不落到 BOTC_PubAnnounce 的公聊泄漏；这条提示不给任何玩家发消息。"
+    },
+    {
+      "kind": "custom",
+      "id": "pregame_manual_toggle_limits",
+      "notes": "限制（2026-12-19 核对）：手动打 179 只影响 BOTC_SeatTrueRole()（真身读回 174，阵营统计按 174 = 善良外来者）与 BOTC_PlayerRoleView() 的认知显示，不改 g_mark、g_boardRole、g_hermitMinus / g_hermitSeeded 与开局校验；它不会替说书人设认知偏差（g_hermitBelieveRole 仍要经【认知偏差】面板写），也不会让隐士进入固定板池。正式开始仍受 BOTC_StartCompCheck() ①外来者配比约束：隐士的 [-0~1外来者] 只在随机配板时掷一次，手动打 token 不参与那次结算，所以手动摆隐士时外来者人数要按 g_ocTab 基础表补足。"
     }
   ],
   "randomness": {
     "declared": true,
-    "notes": "配板时 50/50 决定外来者 -1 / 镇民 +1；换局重掷。"
+    "notes": "配板时 50/50 决定本局外来者是否 -1（被移除的是隐士本人）；换局重掷。官方口径为说书人设置阶段选择，本项目沿用其它设置调整角色（气球驾驶员 / 哨兵 等）的随机约定。"
   },
-  "detail_page": false,
+  "detail_page": true,
   "implementation": {
     "required_functions": [
       "BOTC_PlayerRoleView",
       "BOTC_SeatTrueRole",
-      "BOTC_PickChoose"
+      "BOTC_HasAbility",
+      "BOTC_BoardHasRole",
+      "BOTC_HagApply",
+      "BOTC_TokToggleAt",
+      "BOTC_PickChoose",
+      "BOTC_TipRender"
     ],
     "required_symbols": [
       "g_hermitMinus",
       "g_hermitSeeded",
       "g_hermitSeat",
       "g_hermitBelieveRole",
+      "g_roleAbilCat",
       "g_roleName[174]",
       "g_roleTeam[174]",
-      "g_tipAbility[174]"
+      "g_tipAbility[174]",
+      "g_tipRoleAt[174]",
+      "g_tipRoleN[174]",
+      "g_roleKey[174]"
     ],
     "state_fields": [
       "g_hermitMinus",
@@ -76,19 +123,34 @@
       "g_hermitBelieveRole[seat]"
     ],
     "reset_points": [
-      "换局时 g_hermitSeeded = false、g_hermitSeat = 0、g_hermitBelieveRole[2..13] = -1",
-      "座位换身份或离场时清除 g_hermitSeat / g_hermitBelieveRole 与「是隐士」标记"
+      "换局时 g_hermitSeeded = false、g_hermitMinus 重掷、g_hermitSeat = 0、g_hermitBelieveRole[2..13] = -1",
+      "座位换身份或离场时清除 g_hermitSeat / g_hermitBelieveRole 与「是隐士」标记；隐士死亡不清认知覆盖（尸体仍按「以为的角色」显示）"
     ]
   },
   "tests": [
-    "隐士作为外来者出现在 Rs 随机配板候选与外来者补齐中，并计入外来者数量。",
-    "配板时 50/50 只掷一次：g_hermitMinus 为真则外来者 -1、镇民 +1，第二次打开 Rs 面板不重复掷。",
-    "隐士拥有当前剧本内其他外来者能力的判定：剧本没有的外来者、174 自身与 143..146 占位身份都不算。",
+    "隐士作为外来者出现在 Rs 随机配板候选与外来者补齐中，并计入外来者数量；掷到「-1」时他不再被抽进场。",
+    "配板时 50/50 只掷一次：g_hermitMinus 为真则隐士不在场、外来者 -1、镇民 +1，第二次打开 Rs 面板不重复掷。",
+    "掷到「-1」后恶魔伪装（不在场身份）的随机池里可以出现隐士；掷到「0」时隐士在场，不会再作为不在场身份发出。",
+    "隐士拥有当前剧本内其他外来者能力的判定：剧本没有的外来者、174 自身与 143..146 占位身份都不算；外来者超过 4 名时仍全部拥有。",
     "说书人把隐士改成酒鬼 / 疯子认知后，玩家视角显示 g_hermitBelieveRole，魔典真身仍读回 174。",
     "隐士换身份、换座、离场或收回唤醒后，「是隐士」标记、g_hermitSeat 与认知角色被清除，BOTC_SeatTrueRole 不再读回 174。",
     "隐士与酒鬼（14）、疯子（38）同时在场时阻止配板并提示说书人。",
-    "第二局重开时 g_hermitSeeded、g_hermitSeat 与 g_hermitBelieveRole 全部重置，上一局的隐士标记不残留。",
+    "第二局重开时 g_hermitSeeded、g_hermitMinus、g_hermitSeat 与 g_hermitBelieveRole 全部重置，上一局的隐士标记不残留。",
     "隐士不在任何固定板子（g_boardRole）中，只能经自定义剧本池、Rs 或说书人赋予出现。",
-    "隐士中毒或醉酒时，通过其获得的外来者能力按通用能力层失效，但真身与认知覆盖保持原样。"
+    "隐士中毒或醉酒时，通过其获得的外来者能力按通用能力层失效，但真身与认知覆盖保持原样。",
+    "隐士死亡后只剩「死后能力保留」（陌客 15 / 异端分子 101 / 无神论者 83）与「死亡触发能力」（瘟疫医生 137 等）两类；其余外来者能力查询 BOTC_HasAbility 返回 false。",
+    "隐士死亡瞬间触发瘟疫医生能力：按「瘟疫医生 × 红唇女郎」相克把红唇女郎能力交给一名存活爪牙，流程与真瘟疫医生一致。",
+    "角色列表里有异端分子（101）时，麻脸巫婆选择创造隐士（174）会被拒绝并私聊提示，不改变任何座位身份。",
+    "「是隐士」179 已登记名称、短名与 g_tokRole[179] = 174，BOTC_TokHidden / BOTC_IsHiddenTok 在本局有隐士（在场或板上）时不再隐藏它。",
+    "局前 token：随机配板页面（g_boardOpen）与正式开局前的配板阶段，说书人能给座位打上 / 撤掉 179；其余 token（80 / 107 / 134 等）在该阶段仍按原白名单与 134 的局前拒绝被拦。",
+    "局前提示不泄漏：选板页 / 取名页（BOTC_PmOff 为真）打上 179 只弹说书人本地提示条，私聊频道可用时走说书人私聊，任何情况下都不走 BOTC_PubAnnounce 公聊。",
+    "开局后行为不变：g_started 为真时 179 的放行与提示分支都不生效，手动增删仍走原有全量 token 流程。",
+    "手动打 179 不改 g_mark / g_boardRole / g_hermitMinus / g_hermitBelieveRole：真身由 BOTC_SeatTrueRole 读回 174，开局仍受 BOTC_StartCompCheck 外来者配比约束。",
+    "理发师等换身份把 179 与「以为的角色」一起搬到对面：交换后 BOTC_SetSeatRole 清掉旧记录，再由 BOTC_PutCogCover 重新写回，BOTC_PlayerRoleView 仍显示认知身份。",
+    "详情页：从自定义剧本能力表 / 剧本角色表点隐士，显示能力、简介、运作方式、提示标记、规则细节（含死亡后能力、相克、1/2/3 替代标记说明）与角色信息；普通玩家只看到能力段。",
+    "token 图标：assets/game/botc_tk174.dds 为 48×48 未压缩 BGRA、128 字节标准头、9344 字节；「是隐士」179 在魔典与圆桌按该图标显示。",
+    "关键词与能力分类：g_roleKey[174] 让名词页出现中毒 / 醉酒 / 角色变化词条；能力类别登记获得能力、认知覆盖与设置调整，查询不越界。",
+    "五处残留：限（147）初始外来者计数、戏子（改）善良判定、食人族自动获得、入殓师 × 小怪宝接管、死亡 token 来源都把 174 当普通角色处理；173 / 175 以上仍被排除。",
+    "TODO（规则说明，暂不硬编码）：隐士同时拥有管家 + 狂热者、圣徒 + 畸形秀演员等组合需要说书人当场裁定；疯子认知目前只做身份显示，不额外唤醒「假恶魔行动」，等用户确认后再定。"
   ]
 }

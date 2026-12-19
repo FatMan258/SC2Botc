@@ -12,17 +12,9 @@ from pathlib import Path
 TOOL_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = TOOL_ROOT.parent
 sys.path.insert(0, str(TOOL_ROOT))
+sys.path.insert(0, str(TOOL_ROOT / "tests"))
 
-LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/"
-
-
-def read_asset(case: unittest.TestCase, path: Path) -> bytes:
-    """未执行 git lfs pull 时素材只是指针文件，跳过二进制断言，不放宽真实校验。"""
-    raw = path.read_bytes()
-    if raw.startswith(LFS_POINTER_PREFIX):
-        case.skipTest(f"{path.name} 是 Git LFS 指针，未拉取真实素材，跳过二进制头校验")
-    return raw
-
+from asset_guard import read_asset  # noqa: E402 - 需要先补 sys.path
 from build_map import (
     collect_local_assets,
     merge_asset_payloads,
@@ -264,6 +256,20 @@ class GalaxyCheckTests(unittest.TestCase):
         self.assertIn("g_jinxA[3]", errors[0])
         self.assertIn("g_jinxB[2]", errors[0])
 
+    def test_rejects_array_reaching_galaxy_limit(self) -> None:
+        source = (
+            "int g_jinxCount;\n"
+            "int[65536] g_jinxA;\n"
+        )
+        errors = find_array_capacity_errors(source)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("g_jinxA[65536]", errors[0])
+        self.assertIn("65536", errors[0])
+
+    def test_accepts_array_below_galaxy_limit(self) -> None:
+        source = "int[65535] g_jinxA;\n"
+        self.assertEqual(find_array_capacity_errors(source), [])
+
     def test_rejects_count_larger_than_array_capacity(self) -> None:
         source = (
             "int g_jinxCount;\n"
@@ -315,16 +321,24 @@ class RoleSpecTests(unittest.TestCase):
         ):
             self.assertIn(marker, source)
 
+    # 148..163 里这四张 token 图按设计不存在：P0 孤儿素材清理时删掉了
+    # botc_tk149 / botc_tk150 / botc_tk156 / botc_tk158（脚本 g_tokIcon /
+    # g_roleDeathTok 从未引用，156 / 157 槽位复用 botc_tk129、158 / 159 复用
+    # botc_tk133；见 CHANGELOG 2026-12-19「P0 · 孤儿素材清理」），不要补回断言。
+    NO_TOKEN_ICON_BY_DESIGN = frozenset({149, 150, 156, 158})
+
     def test_recent_role_dds_use_uncompressed_rgba_format(self) -> None:
         for index in range(148, 164):
             for prefix, size in (("role", 128), ("night", 85), ("tk", 48)):
+                if prefix == "tk" and index in self.NO_TOKEN_ICON_BY_DESIGN:
+                    continue
                 path = (
                     PROJECT_ROOT
                     / "assets"
                     / "game"
                     / f"botc_{prefix}{index}.dds"
                 )
-                raw = read_asset(self, path)
+                raw = read_asset(path)
                 self.assertEqual(raw[:4], b"DDS ")
                 self.assertEqual(struct.unpack_from("<I", raw, 84)[0], 0)
                 self.assertEqual(struct.unpack_from("<I", raw, 88)[0], 32)
@@ -333,7 +347,7 @@ class RoleSpecTests(unittest.TestCase):
     def test_execution_variants_use_standard_uncompressed_dds_headers(self) -> None:
         for name in ("botc_exec_blue.dds", "botc_exec_black.dds"):
             with self.subTest(texture=name):
-                data = read_asset(self, PROJECT_ROOT / "assets" / "game" / name)
+                data = read_asset(PROJECT_ROOT / "assets" / "game" / name)
                 self.assertEqual(data[:4], b"DDS ")
                 self.assertEqual(struct.unpack_from("<III", data, 8), (0x100F, 128, 128))
                 self.assertEqual(struct.unpack_from("<I", data, 20)[0], 128 * 4)
@@ -499,8 +513,10 @@ class RoleSpecTests(unittest.TestCase):
         for marker in (
             "if (g_lmOn && q == g_lmSeat) {\n        r = 112;",
             "showRole[112] = true;",
-            "if (g_noAllFirst[112] <= 0) {\n            g_noAllFirst[112] = 26;",
-            "if (g_noAllOther[112] <= 0) {\n            g_noAllOther[112] = 59;",
+            # 渲染不再写表（用户 2026-12-15）：位次只在 BOTC_GrimInitData() 登记。
+            "// 位次由 BOTC_GrimInitData() 唯一登记（26 / 59）；渲染不再写表（用户 2026-12-15）。",
+            "g_noAllFirst[112] = 26;",
+            "g_noAllOther[112] = 59;",
             "g_lmOn = true;\n        g_lmSeat = seat;",
             "void BOTC_ManualDeathOpen (int src, int role) {",
             "g_miRole = 816;",
@@ -673,7 +689,7 @@ class BoardCategoryTests(unittest.TestCase):
         )
 
         cover = PROJECT_ROOT / "assets" / "game" / "botc_board_cscd.dds"
-        raw = read_asset(self, cover)
+        raw = read_asset(cover)
         self.assertEqual(raw[:4], b"DDS ")
         self.assertEqual(struct.unpack_from("<I", raw, 84)[0], 0)
         self.assertEqual(struct.unpack_from("<I", raw, 88)[0], 32)
@@ -683,14 +699,14 @@ class BoardCategoryTests(unittest.TestCase):
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
         )
-        self.assertIn("return 18;  // 【最大板子编号】", source)
+        self.assertIn("int BOTC_BoardMax () {", source)
         self.assertIn('return "移花接木";', source)
         self.assertIn('return "botc_board_yhjm.dds";', source)
         self.assertIn("if (slot == 2) {\n            return 15;", source)
         # 华灯初上分类：移花接木、各怀鬼胎、牵丝戏依次位于第 3、4、5 格
         self.assertIn("if (slot == 3) {\n            return 16;", source)
         self.assertIn("if (slot == 4) {\n            return 17;", source)
-        self.assertIn("g_boardSel > 17", source)
+        self.assertIn("if (!BOTC_BoardValid(g_boardSel)) {", source)
         # 【2026-11-22】入殓师 × 痢蛭：改成天亮统一公布
         self.assertIn("BOTC_MarkDeathRowTok(q, BOTC_DeathRowOf(1, 0), -1, false);", source)
         # 【2026-11-22】悟道者「以为的外来者」只能来自本剧本
@@ -721,7 +737,7 @@ class BoardCategoryTests(unittest.TestCase):
             self.assertTrue(path.is_file())
             self.assertGreater(path.stat().st_size, 0)
         raw = read_asset(
-            self, PROJECT_ROOT / "assets" / "game" / "botc_board_yhjm.dds"
+            PROJECT_ROOT / "assets" / "game" / "botc_board_yhjm.dds"
         )
         self.assertEqual(raw[:4], b"DDS ")
         self.assertEqual(struct.unpack_from("<I", raw, 12)[0], size[0])
@@ -750,7 +766,8 @@ class BoardCategoryTests(unittest.TestCase):
 
         selectable = body("bool BOTC_RsSelectableRole (int r)")
         self.assertIn("BOTC_RsStandardRole(r)", selectable)
-        self.assertIn("r >= 1000 && r <= 1199", selectable)
+        # 角色 ID 区间（2026-12-16）：自定义角色 301..500，统一走 BOTC_RoleIsCustom
+        self.assertIn("BOTC_RoleIsCustom(r)", selectable)
 
         picked = body("int BOTC_RsPickedCount (int team)")
         sync = body("void BOTC_RsRandomSyncOutsiders ()")
@@ -758,14 +775,14 @@ class BoardCategoryTests(unittest.TestCase):
         self.assertGreaterEqual(sync.count("BOTC_RsSelectableRole(r)"), 4)
 
         open_body = body("void BOTC_RsOpen (int p)")
-        self.assertIn("for (r = 0; r < 1200; r += 1)", open_body)
+        self.assertIn("for (r = 0; r <= c_roleIdMax; r += 1)", open_body)
         self.assertIn("BOTC_RsSelectableRole(r)", open_body)
 
         random_body = body("void BOTC_RsRandom (int p)")
         self.assertIn("if (!BOTC_RsSelectableRole(r))", random_body)
 
         apply_body = body("void BOTC_RsApply (int p)")
-        self.assertIn("for (r = 0; r < 1200; r += 1)", apply_body)
+        self.assertIn("for (r = 0; r <= c_roleIdMax; r += 1)", apply_body)
         self.assertIn("BOTC_RsSelectableRole(r) && g_rsPick[r]", apply_body)
 
         # 全员追忆仍由 i >= 151 的政策排除 174，不能随 Rs 一起放宽。
@@ -836,7 +853,7 @@ class LegionRecognitionTests(unittest.TestCase):
         function = source[start:end]
 
         self.assertIn("BOTC_SeatAlign(q) != 0", function)
-        self.assertIn("BOTC_PmInfo(g_who[q], msg);", function)
+        self.assertIn("BOTC_InfoSend(q, msg, \"军团\");", function)
         self.assertIn("BOTC_SeatTrueRole(q) != 94", function)
         self.assertIn(", 19);", function)
         self.assertIn("g_lgPend = true;", function)
@@ -1239,7 +1256,7 @@ class MergeRegressionTests(unittest.TestCase):
             encoding="utf-8-sig"
         )
         for marker in (
-            "string[1200] g_roleName;",
+            "string[1001] g_roleName;",
             'g_roleName[167] = "梼杌";',
             'g_roleName[173] = "邪恶茶会";',
             "g_roleTeam[173] = 5;",
@@ -1330,8 +1347,8 @@ class MergeRegressionTests(unittest.TestCase):
         # 牙噶巴卜（133）白天没说秘密短语时，夜序跳过必须在夜序提示里写明原因，
         # 不能只留调试日志让说书人猜「没触发还是 bug」。
         self.assertIn("if (!BOTC_HasAbility(q, 133)) {", wake_hint)
-        self.assertIn("今日未公开说出关键词「", wake_hint)
-        self.assertIn("牙噶巴卜本夜不唤醒", wake_hint)
+        self.assertIn("今日未说出关键词「", wake_hint)
+        self.assertIn("本夜不唤醒", wake_hint)
         # 首夜那一步要发秘密短语，本来就要唤醒，不得被这条跳过提示误报。
         self.assertIn("if (g_nightNum <= g_seatFirstNight[q]) {", wake_hint)
         # 提示只读今天的次数，不能提前清零，否则后面的 BOTC_YaggaNightReport 读不到次数。
@@ -1446,6 +1463,186 @@ class MergeRegressionTests(unittest.TestCase):
             source,
         )
 
+    def test_restored_night_order_skips_first_night_slot(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        restored = source[
+            source.index("int BOTC_RestoredOrderOf (int r) {") :
+            source.index("int BOTC_NightOrderOf (int q) {")
+        ]
+        night_order = self._function_text(source, "int BOTC_NightOrderOf (int q) {")
+        body = restored[: restored.index("return -1;")]
+        info_start = body.index("// ② 首夜信息位")
+        minion_start = body.index("// ③ 爪牙主动功能")
+        other_block = body[:info_start]
+        info_block = body[info_start:minion_start]
+        minion_block = body[minion_start:]
+
+        # ① 每夜行动类（原点名 12 人 + A 组 28 人 + 小怪宝 / 利维坦 + C 组特殊占位）：
+        #   复活后按各自其他夜晚位次唤醒，不再插回首夜位次。
+        for r in (
+            4, 5, 13, 48, 72, 116, 18, 24, 50, 56, 23,
+            17, 29, 38, 40, 44, 49, 55, 65, 66, 77, 78, 96,
+            100, 102, 103, 104, 105, 125, 128, 135, 139, 140, 151, 156,
+            159, 162, 163, 172, 112, 127, 85, 133, 153,
+        ):
+            self.assertIn(f"r == {r}", other_block)
+        self.assertIn("return BOTC_NoOtherOf(r);", other_block)
+
+        # ② 首夜信息位 / 功能位（含 B 组信息类与食人魔 / 修行者 / 店小二）：仍视为首夜，改用信息锚点。
+        for r in (0, 1, 2, 3, 22, 47, 76, 91, 122, 142, 164, 165, 148, 114, 115):
+            self.assertIn(f"r == {r}", info_block)
+        self.assertIn("return g_infoPhaseAnchorOther;", info_block)
+
+        # ③ 镜像双子 / 寡妇 / 提线木偶 / 落难少女：改用自定义爪牙主动能力锚点。
+        for r in (64, 75, 82, 93):
+            self.assertIn(f"r == {r}", minion_block)
+        self.assertIn("return g_minionActAnchorOther;", minion_block)
+        self.assertNotIn("r == 82", other_block)
+
+        # 落难少女：军团 94 不再收到通知；每晚在第 30 位检查，全部已知则不占位。
+        renotify = source[
+            source.index("int BOTC_DamselUntoldMinions () {") :
+            source.index("void BOTC_BuildHd (int p) {")
+        ]
+        damsel_target = source[
+            source.index("bool BOTC_DamselTellTarget (int q) {") :
+            source.index("void BOTC_DamselDealInfo () {")
+        ]
+        self.assertIn("BOTC_SeatTrueRole(q) == 94", damsel_target)
+        self.assertIn("BOTC_DamselTellTarget(i)", renotify)
+        self.assertIn("if (g_damselTold[g_who[i]]) {", renotify)
+        self.assertIn("BOTC_DamselDealInfo();", renotify)
+        self.assertIn("BOTC_DamselRenotifyStep(stepOrd)", source)
+        renotify_step = renotify[renotify.index("bool BOTC_DamselRenotifyStep"):]
+        self.assertNotIn("g_seatFirstNight", renotify_step)
+
+        # 书生：第 70 位（猜中后的死亡结算）保持原样，第 30 位只做「新恶魔得知书生在场」的独立补发。
+        pedant_block = source[source.index("if (g_pedantInfoNight != g_nightNum) {"):]
+        pedant_block = pedant_block[: pedant_block.index("// 【首夜邪恶情报安全收口】")]
+        self.assertIn("pedantOrd = BOTC_NightOrder(152);", pedant_block)
+        self.assertNotIn("pedantOrd = g_minionActAnchorOther;", pedant_block)
+        self.assertIn("BOTC_PedantDealInfo();", pedant_block)
+        pedant_step = source[
+            source.index("bool BOTC_PedantTellStep (int beforeOrd) {") :
+            source.index("void BOTC_FakePedantAsk () {")
+        ]
+        self.assertIn("g_minionActAnchorOther", pedant_step)
+        self.assertIn("BOTC_PedantUntoldDemons()", pedant_step)
+        self.assertIn("g_pedantKnown[i] = true;", pedant_step)
+        self.assertIn("BOTC_PedantTellStep(stepOrd)", source)
+        # 夜里中途新出现的恶魔不再即时补发：BOTC_PedantSyncState 只管状态，不发信息。
+        pedant_sync = source[
+            source.index("void BOTC_PedantSyncState () {") :
+            source.index("void BOTC_SeatStateSync () {")
+        ]
+        self.assertNotIn("BOTC_PedantDealInfo", pedant_sync)
+
+        # 落难少女：中途变成爪牙也不再即时补发（BOTC_DamselTellSeat 已删除），统一等第 30 位。
+        self.assertNotIn("BOTC_DamselTellSeat", source)
+
+        # 国王：g_kingKnown 记「恶魔被告知过的真国王座位」，与疯子假信息线完全解耦；不在场保持静默。
+        self.assertIn("int[14]     g_kingKnown;", source)
+        self.assertNotIn("g_kingFakeSeat", source)
+        self.assertIn("t = g_kingKnown[x];", source)
+        king_announce = source[
+            source.index("void BOTC_KingAnnounce () {") :
+            source.index("bool BOTC_KingTellStep (int beforeOrd) {")
+        ]
+        self.assertIn("g_kingKnown[i] = seat;", king_announce)
+        king_step = source[
+            source.index("bool BOTC_KingTellStep (int beforeOrd) {") :
+            source.index("void BOTC_FakePedantAsk")
+        ]
+        self.assertIn("BOTC_AbilityWorks(ks, 104)", king_step)
+        self.assertIn("if (ks < 2 || ks > 13) {", king_step)
+        self.assertNotIn("want = -1", king_step)
+        self.assertNotIn("场上没有国王", king_step)
+        self.assertNotIn("g_kingFakeSeat", king_step)
+        self.assertIn("BOTC_KingTellStep(stepOrd)", source)
+
+        # 恶魔信息（第 17 位）与提线木偶（第 19 位）必须各占一次「唤醒下一个」，不能顺手一起发。
+        evil = source[
+            source.index("bool BOTC_AutoWakeEvilStep () {") :
+            source.index("bool BOTC_WakeSkipNow (int q) {")
+        ]
+        demon_step = evil[evil.index("// 第 17 位恶魔信息") : evil.index("// g_evilStep == 4：")]
+        self.assertIn("BOTC_SendFirstNightDemonInfo();", demon_step)
+        self.assertIn("BOTC_ActorRecognize();", demon_step)
+        self.assertIn("return true;", demon_step)
+        self.assertNotIn("continue;", demon_step)
+        marion_step = evil[evil.index("// g_evilStep == 4：") :]
+        self.assertIn("BOTC_SendFirstNightMarionetteInfo();", marion_step)
+
+        # 堤丰之首不进复活归类，而是在夜序入口统一排除（首夜、其他夜晚都不唤醒）。
+        self.assertNotIn("r == 111", restored)
+        y111 = night_order.index("if (r == 111) {")
+        self.assertLess(y111, night_order.index("if (g_nightNum <= g_seatFirstNight[q]"))
+
+        # 只有重新进场（g_seatFirstNight > 1）才改；真正的首夜仍用首夜表。
+        gate = night_order.index("if (g_seatFirstNight[q] > 1) {")
+        self.assertIn("ord = BOTC_RestoredOrderOf(r);", night_order)
+        self.assertLess(gate, night_order.index("return BOTC_NoFirstOf(r);"))
+        # 后天获得祖母的既有分支排在复活归类之前。
+        self.assertLess(
+            night_order.index("g_nanaGainNight[q] == g_nightNum"), gate
+        )
+
+    def test_granted_ability_uses_restored_order(self) -> None:
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+        grant = self._function_text(source, "int BOTC_GrantNightOrder (int q) {")
+        # 「每个夜晚*」：第二夜及以后获得时走其他夜位次（112 小怪宝 / 127 利维坦），
+        # 没归类的 111 堤丰之首仍然不唤醒；真正的第 1 夜保持「带星号没有首夜行动」。
+        act2 = grant[
+            grant.index("if (act == 2 && g_nightNum == first) {") :
+            grant.index("if (act == 5 && g_nightNum != first)")
+        ]
+        self.assertIn("if (first >= 2) {", act2)
+        self.assertIn("o = BOTC_RestoredOrderOf(role);", act2)
+        self.assertIn("return 0;", act2)
+        # 获得当夜（第二夜及以后）统一先走复活归类，痢蛭选宿主仍保留 39 位优先级。
+        first_night = grant[grant.index("if (g_nightNum == first) {") :]
+        self.assertIn("if (first >= 2) {", first_night)
+        self.assertIn("o = BOTC_RestoredOrderOf(role);", first_night)
+        self.assertLess(
+            first_night.index("if (role == 100 && first > 1 && BOTC_LleechHostMode(q)) {"),
+            first_night.index("o = BOTC_RestoredOrderOf(role);"),
+        )
+        # 真正的第 1 夜：仍按首夜表，首夜没有位次（NoFirstOf <= 0）就不唤醒，不拿其他夜位次顶替。
+        self.assertIn("if (first <= 1 && BOTC_NoFirstOf(role) <= 0) {", first_night)
+        self.assertLess(
+            first_night.index("if (first <= 1 && BOTC_NoFirstOf(role) <= 0) {"),
+            first_night.index("if (first >= 2) {"),
+        )
+
+        # 中毒 / 醉酒的哲学家「假能力」同口径。
+        night_order = self._function_text(source, "int BOTC_NightOrderOf (int q) {")
+        philo = night_order[
+            night_order.index("g_philoLostRole[q] > 0") :
+            night_order.index("if (BOTC_IsLunatic(q))")
+        ]
+        self.assertIn("if (g_philoLostNight[q] >= 2) {", philo)
+        self.assertIn("ord = BOTC_RestoredOrderOf(role);", philo)
+        self.assertIn("if (g_nightNum == g_philoLostNight[q] && g_philoLostNight[q] <= 1) {", philo)
+
+        # 中途获得祖母：位次改成信息锚点 94（与复活归类一致），不再回落到 80。
+        nana = night_order[night_order.index("g_nanaGainNight[q] == g_nightNum") :]
+        self.assertIn("ord = BOTC_RestoredOrderOf(r);", nana)
+
+        # 说书人改身份 / 理发师 / 麻脸巫婆：首夜类身份记首夜（夜晚当前夜、白天下一夜），再走归类。
+        helper = self._function_text(source, "void BOTC_SetSeatFirstNightNow (int q) {")
+        self.assertIn("if (!g_isNight || n < 1) {", helper)
+        self.assertIn("n = g_nightNum + 1;", helper)
+        setter = self._function_text(
+            source, "void BOTC_SetSeatRole (int ob, int seat, int roleIdx) {"
+        )
+        self.assertIn("roleIdx == 22", setter)
+        self.assertGreaterEqual(setter.count("BOTC_SetSeatFirstNightNow(seat);"), 2)
+        self.assertIn("!g_isNight && oldR != roleIdx", setter)
+
     def test_juggler_claim_draft_survives_phase_cleanup(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
@@ -1512,11 +1709,11 @@ class MergeRegressionTests(unittest.TestCase):
         gudiao_open = source[gudiao_start:gudiao_end]
         self.assertIn("g_limitedAsk[p] = true;", gudiao_open)
         self.assertIn(
-            'libNtve_gf_SetDialogItemText(g_skillTitle[p], StringToText("是否发动技能（改变方向）"), PlayerGroupSingle(g_who[p]));',
+            'libNtve_gf_SetDialogItemText(g_skillTitle[p], StringToText("是否发动技能（改变方向）"), BOTC_SeatGroup(p));',
             gudiao_open,
         )
         self.assertIn(
-            "DialogSetVisible(g_skillDlg[p], PlayerGroupSingle(g_who[p]), true);",
+            "DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), true);",
             gudiao_open,
         )
         self.assertIn("BOTC_GudiaoAnswer(p, true);", source)
@@ -1706,8 +1903,8 @@ class MergeRegressionTests(unittest.TestCase):
             encoding="utf-8-sig"
         )
         for marker in (
-            "BOTC_HasAbility(g_skillT1[seat], 156)",
-            "BOTC_HasAbility(g_skillT2[seat], 156)",
+            "n = BOTC_MaidWokeOne(g_skillT1[seat]) + BOTC_MaidWokeOne(g_skillT2[seat]);",
+            "BOTC_HasAbility(q, 156)",
             'if (BOTC_HasAbility(t, 86)) {',
             "BOTC_WudTryTrigger(q, src);",
             "role == 163 && BOTC_BoardHasRole(163)",
@@ -1882,6 +2079,62 @@ class SetupCompositionTests(unittest.TestCase):
         self.assertIn("maxOc = n - mn - demonN;", check)
         self.assertIn("if (!outOk && g_ocTab[n] == 0)", check)
 
+    def test_cognitive_token_placement_checked_only_at_game_start(self) -> None:
+        """四类认知偏差 token 的放置检测只在【游戏正式开始】触发，配板阶段不拦截。"""
+        source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+        def function_body(signature: str) -> str:
+            start = source.index(signature)
+            brace = source.index("{", start)
+            depth = 0
+            for index in range(brace, len(source)):
+                if source[index] == "{":
+                    depth += 1
+                elif source[index] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return source[start : index + 1]
+            raise AssertionError(f"未找到函数结尾：{signature}")
+
+        helper = function_body("string BOTC_CogTokenPlaceErr () {")
+        for token in (8, 49, 118, 140):
+            with self.subTest(token=token):
+                self.assertIn(f") * 256) + {token}])", helper)
+        for message in (
+            "「是酒鬼」标记有 ",
+            "「是提线木偶」标记有 ",
+            "「是疯子」标记有 ",
+            "「是悟道者」标记有 ",
+            "「是酒鬼」的认知身份必须是镇民（",
+            "「是提线木偶」的认知身份必须是镇民或外来者（",
+            "「是疯子」的认知身份必须是恶魔（",
+            "「是悟道者」的认知身份必须是外来者（",
+        ):
+            with self.subTest(message=message):
+                self.assertIn(message, helper)
+
+        comp_start = source.index("bool BOTC_StartCompCheck () {")
+        comp_end = source.index("void BOTC_GameStart () {", comp_start)
+        comp_check = source[comp_start:comp_end]
+        # 唯一触发点：正式开始检测里调用一次，旧的内联实现不能残留
+        self.assertEqual(comp_check.count("BOTC_CogTokenPlaceErr();"), 1)
+        self.assertIn("err = err + BOTC_CogTokenPlaceErr();", comp_check)
+        self.assertNotIn('"「是酒鬼」标记有 "', comp_check)
+
+        # 随机配板 / 手动配板 / 确认发放都不能再触发这一点检测
+        for signature in (
+            "void BOTC_Deal () {",
+            "void BOTC_RsApply (int p) {",
+            "void BOTC_RsRandom (int p) {",
+            "void BOTC_ConfirmDeal () {",
+        ):
+            with self.subTest(deal_path=signature):
+                body = function_body(signature)
+                self.assertNotIn("BOTC_StartCompCheck", body)
+                self.assertNotIn("+ BOTC_CogTokenPlaceErr();", body)
+
     def test_base_zero_roll_is_shared_by_direct_and_manual_random(self) -> None:
         source = (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
             encoding="utf-8-sig"
@@ -2049,6 +2302,395 @@ class HunDunPoisonRegressionTests(unittest.TestCase):
         # 只看本轮真实死亡，不再把「挂着待公布死亡」当成这一刀杀死的
         self.assertIn("if (!BOTC_SeatDead(target)) {", check)
         self.assertNotIn("g_deadPending[target]", check)
+
+
+class LleechLunaticRegressionTests(unittest.TestCase):
+    """痢蛭（100）× 疯子（38）：醉酒 / 中毒分支与首夜信息口径（用户 2026-12-16）。"""
+
+    def _source(self) -> str:
+        return (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+    @staticmethod
+    def _fn(source: str, head: str, tail: str) -> str:
+        start = source.index(head)
+        end = source.index(tail, start + len(head))
+        return source[start:end]
+
+    def test_host_death_while_impaired_is_settled_after_recovery(self) -> None:
+        source = self._source()
+        host_check = self._fn(
+            source,
+            "void BOTC_LleechHostCheck (int deadSeat) {",
+            "// 【痢蛭 · 恢复清醒健康后宿主已死 → 立即死亡】",
+        )
+        # 宿主死亡时只按「痢蛭此刻清醒 / 健康」结算；中毒醉酒放过，等恢复后再算
+        self.assertIn("works = BOTC_AbilityWorks(i, 100);", host_check)
+        self.assertIn("if (works) {", host_check)
+        self.assertIn("if (leech < 2) {", host_check)
+        # 宿主死亡记录仍然留在 120 上（宿主离场 / 中毒时都不能被清掉），恢复路径据此结算
+        self.assertIn("+ 120])", host_check)
+        self.assertLess(
+            host_check.index("if (leech < 2) {"),
+            host_check.index("BOTC_MarkDeadPlain(leech);"),
+        )
+
+        recover = self._fn(
+            source,
+            "void BOTC_LleechRecoverCheck () {",
+            "void BOTC_MarkDeathQuietSrc (int q, int kind, int byDemon, int srcRole) {",
+        )
+        self.assertIn("if (!BOTC_AbilityWorks(i, 100)) {", recover)
+        self.assertIn("if (host < 2 || hostAlive) {", recover)
+        self.assertIn("+ 120])", recover)
+        self.assertLess(
+            recover.index("if (!BOTC_AbilityWorks(i, 100)) {"),
+            recover.index("BOTC_MarkDeadPlain(i);"),
+        )
+        self.assertIn("BOTC_CheckWin();", recover)
+        # 0.5 秒 tick 每拍检查：恢复到健康后的下一拍就结算死亡
+        tick = self._fn(
+            source,
+            "bool BOTC_Tick_Func (bool testConds, bool runActions) {",
+            "int BOTC_AIPhiloRandomRole (int mode) {",
+        )
+        self.assertIn("BOTC_LleechRecoverCheck();", tick)
+
+    def test_host_leaving_counts_as_host_death(self) -> None:
+        source = self._source()
+        leave = self._fn(
+            source,
+            "void BOTC_MarkDeadLeave (int q) {",
+            "void BOTC_MarkDeath (int q, int kind, int byDemon, int srcRole) {",
+        )
+        # 先恢复 g_leftMark 再结算：痢蛭这一下是正常死亡（红叉），不是跟着离场
+        self.assertLess(leave.index("g_leftMark = false;"), leave.index("BOTC_LleechHostCheck(q);"))
+        self.assertIn("BOTC_LleechHostCheck(q);", leave)
+
+    def test_impaired_lleech_is_not_protected_from_death(self) -> None:
+        source = self._source()
+        immune = self._fn(
+            source,
+            "bool BOTC_LleechImmune (int q) {",
+            "// ■ 痢蛭（100）的「不会死亡（痢蛭）122」标记",
+        )
+        # 中毒 / 醉酒 / 失去能力 → 免死当场失效（能力在醉酒中毒时无法阻止死亡）
+        self.assertIn("if (!BOTC_AbilityWorks(q, 100)) {", immune)
+        self.assertNotIn("BOTC_SeatImpaired", immune)
+        self.assertNotIn("BOTC_LleechPoisonOn", immune)
+
+        # 炸弹人这类「按标记判免死」的路径也必须现算，不能读残留的 122
+        boom = self._fn(
+            source,
+            "bool BOTC_BoomHasImmuneToken (int q) {",
+            "void BOTC_BoomKeepOpen () {",
+        )
+        self.assertIn("BOTC_LleechImmune(q)", boom)
+        self.assertNotIn("+ 122]", boom)
+
+        # 122「不会死亡（痢蛭）」标记与现算状态保持同步（宿主死亡 / 中毒 / 醉酒时撤掉）
+        self.assertIn("void BOTC_LleechSync () {", source)
+        sync = self._fn(
+            source,
+            "void BOTC_LleechSync () {",
+            "// ■ 水手（23）的「不会死亡（水手）」标记",
+        )
+        self.assertIn("if (BOTC_LleechImmune(q)) {", sync)
+        self.assertIn("BOTC_HasAbility(q, 100)", sync)
+        seat_state = self._fn(
+            source,
+            "void BOTC_SeatStateSync () {",
+            "void BOTC_QueueWakeInsert (int q, int refOrd, int newOrd) {",
+        )
+        self.assertIn("BOTC_LleechSync();", seat_state)
+
+    def test_host_impairment_does_not_change_lleech_state(self) -> None:
+        source = self._source()
+        # 宿主中毒（120）是否算数只看痢蛭自己清醒不清醒
+        poisoned = self._fn(
+            source,
+            "bool BOTC_SeatIsPoisoned (int q) {",
+            "// 【防死循环兜底】（用户 2026-12-02）",
+        )
+        self.assertIn(
+            "+ 120] && BOTC_LleechPoisonOn() && !BOTC_MonkSafe(q)", poisoned
+        )
+        core = self._fn(
+            source,
+            "bool BOTC_LleechPoisonOnCore () {",
+            "bool BOTC_SeatIsPoisoned (int q) {",
+        )
+        # 只查痢蛭自己的醉酒 / 中毒；宿主是否醉酒 / 中毒不在判断里
+        self.assertIn("BOTC_SeatIsDrunk(i)", core)
+        self.assertIn("BOTC_SeatIsPoisonedOther(i)", core)
+        self.assertNotIn("+ 120]", core)
+        # 痢蛭的免死不读宿主的醉酒 / 中毒状态（宿主活着就够）
+        immune = self._fn(
+            source,
+            "bool BOTC_LleechImmune (int q) {",
+            "// ■ 痢蛭（100）的「不会死亡（痢蛭）122」标记",
+        )
+        self.assertIn("g_seatOn[i] && !BOTC_SeatDead(i) && g_tokOn[(((g_teller * 14) + i) * 256) + 120]", immune)
+
+    def test_lunatic_demon_info_does_not_reveal_believed_demon(self) -> None:
+        source = self._source()
+        confirm = self._fn(
+            source,
+            "void BOTC_SkillConfirmCore (int p) {",
+            "bool BOTC_SeatAliveQ (int q) {",
+        )
+        # 疯子分支必须在痢蛭（100）分支之前处理掉：自认痢蛭也只按「疯子选了谁」这一种口径发信息
+        self.assertLess(
+            confirm.index("if (BOTC_IsLunatic(p)) {"),
+            confirm.index("if (r == 100) {"),
+        )
+        send = self._fn(
+            source,
+            "void BOTC_LunPickSend (int q) {",
+            "void BOTC_LunPickQueue (string body, int lu, bool cann) {",
+        )
+        # 发给恶魔的只有一处固定格式，不含角色名 / 宿主字样，无法区分疯子自认哪只恶魔
+        self.assertIn('msg = "【信息】疯子选择了" + g_lunPickText + "。";', send)
+        self.assertNotIn("宿主", send)
+        self.assertNotIn("g_roleName", send)
+        notify = self._fn(
+            source,
+            "void BOTC_LunaticPickNotify (int q) {",
+            "void BOTC_LunPickSend (int q) {",
+        )
+        self.assertIn("BOTC_LunPickQueue(BOTC_NameStr(q)", notify)
+        self.assertNotIn("宿主", notify)
+        # 「谁 是疯子」那条也只报座位，不带自认恶魔
+        demons = self._fn(
+            source,
+            "void BOTC_NotifyDemonsLunatic () {",
+            "void BOTC_LunaticPickNotify (int q) {",
+        )
+        self.assertIn("是疯子", demons)
+        self.assertNotIn("宿主", demons)
+        self.assertNotIn("g_roleName", demons)
+
+
+class LleechSelfHostConfirmTests(unittest.TestCase):
+    """痢蛭（100）首个夜晚把自己选为宿主：说书人二次确认（用户 2026-12-16）。"""
+
+    def _source(self) -> str:
+        return (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+    @staticmethod
+    def _fn(source: str, head: str, tail: str) -> str:
+        start = source.index(head)
+        end = source.index(tail, start + len(head))
+        return source[start:end]
+
+    def _host_block(self, source: str) -> str:
+        return self._fn(
+            source,
+            "    if (r == 100) {\n        t = g_skillT1[p];",
+            "    // ■ 恐惧之灵（102）",
+        )
+
+    def _gate(self, source: str) -> str:
+        return self._fn(
+            source,
+            "    // ■ 【痢蛭 / 疯子自认痢蛭 · 把自己选为宿主】",
+            "    // 莽夫（37）",
+        )
+
+    def _answer(self, source: str) -> str:
+        return self._fn(
+            source,
+            "void BOTC_LleechSelfAskAnswer (int ans) {",
+            "void BOTC_LleechSelfAskClose () {",
+        )
+
+    def test_gate_runs_before_any_side_effect_and_writes_no_host(self) -> None:
+        source = self._source()
+        gate = self._gate(source)
+        self.assertIn("g_lleechAskPass != p", gate)
+        self.assertIn("g_skillT1[p] == p", gate)
+        self.assertIn("BOTC_LeechHostPickNow(p)", gate)
+        self.assertIn("BOTC_LleechSelfAskOpen(p);", gate)
+        self.assertIn("return;", gate)
+        # 拦截点必须排在所有副作用之前（莽夫醉酒、告知选择、打标记都还没发生）
+        gate_pos = source.index("    // ■ 【痢蛭 / 疯子自认痢蛭 · 把自己选为宿主】")
+        self.assertLess(
+            source.index("BOTC_LleechSelfAskOpen(p);", gate_pos),
+            source.index("BOTC_GoonTouch(p, g_skillT1[p]);", gate_pos),
+        )
+        self.assertLess(
+            source.index("BOTC_LleechSelfAskOpen(p);", gate_pos),
+            source.index("g_tokOn[(((g_teller * 14) + t) * 256) + 48] = true;", gate_pos),
+        )
+        # 拦截本身不写宿主记录
+        self.assertNotIn("+ 120]", gate)
+        self.assertNotIn("g_lleechHost =", gate)
+
+        ask = self._fn(
+            source,
+            "void BOTC_LleechSelfAskOpen (int p) {",
+            "void BOTC_LleechSelfAskAnswer (int ans) {",
+        )
+        self.assertIn("g_lleechAskP = p;", ask)
+        self.assertIn("DialogSetVisible(g_lleechAskDlg, PlayerGroupSingle(g_teller), true);", ask)
+        self.assertIn("g_skillPicking[p] = false;", ask)
+        self.assertIn("DialogSetVisible(g_skillDlg[p], BOTC_SeatGroup(p), false);", ask)
+
+    def test_lunatic_believing_lleech_shares_gate(self) -> None:
+        source = self._source()
+        pred = self._fn(
+            source,
+            "bool BOTC_LeechHostPickNow (int p) {",
+            "// ■ 【痢蛭（100）· 把自己选为宿主 → 说书人二次确认】",
+        )
+        # 认的是「魔典上写的那只恶魔」：疯子和真身走同一个判定，首夜这一选就是选宿主
+        self.assertIn("BOTC_ActRoleOf(p) != 100", pred)
+        self.assertIn("BOTC_IsLunatic(p)", pred)
+        self.assertIn("BOTC_ActingIsFirstNight(p)", pred)
+        self.assertIn("BOTC_LleechHostMode(p)", pred)
+        # 同一个确认入口 / 同一个待确认状态，不另建一套
+        self.assertEqual(source.count("g_lleechAskP = p;"), 1)
+        self.assertEqual(source.count("DialogSetVisible(g_lleechAskDlg, PlayerGroupSingle(g_teller), true);"), 1)
+
+    def test_confirm_reenters_existing_flow_without_leech_tokens(self) -> None:
+        source = self._source()
+        answer = self._answer(source)
+        self.assertIn("if (ans > 0) {", answer)
+        # 确认 = 置一次性标记后重入原流程：疯子那一路不会走到设置宿主，自然不写 120 / 122
+        self.assertIn("g_lleechAskPass = p;", answer)
+        self.assertLess(answer.index("g_lleechAskPass = p;"), answer.index("BOTC_SkillConfirmCore(p);"))
+        self.assertNotIn("BOTC_LleechSetHost(", answer)
+        # 真痢蛭的宿主设置仍然只有一条路径
+        self.assertIn("BOTC_LleechSetHost(p, t);", self._host_block(source))
+
+        set_host = self._fn(
+            source,
+            "void BOTC_LleechSetHost (int p, int t) {",
+            "void BOTC_LleechSelfAskOpen (int p) {",
+        )
+        self.assertIn("g_tokOn[(((g_teller * 14) + t) * 256) + 120] = true;", set_host)
+        self.assertIn("g_tokOn[(((g_teller * 14) + p) * 256) + 122] = true;", set_host)
+        self.assertIn("g_lleechHost = t;", set_host)
+
+    def test_reject_reopens_selection_without_leaving_host_record(self) -> None:
+        source = self._source()
+        answer = self._answer(source)
+        # 先清待确认与一次性标记，再按答案分叉
+        self.assertLess(answer.index("g_lleechAskP = 0;"), answer.index("if (ans > 0) {"))
+        self.assertIn("BOTC_SkillOpen(p);", answer)
+        self.assertIn("没有留下任何宿主记录", answer)
+        # 拒绝分支里没有任何标记写入
+        self.assertNotIn("BOTC_LleechSetHost(", answer)
+        self.assertNotIn("+ 120]", answer)
+        self.assertNotIn("+ 122]", answer)
+        self.assertNotIn("g_lleechHost =", answer)
+
+    def test_answer_invalidates_by_host_pick_not_by_ability(self) -> None:
+        source = self._source()
+        answer = self._answer(source)
+        # 疯子没有 100 这份能力，用 HasAbility 判定会把「自认痢蛭」误判成失效
+        self.assertIn("if (!BOTC_LeechHostPickNow(p)) {", answer)
+        self.assertNotIn("BOTC_HasAbility(p, 100)", answer)
+
+    def test_pending_state_is_cleared_on_reset_swap_and_phase_cancel(self) -> None:
+        source = self._source()
+        close = self._fn(
+            source,
+            "void BOTC_LleechSelfAskClose () {",
+            "// 理发师交换：把「今晚理发」标记撤掉、恢复状态",
+        )
+        self.assertIn("g_lleechAskP = 0;", close)
+        self.assertIn("g_lleechAskPass = 0;", close)
+        self.assertIn("DialogSetVisible(g_lleechAskDlg, PlayerGroupAll(), false);", close)
+        # 第二局 / 切阶段 / 换座取消 / 换座结算 / 换说书人：都要清理
+        self.assertGreaterEqual(source.count("BOTC_LleechSelfAskClose();"), 5)
+        # 二次确认框要对说书人建好、并在两个点击分发链上都接上
+        self.assertIn("BOTC_BuildLleechSelfAsk();", source)
+        self.assertEqual(source.count("BOTC_LleechSelfAskAnswer(1);"), 2)
+        self.assertEqual(source.count("BOTC_LleechSelfAskAnswer(0);"), 2)
+
+
+class TokenPanelBottomRowTests(unittest.TestCase):
+    """【token 面板底部按钮】（用户 2026-12-12）：九项一排，宽度按弹窗宽度统一计算。"""
+
+    def _source(self) -> str:
+        return (PROJECT_ROOT / "scripts" / "BOTC.galaxy").read_text(
+            encoding="utf-8-sig"
+        )
+
+    def test_build_token_panel_has_single_computed_bottom_row(self) -> None:
+        source = self._source()
+        start = source.index("void BOTC_BuildTok () {")
+        end = source.index("\nint BOTC_Lerp", start)
+        build = source[start:end]
+
+        # 顶部不再有关闭按钮（原来固定在 1160, 8 的 100×34 那一枚）
+        self.assertNotIn("1160, 8", build)
+        # 关闭和清除全部改到底部同一行，宽度取自统一算出的 bw
+        self.assertIn('g_tokClose = BOTC_NewButton(g_tokDlg, bw, 36, bx, 562, "关闭");', build)
+        self.assertIn('g_tokClear = BOTC_NewButton(g_tokDlg, bw, 36, bx, 562, "清除全部");', build)
+        # 9 个按钮、宽度和起点统一算，不再逐个硬编码坐标
+        self.assertIn("q = 9;", build)
+        self.assertIn("bw = ((1320 - 28) - ((q - 1) * 8)) / q;", build)
+        self.assertIn("bx = 14 + (slack / 2);", build)
+        self.assertIn("for (t = 0; t < q; t += 1) {", build)
+        self.assertIn("BOTC_TokTabName(BOTC_TokTabFilter(t))", build)
+        self.assertNotIn("224 + t * 136", build)
+
+    def test_bottom_row_geometry_fits_and_does_not_overlap(self) -> None:
+        source = self._source()
+        self.assertIn("bw = ((1320 - 28) - ((q - 1) * 8)) / q;", source)
+        dialog_w = 1320
+        dialog_h = 640
+        margin = 14
+        gap = 8
+        count = 9
+        usable = (dialog_w - (margin * 2)) - ((count - 1) * gap)
+        width = usable // count
+        slack = usable - (width * count)
+        x = margin + (slack // 2)
+        row_y = 562
+        row_h = 36
+        rects = []
+        for _ in range(count):
+            rects.append((x, x + width))
+            x = x + width + gap
+
+        # 横向：都在弹窗内、等宽、相邻不重叠
+        self.assertGreaterEqual(rects[0][0], margin)
+        self.assertLessEqual(rects[-1][1], dialog_w - margin)
+        for left, right in rects:
+            self.assertEqual(right - left, width)
+        for prev, cur in zip(rects, rects[1:]):
+            self.assertGreaterEqual(cur[0] - prev[1], gap)
+        # 四字按钮不截断：现网 130 宽的【清空搜索】已够放四个汉字
+        self.assertGreaterEqual(width, 130)
+        # 纵向：底边在弹窗内，且不与翻页行（512..546）重叠
+        self.assertLessEqual(row_y + row_h, dialog_h)
+        self.assertGreaterEqual(row_y, 512 + 34 + 8)
+        # 顺序：第一格「全部」贴左，最后一格「关闭」贴右
+        self.assertEqual(rects[0][0], 16)
+        self.assertEqual(rects[-1][1], 1304)
+
+    def test_buttons_and_click_mapping_follow_new_order(self) -> None:
+        source = self._source()
+        # 「常用」按钮删除，第 0 格是「全部」
+        self.assertIn("int BOTC_TokTabFilter (int i)", source)
+        self.assertIn("if (i <= 0) {\n        return 7;", source)
+        self.assertIn('return "外来者";', source)
+        self.assertNotIn('return "常用";', source)
+        self.assertNotIn('return "外来";', source)
+        # 点击分发同样走筛选值映射，7 格筛选按钮
+        start = source.index("bool BOTC_TokClick (int p, int c) {")
+        end = source.index("\nvoid ", start)
+        click = source[start:end]
+        self.assertIn("for (q = 0; q < 7; q += 1) {", click)
+        self.assertIn("g_tokFilter[p] = BOTC_TokTabFilter(q);", click)
+        # 默认停在「全部」，不再默认「常用」（0）
+        self.assertIn("g_tokFilter[i] = 7;", source)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ from env_check import main as doctor_main
 from galaxy_check import check_map
 from galaxy_check import main as check_main
 from game_test import main as game_test_main
+from icon_assets import icon_main
 from role_design import main as role_design_main
 from role_workflow import main as role_main
 from stormlib_mpq import MPQArchive
@@ -94,6 +95,7 @@ def main(argv: list[str] | None = None) -> int:
         print("  test     部署并启动测试地图")
         print("  role     角色规格工具")
         print("  design   一句话角色 DSL 设计与校验")
+        print("  icons    角色图标盘点 / 兜底派生（默认只读）")
         print("  index    生成 Galaxy 函数定义索引")
         print("  agents   agent 文档检查（lint）")
         return 0
@@ -121,6 +123,8 @@ def main(argv: list[str] | None = None) -> int:
             return role_main(args)
         if command == "design":
             return role_design_main(args)
+        if command == "icons":
+            return icon_main(args)
         if command == "index":
             return index_main(
                 args,

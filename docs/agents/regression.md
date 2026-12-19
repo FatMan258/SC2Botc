@@ -11,7 +11,7 @@
 | 检查函数 | 自动守住的不变量 |
 | --- | --- |
 | `find_static_text_initialization_errors()` | `g_tipLine`、`g_wikiLine`、`g_artLine` 不得在静态表初始化时批量调用 `StringToText()`；使用处按需转换。 |
-| `find_guard_order_regression_errors()` | `BOTC_WakeApply()` 必须先 `BOTC_WakeActionPanelsClose(q)` 再清除 `g_awake[q]`；`BOTC_WinRestart()` 必须先 `BOTC_ClearLeftSeats()` 再 `BOTC_GameStartCancel()`；`BOTC_CustomSyncBoardRoles()` 必须保留 `BOTC_CustomRoleVisible(r)` 过滤。 |
+| `find_guard_order_regression_errors()` | `BOTC_WakeApply()` 必须先 `BOTC_WakeActionPanelsClose(q)` 再清除 `g_awake[q]`；`BOTC_WinRestart()` 必须先 `BOTC_ClearLeftSeats()` 再 `BOTC_GameStartCancel()`；`BOTC_CustomSyncBoardRoles()` 必须保留 `BOTC_CustomRoleVisible(r)` 过滤；`BOTC_MaidWokeOne()` 必须先用 `BOTC_LiveCorpseTokOn(q)` 提前返回 0 再读 `g_wokeTonight[q]`；`BOTC_LiveCorpseTokOn()` 必须同时检查活尸 token 148 与 192；`BOTC_TrueNumAns()` 的侍女分支必须两名目标都走 `BOTC_MaidWokeOne()`，神谕者分支必须把活尸算作死亡并按 `BOTC_SeatAlign(i) == 1` 统计邪恶。 |
 | `find_array_capacity_errors()`、`find_literal_array_index_errors()`、`find_loop_index_array_errors()` | 板子槽位、角色表和循环下标不得越过已声明容量。 |
 | `find_forward_call_errors()`、`find_called_undefined_errors()` | 后定义函数必须先声明，调用符号必须存在。 |
 | `agents lint` | 文档大小预算、相对链接、显式 `BOTC_*()` 符号和工具命令必须有效。 |
@@ -50,6 +50,7 @@
 - 召唤师第二夜可召唤普卡并替代第三夜；只有这一种情况允许第二夜行动。
 - 召唤师从全部有效恶魔角色中选择，不限制为当前板子已经登记的角色。
 - 召唤师把已死亡玩家变成僵怖时，保留公开的假死外观，但 `g_zombFake` 必须为真、内部按存活处理，清除旧死亡 token / 日期 / 待公布状态，并且首次假死已经消耗；不得因为暂时没有“存活恶魔”而立即判善良胜。
+- 反方向同理：麻脸巫婆（`BOTC_HagApplyReal` → `BOTC_SetSeatRole`）、理发师或说书人把假死中的僵怖换成另一种恶魔时，必须保留 `g_zombFake` 与 token 58（只清已真死座位的 `g_zombUsed`）：新恶魔照常被 `BOTC_CanWakeAt` 唤醒、击杀与使用能力，`BOTC_SeatRegDead` 仍按已死登记；只有真正再死一次（`BOTC_MarkDeadPlainCore` / `BOTC_MarkDeathRowTokCore` 落账前）才撤掉假死并计入 `BOTC_SettledDead`。
 
 ### 熊孩子
 
@@ -95,12 +96,37 @@
 - 被赏金猎人、教派领袖、莽夫、食人魔、灵言师等效果转成邪恶的镇民和外来者不得进群；变脸师（117）临时改写的角色牌不算本人身份，须用 `BOTC_SeatRealRole()` 还原后再判定。
 - 互斥条件（小怪宝规则 / 真实小怪宝、罂粟种植者能力者、魔术师能力者、疯子）命中时不建群且不公告；茶会解散、换夜、换局和第二局清理不得残留房间号。
 
+### 小怪宝局判定
+
+- 只有剧本角色池含小怪宝（112）且在场爪牙角色 = 当前人数表基础爪牙 +1（5–9 人 2 名、10–12 人 3 名）时才算小怪宝局：`BOTC_LmSetupOk()` 同时校验 `BOTC_BoardHasRole(112)` 与 `BOTC_LmMinionSlots() == BOTC_LmMinionNeed()`（`BOTC_LmMinionNeed()` = `g_mcTab[g_seatN] + 1`；`BOTC_LmMinionSlots()` 数阵营 2 的座位，手动摆到座位上的 112 / 照看者身上的 134 同样占一个爪牙位）。
+- 不满足时不得判定为小怪宝局：`BOTC_LmDetectNoDemon()` 只私聊说书人可读原因，不设 `g_lmOn`；`BOTC_StartCompCheck()` 以「场上没有恶魔」拦下正式开始，自定义剧本（板 7）也只保留这一条校验。
+- 随机配板抽到小怪宝（`demonPick == 112`）时，`g_lmOn` 按「基础爪牙 + 恶魔那一格 = 基础爪牙 +1」预先标记；爪牙数量不符时开局由配板检测拦下并提示当前爪牙数量。
+- 召唤师（150）等待召唤、无神论者（83）在场、说书人手动把爪牙改成普通恶魔（`BOTC_SetSeatRole` 退出小怪宝状态）都不得被这条判定误拦。
+
 ### 小怪宝恶人频道
 
 - 建群成员只收真实身份为爪牙（阵营 2）的玩家：恶魔、镇民、外来者一律不进频道；不得改读 `g_startEvil`、`BOTC_SeatAlign()` 或「善良(14) / 邪恶(15)」token。
 - 小怪宝照看者身上的 134「是恶魔（小怪宝）」只是覆盖：按魔典原本角色重判，爪牙照看者保留在频道里，镇民 / 外来者照看者不得进群；提线木偶（93）仍排除（与互认 / 帽匠 / 邪恶茶会同一口径）。
 - 每次走到小怪宝夜序位重开频道时按当时真实身份重新收集：新变成爪牙的座位自动补进，失去爪牙身份的座位不再收集；1 分钟提醒只发给当前频道成员及说书人。
 - 换人（`BOTC_LmCarryApply()` 挪 token 134）在频道建立之后执行，不得因此把新照看者拉进频道或让旧照看者残留；频道解散、换夜、换局和第二局清理不得残留房间号。
+
+### 小怪宝照看者告知
+
+- 正式开局前禁止手动打 134「是恶魔（小怪宝）」：`BOTC_TokToggleAt()` 入口在 `g_started` 为假时直接拒绝，不写 token、不改 `g_lmSeat`，只给说书人一条「正式开局前不能放小怪宝标记」提示；此时私聊频道仍可用，提示只进说书人私聊。
+- 局中切回选板 / 取名页（`BOTC_PmOff()` 为真）同样拒绝打 134，不能落到「只记账 / 不私聊」；这两类页面私聊会降级成 `BOTC_PubAnnounce`，提示只走说书人本人的 `UIDisplayMessage` 提示条，不发任何玩家可见信息。进入正式对局且不在选板 / 取名页时，手动打 134 正常生效并私聊照看者本人。
+- 入殓师接手、舞蛇人交换导致 134 挪位、召唤师把 112 召唤到某人身上三条路径，除挪 token / 改 `g_lmSeat` 外都要通过 `BOTC_LmCarryNotice()` 私聊新照看者一次；文案与 `BOTC_LmCarryApply()` 一致，私聊频道关闭时不发。
+- 局前白名单额外放行「是隐士」179（2026-12-19）：随机配板页面（选板页 `g_boardOpen`）与正式开局前的配板阶段，说书人可以在 token 面板 / 圆桌给座位 2..13 打上或撤掉 179；白名单仍是 8 / 49 / 118 / 140 / 220 / 14 / 15 + 179，其余常驻标记照旧提示「游戏正式开始前只能标记认知偏差、天使的「庇护」、阵营（善良 / 邪恶）和「是隐士」」，134 的局前拒绝一字不动。打上 179 只让 `BOTC_SeatTrueRole()` 读回 174（善良外来者），不改 `g_mark` / `g_boardRole` / `g_hermitMinus` / `g_hermitBelieveRole`，也不替说书人设认知偏差；提示走 `BOTC_PmOff()` 分支：私聊可用进说书人私聊，选板 / 取名页只弹说书人本地提示条，任何情况都不进 `BOTC_PubAnnounce` 公聊。用例见 `tools/tests/test_hermit_token_pregame.py`。
+
+### 小怪宝 × 提线木偶
+
+- 只搬 token、不动座位：`BOTC_MarionetteSeatAlign()` 不再调用换座（`BOTC_MarionetteSwap` / `BOTC_MarionetteCanSwap` 已删除），玩家座位、`g_mark` 镜像行都不改，只把「是提线木偶」118 从原座位挪到接手者身上。
+- 锚点：普通局取 `BOTC_FindDemon()`；小怪宝局取当前带宝者（`g_lmSeat`，其次 `BOTC_SeatOfRole(112)`，即带 134 的座位），不得退回 `BOTC_SeatOfRole(111)`（堤丰之首）。
+- 接手者由 `BOTC_MarionetteTakerOk()` 判定：锚点环上先 `+1` 再 `-1` 找一名**善良**（镇民 / 外来者）活人，跳过已死座位与已带认知 token（8 / 49 / 70 / 97 / 118）的座位；两侧都没有时只私聊说书人「请手动把标记挪到恶魔邻座的善良玩家身上」，不搬。
+- 搬法：`BOTC_MarionetteMove()` 撤原座位 118、给接手者 118。接手者真身变 93、认知仍是他原来的善良角色（不另抽假身份）；原座位撤掉 118 后回退成镜像行上那个「不在场」善良角色，不会与场上重复。红鲱鱼重算，说书人魔典重绘，游戏中还要刷新两名当事人的本人魔典。
+- 时机：普通局在发牌结束（`BOTC_MarionetteSync()`）一次；小怪宝局在首夜带宝者确认后（`BOTC_LmCarryApply()` 或手动打 134 → `BOTC_LmMarionetteOnce()`）一次。两者共用 `g_marionetteAligned`，锚点还没出现时不计入；落地后换带宝者 / 角色变化都不再搬。
+- 告知：搬完之后才 `BOTC_SendMarionetteToDemons()`，带宝者看到的是新座位；`g_marionetteSent` 继续防重复，首夜第 19 位已发过就跳过。
+- 开局配板检测第 ⑦ 条：小怪宝局取不到锚点时不得静默，场上有提线木偶就给说书人「带宝者确定后自动处理」提示；普通局仍按真恶魔硬校验，不通过照样拦下正式开始（不再依赖换座）。
+- 换局 / 第二局：`BOTC_ResetGameVars()` 必须清 `g_marionetteAligned`，否则下一局不会再处理。
 
 ### 革命者
 
@@ -110,13 +136,62 @@
 - 单独改变一名同伴阵营时，弹窗只能选择取消或两人共同变化：取消必须把两人都恢复为 `g_revAlign` 的旧共同阵营，共同变化必须同时写两人并更新快照，不得只刷新被改者的 Raw 后默认接受。
 - 旧共同善良、目标邪恶时核对圣洁之魂剩余名额：不足则在检测或点击共同转邪时强制取消并恢复两人共同善良；同拍两人同时转邪、模式 2/3 共同阵营按钮、共同换牌及其他 `g_revAlign` 更新路径均不能绕过多人容量。名额足够、目标善良、旧共同邪恶和尚未正式开始的情况分别验证。
 
+### 公主（179）
+
+- 首个白天公主本人提名 A、A 当天被处决（死因不限、被免死挡下或已是尸体也算）→ 恶魔座位出现 token 228，当晚 `BOTC_PrincessNoKillNow()` 为真、`BOTC_DemonStrike()` 不落死亡；天亮死亡播报结束后 228 被 `BOTC_PrincessDawnClear()` 移除。
+- 非首个白天、提名者不是公主（`g_princessNom[]` 没有这条记录）、没有处决、已触发过、公主已死亡、重复点击处决（`g_execUsedToday`）都不得触发。
+- 白天不判中毒 / 醉酒：处决当场照样记账并放 228；当晚由 `BOTC_PrincessNoKillNow()` 取当时状态 —— 白天醉酒、夜里清醒照样拦，白天清醒、夜里醉酒不拦并撤 228（只提示说书人）。
+- 公主本人不得收到任何触发提示（`BOTC_PrincessNote()` 只写说书人侧记录）；食人族提名并处决公主、并因此吃到 179 时 `BOTC_PrincessCannTrig()` 直接记当晚免死。
+- `BOTC_DemonStrike()` 的公主分支必须在麻脸巫婆候选收集之前；`BOTC_DeathBlocker()` 的公主分支必须在 `ignoreProtect` 之前（恶魔穿透击杀同样被拦），但刺客等 `byDemon == 0` 的非恶魔夜间击杀不得被拦。
+- 多名公主 / 多名恶魔：每名恶魔都带 228；其中一名公主死亡只撤她那一份，另一名仍生效时不撤 228、不清 `g_princessNoKill`。
+- 公主换身份 / 离场 / 复活 / 换座 / 第二局：首日、触发记账、作用夜、228 和当晚免死都不得残留；复活按地图口径恢复一次性能力并重算首个白天。
+- token 228 与通用 224「失去能力」互不影响：不得进入 `BOTC_AbilityLost()` / `BOTC_SkillWorks()` / 限次判定，也不得改 224 的名称或图标。
+
+### 亡魂（180）
+
+- 夜序一次判定：夜序表里 180 只占**非唤醒节点**（`g_noAllFirst[180] = 3` 卡扎力之后 / 科学怪人之前；`g_noAllOther[180] = 1` 黄昏之后第一个），排序分 `BOTC_WraithStepScore()` = 位次 × 10 − 1，严格小于本位次的唤醒分（+5 / +0），实测首夜顺序为「堤丰之首 → 卡扎力 → 亡魂判定 → 科学怪人」、其他夜晚为「亡魂判定 → 失忆者 → 哲学家」；`BOTC_AutoWakeNext()` 在 `BOTC_NonWakeOrderStep(stepOrd)` 之前调 `BOTC_WraithStep(stepOrd)`：到点对每名持有 180 能力、本夜未判定过的座位用 `BOTC_WraithJudgeTonight()` 判一次（死亡 / 中毒 / 醉酒 / 座位无人 → 不能），写入 `g_wraithCanSee[]`、置 `g_wraithStepDone[]`，并私聊告知本人「今晚可以看到……」或「今晚中毒或醉酒，看不到……」。只在场上真有 180 能力（改身份 / 赋予能力）时占位；不唤醒本人、不弹技能面板、不写 `g_roleAct`。
+- 结论固定：之后整晚不再实时查能力状态。夜序时正常 → 之后被下毒 / 醉酒（**含当夜投毒者下的毒**，因为判定在投毒者之前）仍要能入聊、能收到唤醒 / 目标 / 答案推送；夜序时已中毒 / 醉酒 → 之后即使恢复也仍然不能参与、收不到任何信息。
+- 不做玩家自主开关眼、也不需要任何指令：真实阵营邪恶的玩家被唤醒时，`BOTC_WakeApply()` 自动调 `BOTC_WraithJoinChat()` 把亡魂加进该玩家与说书人的私聊；`BOTC_ChatDo` 里不得出现 `-睁眼` / `-闭眼` 之类的亡魂指令。
+- 加入与推送共用同一个判定：`BOTC_WraithJoinChat()` / `BOTC_WraithGroupWake()` / `BOTC_WraithPush()` 只读 `BOTC_WraithSeesTonight()`（夜序固定标记 + 未死亡）；善良玩家被唤醒只推送、不入聊；军团「想要死亡」的集体唤醒由 `BOTC_DWLegionOpen()` → `BOTC_WraithGroupWake()` 同步入聊。
+- 死亡的亡魂不能参与：`BOTC_MarkDeadPlainCore()` 与 `BOTC_MarkDeathRowTokCore()`（红叉死亡 / 夜间死亡 token 两条落账路径）都调 `BOTC_WraithDeath()`：把 `g_wraithCanSee[q]` 改回 false 并 `BOTC_WraithLeaveAll()` 退出所有私聊，之后不再被加入。
+- 说书人结束这次唤醒（`BOTC_WakeApply()` 收回分支 / 唤醒下一个）时，`BOTC_WraithWakeEnd()` → `BOTC_WraithLeaveChat()` 必须把整个唤醒专用房解散：说书人、该邪恶玩家、亡魂一起结束会话，不保留 1:1 房间；房里有别的成员（恶人频道 / 茶会等）时只撤亡魂，不拆别人的会话。房间已解散、人已不在、座位越界都静默跳过，不报错。
+- 所有玩家（善良 + 邪恶）的每次唤醒都推送「谁被唤醒」；每次确认目标都推送本次目标（读当前 `g_skillT1/T2/T3`，多阶段 / 多次确认按顺序各推一条，只有与上一条完全相同的目标才去重）；玩家点【取消】时由 `BOTC_SkillCancel()` → `BOTC_WraithNoteCancel()` 单独推一条「谁取消了技能」，同一次唤醒只报一次；`BOTC_PmInfo()` 的【信息】/【结果】即时推送答案原文；不做夜间结束合并。
+- 身份格式只用 `BOTC_NameStr()`（座位号 + 玩家名），不得出现 `g_mark` / `BOTC_SeatTrueRole` / `BOTC_SeatRoleStr` 的角色名，也不发角色卡；换座后推送里的姓名必须跟着变。
+- 同一座位同一夜重复唤醒由 `g_wraithAwakeNow` 去重；同一目标 `g_wraithLastTgt`、同一答案 `g_wraithLastAns`、重复取消 `g_wraithCancelTold` 去重；夜序判定由 `g_wraithStepDone` 每夜一次去重。
+- `BOTC_WraithReset()` 在入夜、`BOTC_ResetGameVars()` 与 `BOTC_GrimInitData()` 清空九个状态数组（含 `g_wraithCanSee` / `g_wraithStepDone`）；换局、取消开局、第二局不得残留上一夜的判定、去重与私聊记账。
+- 相克：瘟疫医生把 180 当「改为爪牙获得」；炼金术士不能借用 180 并获得「亡魂一定在场」提示；姑获鸟对 180 不获得（亡魂保留能力）；戏子（改）与亡魂互斥；魔术师 / 炼金术士的「处决后公开猜测、猜对则恶魔当晚必须选择亡魂」由 `BOTC_ExecToggleAt()` → `BOTC_WraithExecRemind()` 提示说书人手工结算（项目没有自动猜测 / 强制刀流程，与蛊雕同口径）。
+
+### 暴乱（181）
+
+- 每天【进入提名环节】时，`BOTC_NomOpen()` 开头必须调用 `BOTC_RiotDayBegin()`（官方口径：提名阶段开始时才变身，第三夜结束 / 黎明不变身）；只把存活、未退出、真身阵营为爪牙（2）的座位改成 181，已死爪牙、已退出玩家、143..146 占位身份和暴乱本体不变身；暴乱不在场、`g_dayNum < 3`、游戏已结束或已经变过身时不启动；`BOTC_NightGo()` 里不得再出现 `BOTC_RiotDawnCheck` / `BOTC_RiotDayBegin`。
+- 中毒 / 醉酒顺延：`BOTC_RiotDayBegin()` 必须先调 `BOTC_RiotWorksSeat()`，只有活着且 `BOTC_AbilityWorks(q, 181)` 的暴乱才算有效；无效当天不变身、不置 `g_riotDay`、不开链，提名 / 投票 / 处决按普通白天进行（顺延当天仍可被提名、被处决），说书人只收到一次顺延提醒（`g_riotDeferDay`）；之后每个白天重新判定，第一个有效的白天整条暴乱日才生效；顺延日 `BOTC_RiotDuskCheck()` 不结算，暴乱在顺延期间死亡则不再触发。
+- 链生效当天第一次提名允许自提名；被提名过（今天已被提名 / 已经死亡）的玩家不能再借自提名绕过「每天只能被提名一次」；目标必须存活、在场、今天未被提名过；已经发起过提名的玩家被提名后仍必须收到下一次 3 秒窗口。
+- 链生效当天每次提名都不进入普通发言 / 投票：被提名者立即死亡（白天死亡、非处决）；`BOTC_RiotNom()` 必须先问 `BOTC_DeathBlocker(q, 2, 0, false)`，弄臣（`BOTC_FoolSave()` 消耗首次免死）与茶艺师（间谍 / 陌客能力者由说书人裁定）被提名时不会死亡，但公屏要播「并没有死亡；他仍然必须在 3 秒内再次提名」并照常打开 3 秒窗口。随后 0.5 秒 tick 显示 3 → 2 → 1；超时置 `g_riotStPick`，由说书人点座位代提名，不随机；链已开始时点【结束提名环节】必须被拒绝。
+- 【暴乱 × 呆瓜 / 月之子】被提名致死的座位如果正在做死亡选择，`BOTC_RiotNom()` 先记 `g_dcRiotSeat` 并 return，不立刻开 3 秒提名倒数；该选择按 3 秒窗口（6 拍）走，确认 / 超时后说书人代选结束，再由 `BOTC_DeathChoiceEnd()` → `BOTC_RiotResumeAfterChoice()` 接回 3 秒提名倒数；选择期间判负 / 无目标时仍按暴乱口径收尾。
+- 所有暴乱死亡 → 善良胜；没有可提名对象或仍有暴乱存活且无法继续 → 邪恶胜；链生效当天点【进入夜晚】时 `BOTC_RiotDuskCheck()` 仍存活暴乱 → 邪恶胜并 return，不进入下一天。
+- 非暴乱日（含顺延日）、暴乱不在场或 `g_riotDay` 为假的局：普通提名、投票、每日提名上限、自由提名倒计时、发言跳过锁的行为完全不变。
+- `BOTC_CheckWin`、`BOTC_GoodWinNow`、`BOTC_IsDemonSeat`、`BOTC_AbilitySeat`、`BOTC_DemonGoneCheck`、`BOTC_SeatRoleStr` 的旧 `<=172` / `<=174` / `>174` 守卫已放宽到 181；181 按恶魔计入胜负与能力查询、说书人面板显示「暴乱」而不是「未定」，普通 0..174 恶魔 / 爪牙判定不回归；`g_riotDay` 为真时红唇女郎接位 / 传位不得接管暴乱。
+- 181 仍不在任何 `g_boardRole` 板子、Rs 随机配板、全员追忆、夜序表与 token 表；`BOTC_GridAddRiotManual()` 只在说书人改身份（mode 0）/【赋予能力】（mode 34）面板追加 181，玩家声称与其他技能面板不受影响；【赋予能力】`g_grantRoleSel == 182` 放行，换身份收回提示正常。
+- `BOTC_NomReset()` → `BOTC_RiotReset()` 清掉 `g_riotDay` / `g_riotOn` / `g_riotWait` / `g_riotAsk` / `g_riotStPick` / `g_riotSec` / `g_riotTick`；跨天、入夜、新局和第二局不残留。
+- 已接入：弄臣（首次免死消耗一次）、茶艺师（间谍 / 陌客能力者由说书人裁定）被提名时不会死亡，但仍然必须再次提名。
+- 相克（2026-12-18）：驱魔人 25 / 旅店老板 26 / 僧侣 7 / 士兵 11 / 和尚 161 在「暴乱本人提名并处决」时分别按上夜选择 / 保护记录、士兵本人、和尚死亡前邻座预判判善良胜；免死挡下不触发。祖母 22 的孙子 token 30 死于处决且暴乱在场 → 邪恶胜（暴乱链与普通处决都走 `BOTC_RiotGrandchildJinx()`）。镇长 12 在暴乱日任意时刻可通过【声称】面板槽位 50「停止暴乱提名链」（`BOTC_RiotMayorStopByPlayer`），存活暴乱 = 1 → 善良胜、否则邪恶胜；旧的 `BOTC_RiotMayorAsk`（`BOTC_JudgeAsk(33)`）仍作为被提名时的便捷入口。无神论者 83 局提名说书人走真实票型（`g_riotVoteOn` + phase 5 + `g_vote` + 10 秒 `g_tVote`），`BOTC_RiotAtheistVoteDone` 严格过半 → `BOTC_ExecToggleAt(1, -1)`，未过半 → 说书人重新发起提名；没有无神论者的剧本仍拒绝提名说书人。国王 104 在暴乱在场且至少死过一人时每晚得知一个存活角色。戏子（改）169 与 181 不能同时在场 / 同时被选 / 同时被交换。打更人 / 巡察 / 原版戏子未实现，不做机制。
+- 相克夜间环节（2026-12-18）：只有农夫 80 / 守鸦人 8 / 贤者 59 / 报丧女妖 131 在角色列表里（活着、有能力、未失去）且场上有活着的真身 181 时，`BOTC_RiotSpecialSync()` 才把 `g_roleTargets[181]` / `g_roleAct[181]` 置 1 / 2，`BOTC_NoOtherOf(181)` 返回 14；否则归零、181 完全不进夜序（普通板子行为不回归）。狸猫 170 另走独立步骤：第二夜起、活着的真身 181 + 活着的狸猫时，`BOTC_AutoWakeNext()` 在 `BOTC_NightOrder(170) * 10 + 7`（狸猫 20 之后、21 之前）插入一次「选太子」，置 `g_riotTanukiActing`；位次 14 的四人步骤不变。面板只接受存活善良、排除 `g_riotTargetNight` 里之前夜晚选过的人（同夜两步互不排除）；守鸦人醒来后失去能力，贤者 / 农夫触发后失去能力，报丧女妖死亡并触发能力，狸猫的太子交换且不死亡；中毒 / 醉酒只记录选择不触发。
+- 呆瓜 63 / 月之子 36（2026-12-18，合并后口径）：被暴乱提名致死时不开「独立的暴乱呆瓜窗口」，而是走统一死亡选择 —— `BOTC_KlutzCheck()` / `BOTC_MoonChildCheck()` 收到 `srcRole == 181` 后由 `BOTC_DeathChoiceStart()` 只开 3 秒（6 拍）窗口；`BOTC_RiotNom()` 见 `g_dcOn[q] || g_dcSt[q]` 只记 `g_dcRiotSeat` 并 return，选择结束（本人确认 / 超时说书人代选）后由 `BOTC_DeathChoiceEnd()` → `BOTC_RiotResumeAfterChoice()` 重新开始 3 秒提名倒数；中毒 / 醉酒照常弹窗，只判结果无效；普通（非暴乱）死亡仍是 60 秒窗口。
+
 ## 夜间、唤醒与状态清理
 
 - 理发师交换来源 `g_barberFrom` 只在理发师夜序之后补记；`BOTC_BarberOpen()` 在 `g_barberWait` 仍为真时不得直接返回，`BOTC_SkillBtnRender()` 不得关闭理发师正在用的面板。
+- 开局前阵营 token：正式开局前的「善良(14) / 邪恶(15)」只允许由说书人放置，`BOTC_TokToggleAt()` 与
+  `BOTC_PickApplyAlign()` 都只能写 `g_alignFlipPend[物理玩家]` 记账，绝不能给目标玩家发私聊；
+  提醒只由首夜的 `BOTC_AlignTokenFirstNightNotice()` 发一次（先清标记再发）。
+  四种组合照旧：爪牙 / 恶魔标善良、镇民 / 外来者标邪恶 → 提醒；爪牙 / 恶魔标邪恶、
+  镇民 / 外来者标善良 → 不提醒。撤掉 token、改回一致阵营、取消正式开始与第二局都不许残留提醒或重复私聊。
 - 收回唤醒必须先调用 `BOTC_WakeActionPanelsClose(q)` 再关技能面板；不得对模式 0（改身份）调用身份网格取消，否则会把座位身份清空。
 - 赏金猎人：镇民转邪恶的「邪恶」token（15）只在随机配板收尾自动放置一次，确认发放和游戏正式开始都不再补放；缺 token 时【游戏正式开始】的配板检测必须拦下并提示说书人手动放好（`BOTC_BountyEvilSeat()`）。首夜最早一步不唤醒、不自动转人，只私聊告知被转的玩家其阵营已变为邪恶；夜序第 71 位才正常唤醒并告知一名邪恶玩家的座位。酒鬼 / 提线木偶的「假赏金」不占设置调整这一步（`BOTC_SeatOfRole(90)` 读真实身份）。
 - 投毒 token 只允许在真投毒者离场或换身份时清除，`BOTC_SourceGoneCleanup` 必须跳过 token 7，换座位时同步重映射 `g_nightPoison` / `g_poisonFrom`。
 - `BOTC_WakeApply` 的送葬者自动唤醒判断必须是角色索引 `6`，不得写成僧侣 `7`；守鸦人为 `8`，二者共同判断处保持 `6 || 8`。
+- 侍女（24）选中的目标身上带「活尸」token（赶尸人 148 / 画皮 192）时，无论当夜有没有被唤醒（说书人手动唤醒、自动轮到他、或根本没醒），都不能算作「因自身能力唤醒」：`BOTC_MaidWokeOne()` 必须先 `BOTC_LiveCorpseTokOn(q)` 提前返回 0，再读 `g_wokeTonight[q]`；活尸是真实死亡、只对外显示存活，不可能因自身能力行动。
+- 神谕者（53）的「死去的邪恶玩家数」必须把带活尸 token 的座位算作死人（`BOTC_SeatDead()` 对来源有效的活尸返回假，需补 `BOTC_LiveCorpseTokOn(i)`），邪恶判定按真实阵营 `BOTC_SeatAlign(i) == 1`：邪恶活尸计入、善良活尸不计入；没有活尸时口径不变。
 - 牙噶巴卜（133）白天没在公聊公开说出秘密短语时，夜间跳过其夜序不得静默：`BOTC_WakeListHint()`
   必须按僵怖 / 教父 / 驱魔人同一通道，在说书人私聊的夜序提示里写明「今日未公开说出关键词 →
   本夜不唤醒、不结算死亡」；首夜发短语那一步（`g_nightNum <= g_seatFirstNight[q]`）不得误报跳过。
@@ -124,6 +199,14 @@
   `BOTC_YaggaNightReport()` 读不到次数、死亡选人窗与状态说明一起失效。
 - 造谣者（28）未在当天公开声明过造谣时同样不提醒，但牙噶巴卜的区别是「关键词说了才结算」，
   不得把两者合成一条判据，也不得让牙噶巴卜的跳过提示只在整局第一次出现。
+- 夜序表只有 `BOTC_GrimInitData()` 里那一张，同一索引不得被赋值两次（`role audit --all`
+  在初始化函数内发现重复赋值即报错）；改位次只改那一条，不得再追加「覆盖表」。
+  规格里的 `first_night_order` / `other_night_order` 必须等于脚本最后一次赋值（运行时生效值），
+  且 `night_order.first/other` 必须与它们一致。
+- `BOTC_WakeListHint()` 必须覆盖三类内容：可唤醒顺序、非唤醒节点（造谣者 28 / 军团 94 /
+  小怪宝 112 / 牙噶巴卜 133 / 农夫 80 / 限 147 / 罂粟种植者 86 / 灵言师 85 / 异教领袖 106 /
+  失忆者 73 / 书生 152，写明位次与到点会发生什么）、有位次但今夜不唤醒（用
+  `BOTC_WakeBlockStr()` 给理由）。任一角色都不得同时在两处被过滤掉而彻底消失。
 
 ## UI、点击、判定框与文本
 
@@ -143,6 +226,12 @@
 - 选板、取名、自定义剧本、赛前统计在 `g_started = false` 时必须保持原文和原颜色；取消开局、
   胜负结算后到重开前以及第二局开始时分别核对门控，不得把赛前文本改成正式系统格式。
 - 长公告续行只能按首行前缀宽度缩进，不能重复加大类前缀；私聊换行前后也不得重复归一化。
+- 计数题（厨师 3 / 共情者 4 / 钟表匠 47 / 数学家 50 / 神谕者 53）的数字框必须走 `BOTC_NumCountText()`：空值、非数字、负数、越界、空格 / 符号 / 前导零都不能发送；不得恢复 `n > 12 → n = 9` 或把 `StringToInt("abc")` 的 0 直接发出去。共情者（4）只能是 0 / 1 / 2，酿酒师预写面板同样拦截 3~12。
+- 贤者（59）的两个座位必须经 `BOTC_SageSeatCheck()`：两座都填、互不相同、`g_seatOn` 为真（在场）、不能是贤者自己；不限制存活，活死均可；任一不满足都留在面板提示，不得只发一名玩家或静默关闭。
+- token 面板底部固定是一排 9 个等宽按钮：全部、镇民、外来者、爪牙、恶魔、其他、已标记、
+  清除全部、关闭；顶部不得再出现关闭按钮或残留热区，「常用」按钮已删除。
+  点击「全部」写入筛选值 7，其余七个筛选用 `BOTC_TokTabFilter()` 的格号映射，
+  不得按按钮序号直接当筛选值；改坐标时必须由布局代码统一算宽度，保证文字不截断、点击区不重叠。
 
 ## 私聊与加入审批
 
@@ -153,6 +242,7 @@
 
 - 召唤师成功创造恶魔前，场上无恶魔不得直接判善良胜；召唤失败才由善良阵营获胜。
 - 召唤师未成功召唤、死亡或失去能力时不自动判胜，只提示说书人并交由说书人手动裁定。
+- 【呆瓜（63）/ 月之子（36）· 死亡选择】死亡公开后无论是否中毒 / 醉酒都必须自动弹面板：普通死亡 60 秒（120 拍）内由本人选择，暴乱链生效当天的被提名致死按 3 秒（6 拍）；超时关闭玩家面板并转说书人点座位代选（不能静默跳过）。中毒 / 醉酒只让本次选择无效（私聊说书人标明「本次公开选择无效」），弹窗与流程仍要走完；复活、跨天、入夜、换座与新局不得残留 `g_dcOn` / `g_dcSt` / `g_dcSec` / `g_dcStSeat` / `g_dcRiotSeat`。
 - 第二局不得残留死亡、票、token、面板状态或上一夜技能状态。
 - 死亡、复活、处决、提名 / 投票结果、胜负、身份 / 阵营转换和重要技能结果除字幕或点击反馈外，
   还必须核对原有公共公告、私聊留档、时段或投票日志未丢失；普通点击提示仍可只显示而不进正式日志。
@@ -171,4 +261,38 @@
 - `BOTC_NomPick()` 新增循环前先声明局部变量 `i`。
 - `BOTC_CustomSyncBoardRoles()` 调用后定义的 `BOTC_CustomRoleVisible()`；必须保留前置原型，否则整个自定义脚本（分离构建下为包内成员 `BOTC_CustomLogic.galaxy`）编译失败、所有脚本不运行。
 - 新角色索引必须同步全部表、循环、资源、板子和重置逻辑；具体表长和扫描边界以 [role-index.md](role-index.md) 为准，不得套用统一的“173/174”旧结论。
+- **实验性角色 174 的扫描放行**：隐士在限（147）初始外来者计数、戏子（改）169 善良判定、食人族自动获得、入殓师 × 小怪宝接管与死亡 token 来源五处按 `r == 174 || r <= 172` 显式包含；改这些函数时不得图省事写成 `<= 174`，否则 173 奇遇和 175 以上会一起被带进来。详情页 `g_tipRoleAt[174]`（28 行，`g_tipP2At[174] = 21351`）、关键词 `g_roleKey[174]`、`g_roleAbilCat` 的 `175×31` 容量与 `botc_tk174.dds` 由 `tools/tests/test_hermit_completion.py` 守卫。
+- **隐士（174）规则回归**（2026-12-18）：① 剧本里没有的外来者、174 自身、143..146 不得被隐士获得，外来者 5 名以上时仍全部拥有；② 隐士死亡后只剩类别 21「死后能力保留」（15 / 101 / 83）与类别 22「死亡触发能力」（137 / 16 / 63 / 61 等），其余外来者能力查询返回 false，且隐士死亡时的瘟疫医生 × 红唇女郎相克仍照常结算；③ 配板掷到「-1」时隐士不再被抽进场、外来者 -1 镇民 +1，且他能作为不在场身份发给恶魔；④ 角色列表有异端分子（101）时麻脸巫婆不能创造隐士；⑤ 酒鬼 / 疯子认知下玩家仍只看到「以为的角色」，其他外来者能力照常。改 `BOTC_HasAbility()`、`BOTC_PickBoardRoleKind()` 或 `BOTC_HagApply()` 时必须重跑这五条。
 - 新角色已加入当前自定义板时，必须同步进入 `g_boardRole[7]` 和【赋予能力】；不得出现“板子上有、赋予窗口没有”的板子缓存不同步。
+- **单数组声明必须 < 65536**：Galaxy 运行时按 16 位截断超限数组，`BOTC_Init` 清空时直接报「数组索引越界」，初始化中断、所有自定义按钮不出现（2026-11-26 实机事故；当时私聊日志 14×5000=70000）。现在 `find_array_capacity_errors()` 会对声明长度 >= 65536 直接报错，加数组前先跑 `check`。板子表按连续板号单表存放：`g_boardRole[38656]`（151 板 × 256）、`g_boardRoleN[151]`、`g_boardLegacy[1208]`、`g_boardLegacyN[151]`，直接按板号索引；板号超过 150 或再扩区间时必须重新核算 256 倍后的长度，超过 65536 就必须拆表。
+- **角色 ID 区间与旧档迁移**（2026-12-16）：内置 `0..300`、玩家自定义 `301..500`、原创 DLC `501..1000`，角色索引数组统一 1001。改号或扩容后必须验：① 旧 Bank（旧键 `n0..n199` 对应角色 `1000..1199`）读回后角色名 / 图标 / 能力文本 / 配板修正 / 强制入场角色齐全，旧键已删除且不再复活；② 旧自定义剧本 `custom{1..12}` 里的 `r{i}` 与强制入场 ID 迁移到新号；③ 官方 1–50、自定义 7、DLC 51–150 三段角色池各自放行 / 拒绝正确，`BOTC_BoardPoolAudit()` 越界拒绝开局；④ 第二局重开后自定义角色仍可用、无残留。回归脚本：`tools/tests/test_role_id_ranges.py`。
+- **Galaxy 对象引用池**：运行时创建的 `text` / 对话框对象共享引擎引用池，超限时 `ScriptError.txt` 报 `Galaxy目标引用数溢出`，所有触发器一起失效（按钮全死，2026-12-03 事故：常驻约 2 万条角色详情 text，清日志时再建 4200 个 text 顶爆）。静态文案一律用 `string` 常量数组，不要开局批量 `StringToText`；日志容量（公聊 5000 / 每人私聊 900 / 投票 500）按该池余量定，扩容前先核对运行时对象数。
+
+## Bank 本地完整性（`acct` 段 · P0）
+
+- 每个 `BankSave()` 之前必须先调用 `BOTC_AcctSeal()`：顺序反了 `acct/bk`（上一份自洽摘要）会记录成新值，
+  回退目标失效。`tools/tests/test_bank_audit.py::ScriptSealGuardTests` 逐行守卫，新增写盘点漏接会直接失败。
+- 老档（无 `acct/ver`）第一次进图必须走收养：写 `ver = 1 / seq = 1 / sig`，**不改任何 `stats/*`、`shop/*` 值与键**；
+  不变式不自洽只置 `acct/leg = 1` 并记一条 `adopt` 审计，之后不再重复报警。
+- 手改 `stats/pt`、`stats/t`、`stats/g/e/s`、`shop/color`、`opts/*` 后进图：说书人私聊出现一条不点名的提示，
+  对应账号 `acct/vfy = 0`、`acct/a0..a7` 有记录；**积分、场次、商品、开局流程全部不变**，不得清档或扣分。
+- 用旧备份整份覆盖：`seq` 小于 `acct/bq` 时判 S2；只覆盖成更旧但自洽的档时 P0 判通过（本地路线的已知边界，不误伤）。
+- 只读保护：`acct/ver` 高于当前脚本版本时不覆盖、不重算，只在审计里记 `newer`。
+- 第二局重开：`acct` 状态按账号保留，不随 `BOTC_ResetGameVars()` 清空；重开后不得重复计一次校验或重复写审计。
+- 掉线 / 已退出座位（`PlayerStatus == 2`）不校验、不写盘，沿用现有「不在 tick 里 `BankWait`」约定。
+- 离线审计：`python tools/bank_audit.py <存档>` 对上述样本的结论必须与脚本一致（`--fix` 只补齐与对齐，
+  原档备份为 `*.orig`，余额与权益不动）。
+
+## 场次 match 与可信门控（P2 本地部分）
+
+- 同一局封盘后，玩家与说书人的 `match/r0..r7` 各多一条记录、`match/n` 各 +1；
+  再次用同一份档回放同一局（相同 match id）→ **场次与积分都不增加**，`acct/a0..a7` 出现 `dup_mid`，
+  说书人私聊提示一次，不点名、不阻断。
+- 手改 `stats/t` 到 999 后进图：`acct/vfy` 降 0，发牌权重 / 说书人继任 / 麻脸巫婆 ≥20 /
+  提线木偶 ≥10 / 失忆者 ≥20 / 萌新 <10 全部改按 `acct/bt` 备份（不超过现值）判定，`stats/s` 视为 0。
+- `acct/leg = 1`（老档容差档）同样按不可信处理；拷贝一份签名正确但 `vfy = 0` 的档也是同样结果。
+- `acct/bt` 大于当前 `stats/t` 时取 `stats/t`（备份不能当加成）。
+- 老档（无 `acct` / `match` 段）第一次进图：收养后 `match/n = 0`，`match/n <= stats/t` 判通过，不误报。
+- 判定读点不得回退成直接读 `stats/t` / `stats/s` / `g_statSnapT`；
+  `tools/tests/test_bank_audit.py::ScriptMatchGuardTests` 对 5 个函数做源码守卫。
+- `--fix` 不写 `match` 章节、不新增场次；有 L2 信号时保持 `acct/vfy = 0`。

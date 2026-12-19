@@ -1,0 +1,468 @@
+"""Galaxy 片段解释器（仅用于单元测试）。
+
+只支持测试需要的那一小部分语法：整数 / 布尔局部变量声明、赋值、``+=``、
+``if`` / ``else``、``for``、``continue`` / ``break`` / ``return``、函数调用、
+数组下标以及 C 风格的四则和逻辑运算。遇到不支持的语法直接抛
+``GalaxySyntaxError``，避免脚本被改写后测试悄悄失效。
+
+数组按声明长度做越界检查（对齐 Galaxy 的运行时行为），所以脚本里写坏下标
+会以 ``GalaxyRuntimeError`` 的形式让测试失败，而不是读到一个默认值。
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Callable, Iterable
+
+
+class GalaxySyntaxError(Exception):
+    pass
+
+
+class GalaxyRuntimeError(Exception):
+    pass
+
+
+class Array:
+    """定长数组：越界读写都报错，默认值 0 / false。"""
+
+    def __init__(self, size: int, label: str = "") -> None:
+        self.size = size
+        self.label = label
+        self.data: list[int | bool] = [0] * size
+
+    def _check(self, index: int) -> None:
+        if not isinstance(index, int):
+            raise GalaxyRuntimeError(f"{self.label} 下标不是整数：{index!r}")
+        if index < 0 or index >= self.size:
+            raise GalaxyRuntimeError(
+                f"{self.label} 下标越界：{index}（长度 {self.size}）"
+            )
+
+    def get(self, index: int) -> int | bool:
+        self._check(index)
+        return self.data[index]
+
+    def set(self, index: int, value: int | bool) -> None:
+        self._check(index)
+        self.data[index] = value
+
+
+TOKEN_RE = re.compile(
+    r"""
+      (?P<space>\s+)
+    | (?P<number>\d+)
+    | (?P<name>[A-Za-z_][A-Za-z_0-9]*)
+    | (?P<op>==|!=|<=|>=|&&|\|\||\+=|-=|\*=|/=|[+\-*/%<>=!(){}\[\];,])
+    """,
+    re.VERBOSE,
+)
+
+KEYWORDS = {"if", "else", "for", "continue", "break", "return", "int", "bool", "true", "false"}
+
+
+def tokenize(text: str) -> list[tuple[str, str]]:
+    tokens: list[tuple[str, str]] = []
+    pos = 0
+    while pos < len(text):
+        match = TOKEN_RE.match(text, pos)
+        if not match:
+            raise GalaxySyntaxError(f"无法识别的字符：{text[pos:pos + 24]!r}")
+        pos = match.end()
+        kind = match.lastgroup or ""
+        value = match.group()
+        if kind == "space":
+            continue
+        tokens.append((kind, value))
+    tokens.append(("eof", ""))
+    return tokens
+
+
+class Parser:
+    """把 token 流解成元组形式的 AST。"""
+
+    def __init__(self, tokens: list[tuple[str, str]]) -> None:
+        self.tokens = tokens
+        self.pos = 0
+
+    # ── 基础工具 ──────────────────────────────────────────────────
+    def peek(self) -> tuple[str, str]:
+        return self.tokens[self.pos]
+
+    def next(self) -> tuple[str, str]:
+        token = self.tokens[self.pos]
+        self.pos += 1
+        return token
+
+    def accept(self, value: str) -> bool:
+        if self.peek()[1] == value:
+            self.pos += 1
+            return True
+        return False
+
+    def expect(self, value: str) -> None:
+        token = self.next()
+        if token[1] != value:
+            raise GalaxySyntaxError(f"期望 {value!r}，实际 {token[1]!r}")
+
+    def expect_name(self) -> str:
+        kind, value = self.next()
+        if kind != "name" or value in KEYWORDS:
+            raise GalaxySyntaxError(f"期望标识符，实际 {value!r}")
+        return value
+
+    # ── 语句 ──────────────────────────────────────────────────────
+    def parse_program(self) -> list[tuple]:
+        statements = []
+        while self.peek()[0] != "eof":
+            statements.append(self.parse_statement())
+        return statements
+
+    def parse_block(self) -> list[tuple]:
+        self.expect("{")
+        statements = []
+        while not self.accept("}"):
+            if self.peek()[0] == "eof":
+                raise GalaxySyntaxError("代码块没有闭合")
+            statements.append(self.parse_statement())
+        return statements
+
+    def parse_statement(self) -> tuple:
+        kind, value = self.peek()
+        if value == "{":
+            return ("block", self.parse_block())
+        if value in ("int", "bool"):
+            self.next()
+            name = self.expect_name()
+            literal_kind = "bool" if value == "bool" else "int"
+            init = None
+            if self.accept("="):
+                init = self.parse_expression()
+            self.expect(";")
+            return ("decl", name, literal_kind, init)
+        if value == "if":
+            self.next()
+            self.expect("(")
+            cond = self.parse_expression()
+            self.expect(")")
+            then_body = self.parse_statement()
+            else_body = None
+            if self.accept("else"):
+                else_body = self.parse_statement()
+            return ("if", cond, then_body, else_body)
+        if value == "for":
+            return self.parse_for()
+        if value in ("continue", "break"):
+            self.next()
+            self.expect(";")
+            return (value,)
+        if value == "return":
+            self.next()
+            expr = None
+            if not self.accept(";"):
+                expr = self.parse_expression()
+                self.expect(";")
+            return ("return", expr)
+        if kind == "name":
+            return self.parse_expression_statement()
+        raise GalaxySyntaxError(f"不支持的语句起始：{value!r}")
+
+    def parse_for(self) -> tuple:
+        self.expect("for")
+        self.expect("(")
+        init = None if self.accept(";") else self.parse_expression_statement()
+        cond = None if self.peek()[1] == ";" else self.parse_expression()
+        self.expect(";")
+        step = None if self.peek()[1] == ")" else self.parse_expression_statement(False)
+        self.expect(")")
+        return ("for", init, cond, step, self.parse_statement())
+
+    def parse_expression_statement(self, need_semicolon: bool = True) -> tuple:
+        """赋值或函数调用语句。"""
+        target = self.parse_unary()
+        kind, value = self.peek()
+        if value in ("=", "+=", "-=", "*=", "/="):
+            self.next()
+            expr = self.parse_expression()
+            if need_semicolon:
+                self.expect(";")
+            return ("assign", value, target, expr)
+        if kind == "eof":
+            raise GalaxySyntaxError("语句没有结束")
+        if target[0] != "call":
+            raise GalaxySyntaxError("只支持把函数调用当成表达式语句")
+        if need_semicolon:
+            self.expect(";")
+        return ("expr", target)
+
+    # ── 表达式 ────────────────────────────────────────────────────
+    def parse_expression(self) -> tuple:
+        return self.parse_or()
+
+    def parse_or(self) -> tuple:
+        node = self.parse_and()
+        while self.peek()[1] == "||":
+            self.next()
+            node = ("binary", "||", node, self.parse_and())
+        return node
+
+    def parse_and(self) -> tuple:
+        node = self.parse_equality()
+        while self.peek()[1] == "&&":
+            self.next()
+            node = ("binary", "&&", node, self.parse_equality())
+        return node
+
+    def parse_equality(self) -> tuple:
+        node = self.parse_relational()
+        while self.peek()[1] in ("==", "!="):
+            op = self.next()[1]
+            node = ("binary", op, node, self.parse_relational())
+        return node
+
+    def parse_relational(self) -> tuple:
+        node = self.parse_additive()
+        while self.peek()[1] in ("<", ">", "<=", ">="):
+            op = self.next()[1]
+            node = ("binary", op, node, self.parse_additive())
+        return node
+
+    def parse_additive(self) -> tuple:
+        node = self.parse_multiplicative()
+        while self.peek()[1] in ("+", "-"):
+            op = self.next()[1]
+            node = ("binary", op, node, self.parse_multiplicative())
+        return node
+
+    def parse_multiplicative(self) -> tuple:
+        node = self.parse_unary()
+        while self.peek()[1] in ("*", "/", "%"):
+            op = self.next()[1]
+            node = ("binary", op, node, self.parse_unary())
+        return node
+
+    def parse_unary(self) -> tuple:
+        if self.peek()[1] in ("!", "-", "+"):
+            op = self.next()[1]
+            return ("unary", op, self.parse_unary())
+        return self.parse_postfix()
+
+    def parse_postfix(self) -> tuple:
+        node = self.parse_primary()
+        while True:
+            if self.peek()[1] == "[":
+                self.next()
+                index = self.parse_expression()
+                self.expect("]")
+                node = ("index", node, index)
+            elif self.peek()[1] == "(":
+                self.next()
+                args = []
+                if not self.accept(")"):
+                    args.append(self.parse_expression())
+                    while self.accept(","):
+                        args.append(self.parse_expression())
+                    self.expect(")")
+                if node[0] != "name":
+                    raise GalaxySyntaxError("只有具名函数可以被调用")
+                node = ("call", node[1], args)
+            else:
+                return node
+
+    def parse_primary(self) -> tuple:
+        kind, value = self.next()
+        if kind == "number":
+            return ("number", int(value))
+        if kind == "name":
+            if value == "true":
+                return ("bool", True)
+            if value == "false":
+                return ("bool", False)
+            if value in KEYWORDS:
+                raise GalaxySyntaxError(f"关键字不能当表达式：{value!r}")
+            return ("name", value)
+        if value == "(":
+            node = self.parse_expression()
+            self.expect(")")
+            return node
+        raise GalaxySyntaxError(f"不支持的表达式起始：{value!r}")
+
+
+class _Break(Exception):
+    pass
+
+
+class _Continue(Exception):
+    pass
+
+
+class _Return(Exception):
+    def __init__(self, value):
+        self.value = value
+
+
+class Interpreter:
+    """执行解析后的 AST；变量和数组放在 ``scope`` 里。"""
+
+    MAX_STEPS = 200000
+
+    def __init__(self, scope: dict, funcs: dict[str, Callable]) -> None:
+        self.scope = scope
+        self.funcs = funcs
+        self.steps = 0
+
+    def run(self, statements: Iterable[tuple]):
+        self.steps = 0
+        try:
+            for statement in statements:
+                self.exec(statement)
+        except _Return as done:
+            return done.value
+        return None
+
+    def tick(self) -> None:
+        self.steps += 1
+        if self.steps > self.MAX_STEPS:
+            raise GalaxyRuntimeError("执行步数过多，疑似死循环")
+
+    # ── 语句执行 ──────────────────────────────────────────────────
+    def exec(self, node: tuple) -> None:
+        self.tick()
+        kind = node[0]
+        if kind == "block":
+            for statement in node[1]:
+                self.exec(statement)
+        elif kind == "decl":
+            _, name, literal_kind, init = node
+            default = False if literal_kind == "bool" else 0
+            self.scope[name] = default if init is None else self.eval(init)
+        elif kind == "assign":
+            _, op, target, expr = node
+            value = self.eval(expr)
+            if op != "=":
+                current = self.eval(target)
+                if op == "+=":
+                    value = current + value
+                elif op == "-=":
+                    value = current - value
+                elif op == "*=":
+                    value = current * value
+                else:
+                    value = int(current / value)
+            self.store(target, value)
+        elif kind == "if":
+            _, cond, then_body, else_body = node
+            if self.eval(cond):
+                self.exec(then_body)
+            elif else_body is not None:
+                self.exec(else_body)
+        elif kind == "for":
+            _, init, cond, step, body = node
+            if init is not None:
+                self.exec(init)
+            while True:
+                self.tick()
+                if cond is not None and not self.eval(cond):
+                    break
+                try:
+                    self.exec(body)
+                except _Continue:
+                    pass
+                except _Break:
+                    break
+                if step is not None:
+                    self.exec(step)
+        elif kind == "continue":
+            raise _Continue()
+        elif kind == "break":
+            raise _Break()
+        elif kind == "return":
+            raise _Return(None if node[1] is None else self.eval(node[1]))
+        elif kind == "expr":
+            self.eval(node[1])
+        else:
+            raise GalaxySyntaxError(f"未知语句：{kind!r}")
+
+    def store(self, target: tuple, value) -> None:
+        if target[0] == "name":
+            if target[1] not in self.scope:
+                raise GalaxyRuntimeError(f"未声明的变量：{target[1]}")
+            self.scope[target[1]] = value
+            return
+        if target[0] == "index":
+            container = self.eval(target[1])
+            if not isinstance(container, Array):
+                raise GalaxyRuntimeError("下标赋值的目标不是数组")
+            container.set(int(self.eval(target[2])), value)
+            return
+        raise GalaxySyntaxError("不支持的赋值目标")
+
+    # ── 表达式求值 ────────────────────────────────────────────────
+    def eval(self, node: tuple):
+        self.tick()
+        kind = node[0]
+        if kind == "number":
+            return node[1]
+        if kind == "bool":
+            return node[1]
+        if kind == "name":
+            if node[1] not in self.scope:
+                raise GalaxyRuntimeError(f"未声明的变量：{node[1]}")
+            return self.scope[node[1]]
+        if kind == "index":
+            container = self.eval(node[1])
+            if not isinstance(container, Array):
+                raise GalaxyRuntimeError("下标读取的目标不是数组")
+            return container.get(int(self.eval(node[2])))
+        if kind == "unary":
+            value = self.eval(node[2])
+            if node[1] == "!":
+                return not value
+            if node[1] == "-":
+                return -value
+            return value
+        if kind == "binary":
+            return self.eval_binary(node[1], node[2], node[3])
+        if kind == "call":
+            name = node[1]
+            if name not in self.funcs:
+                raise GalaxyRuntimeError(f"测试没有提供函数：{name}")
+            return self.funcs[name](*[self.eval(arg) for arg in node[2]])
+        raise GalaxySyntaxError(f"未知表达式：{kind!r}")
+
+    def eval_binary(self, op: str, left_node: tuple, right_node: tuple):
+        if op == "&&":
+            return bool(self.eval(left_node)) and bool(self.eval(right_node))
+        if op == "||":
+            return bool(self.eval(left_node)) or bool(self.eval(right_node))
+        left = self.eval(left_node)
+        right = self.eval(right_node)
+        if op == "==":
+            return left == right
+        if op == "!=":
+            return left != right
+        if op == "<":
+            return left < right
+        if op == ">":
+            return left > right
+        if op == "<=":
+            return left <= right
+        if op == ">=":
+            return left >= right
+        if op == "+":
+            return left + right
+        if op == "-":
+            return left - right
+        if op == "*":
+            return left * right
+        if op == "/":
+            return int(left / right)
+        if op == "%":
+            return left % right
+        raise GalaxySyntaxError(f"未知运算符：{op!r}")
+
+
+def run_function_body(body: str, scope: dict, funcs: dict[str, Callable]):
+    """解析并执行一段 Galaxy 函数体（不含最外层大括号）。"""
+    statements = Parser(tokenize(body)).parse_program()
+    return Interpreter(scope, funcs).run(statements)

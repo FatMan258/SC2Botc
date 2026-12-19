@@ -11,7 +11,7 @@ SCRIPT_PATH = Path(
     os.environ.get("BOTC_SCRIPT", str(PROJECT_ROOT / "scripts" / "BOTC.galaxy"))
 )
 MAP_PATH = Path(
-    os.environ.get("BOTC_MAP", str(PROJECT_ROOT / "base" / "BOTC.map"))
+    os.environ.get("BOTC_MAP", str(PROJECT_ROOT / "base" / "BOTC.SC2Map"))
 )
 BUILD_DIR = Path(
     os.environ.get("BOTC_BUILD_DIR", str(PROJECT_ROOT / "work"))
@@ -24,6 +24,12 @@ LOCAL_ASSETS_DIR = Path(
 TRACKED_ASSETS_DIR = Path(
     os.environ.get(
         "BOTC_TRACKED_ASSETS", str(PROJECT_ROOT / "assets" / "game")
+    )
+)
+# 构建期派生的兜底图标（不提交、不进 LFS），只作为最低优先级素材。
+DERIVED_ASSETS_DIR = Path(
+    os.environ.get(
+        "BOTC_DERIVED_ASSETS", str(BUILD_DIR / "derived_assets")
     )
 )
 ROLE_SPEC_DIR = PROJECT_ROOT / "roles"

@@ -7,12 +7,12 @@
 ### 1.1 正式文件
 
 - 正式脚本：`scripts/BOTC.galaxy`。
-- 当前基础地图：`base/BOTC.map`。
+- 当前基础地图：`base/BOTC.SC2Map`。
 - UI 依赖源：由 `BOTC_UI_MOD` 指定。
 - 可提交素材：`assets/source/` 保存原图，`assets/game/` 保存自动注入地图的运行素材。
 - 仅本地素材：`data/local_assets/`。
-- 本地化字符串 `zhCN.SC2Data/LocalizedData/GameStrings.txt`（含加载屏文字 `LoadingScreen/Title`、`LoadingScreen/TextBody`）已从二进制包导出为独立可入库文件 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt`。日后改加载屏文字或地图名、PatchNote 等本地化内容，只改这份 txt，不要在 SC2 编辑器里直接改 `base/BOTC.map` 内部的同名成员——否则下次 build 会被这份 `assets/game/` 文件覆盖回去。
-- 加载屏进度条上方的提示语不在地图的 `MapInfo` 里，来自暴雪内置提示池：`Liberty.SC2Mod/Base.SC2Data/GameData/GameUIData.xml` 的 `CGameUI id="Dflt"` 登记了 60 条 `LoadingScreenHelp`（指向 `LoadingScreen/Help00..Help59`），加载屏每次随机抽一条。地图用 `assets/game/Base.SC2Data/GameData/GameUIData.xml` 覆盖该数组（当前只保留 `Help11` / `Help12` / `Help13` 三条），再用上面那份 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt` 覆盖这三条的中文文案；调整提示池改前者，改文案改后者，两者都由 build 注入，不要改 `base/BOTC.map`。
+- 本地化字符串 `zhCN.SC2Data/LocalizedData/GameStrings.txt`（含加载屏文字 `LoadingScreen/Title`、`LoadingScreen/TextBody`）已从二进制包导出为独立可入库文件 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt`。日后改加载屏文字或地图名、PatchNote 等本地化内容，只改这份 txt，不要在 SC2 编辑器里直接改 `base/BOTC.SC2Map` 内部的同名成员——否则下次 build 会被这份 `assets/game/` 文件覆盖回去。
+- 加载屏进度条上方的提示语不在地图的 `MapInfo` 里，来自暴雪内置提示池：`Liberty.SC2Mod/Base.SC2Data/GameData/GameUIData.xml` 的 `CGameUI id="Dflt"` 登记了 60 条 `LoadingScreenHelp`（指向 `LoadingScreen/Help00..Help59`），`Swarm.SC2Mod` 再追加 `Help60..Help62`，加载屏每次从依赖链合并后的池里随机抽一条。地图用 `assets/game/Base.SC2Data/GameData/GameUIData.xml` 覆盖：**地图级 `<CGameUI>` 对数组是按 `index` 合并，不是整组替换**，只写 3 条不带 `index` 的条目时其余内置条目仍会保留。所以该文件显式占住 `index="0..2"`（`Help11` / `Help12` / `Help13`），并把 `index="3..64"` 逐条写成 `removed="1"`（覆盖 Liberty 的 60 条、Swarm 追加的 3 条并留余量），加载屏最终只剩三条。三条中文文案由上面那份 `assets/game/zhCN.SC2Data/LocalizedData/GameStrings.txt` 覆盖同名 key；调整提示池改前者，改文案改后者，两者都由 build 注入，不要改 `base/BOTC.SC2Map`。
 - 构建输出：由 `BOTC_BUILD_DIR` 指定，默认 `work/`。
 - 工具目录：仓库内的 `tools/`；完整说明见 [tools/README.md](../../tools/README.md)。
 - 脚本检查器：`tools/vendor/galaxy_checker`（galaxy-checker 0.1.0，GPL-3.0）；官方库精简集在 `tools/vendor/galaxy_libs/98370`，可用 `BOTC_GALAXY_LIBS` 覆盖。
@@ -101,7 +101,7 @@ tools/botc.cmd build --private-mode test
 
 ### 3.2 UI 与依赖
 
-- `base/BOTC.map` 已包含构建所需的 UI 文件。
+- `base/BOTC.SC2Map` 已包含构建所需的 UI 文件。
 - 公开构建不再读取或修改外部 UI 模块。
 - 基础地图只保留虚空之遗战役依赖。
 - 修改 UI 时直接更新基线地图，并重新运行构建和实际画面验收。
@@ -110,6 +110,7 @@ tools/botc.cmd build --private-mode test
 ### 3.3 编辑器边界
 
 - 编辑器仅用于地形、游戏属性、隐藏属性、资源导入、地图信息和平台发布。
+- 大厅侧要手工勾选的玩家属性、游戏变体、`Access`（Unlocked / Locked / Hidden）与队伍布局清单见 [lobby-config.md](lobby-config.md)。
 - 采用直写构建后，不要让编辑器保存或 Test Document 覆盖正式构建地图。
 - 在编辑器修改基础地图后，应另存为新基础图，再重新运行 `inspect` 和 `build`。
 - 直接写入方式无法修改 `(attributes)` 等特殊 MPQ 成员时，仍由编辑器维护基础图。
@@ -183,4 +184,8 @@ rg -n -F -m 20 'BOTC_函数名' scripts\BOTC.galaxy
 - 详细长期规则维护在 `docs/agents/`，不要把单次事故过程、临时任务状态或大段函数清单重新堆回 AGENTS.md。
 - 工具入口、正式路径、依赖结构、角色 DSL、座位/会话规则或函数导航改变时，必须同步对应专题文档。
 - 历史设计只作参考；当前行为以正式脚本、工具测试和游戏实测为准。
+- 历史方案稿与审计稿（正文为当时快照，顶部各有状态说明，现状以脚本与实测为准）：
+  [bank-integrity-plan.md](bank-integrity-plan.md)（Bank 篡改防护分期，P0 已落地）、
+  [shop-intro-broadcast-plan.md](shop-intro-broadcast-plan.md)（积分商城【入场播报】，已实现）、
+  [image-asset-audit.md](image-asset-audit.md)（2026-12-18 图片资源审计）。
 - 新增或移动文档后，检查相对 Markdown 链接有效；导航函数必须能在 `scripts/BOTC.galaxy` 中找到定义或声明。

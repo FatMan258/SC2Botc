@@ -21,8 +21,8 @@
   "frequency": "always",
   "action": "every_night",
   "target_count": 1,
-  "first_night_order": 23,
-  "other_night_order": 56,
+  "first_night_order": 27,
+  "other_night_order": 58,
   "role_keywords": "",
   "target": {
     "kind": "players",
@@ -48,8 +48,8 @@
     "section": "kill",
     "anchor_role": "传教士",
     "relation": "before",
-    "first": 23,
-    "other": 56
+    "first": 27,
+    "other": 58
   },
   "tokens": [
     {
@@ -60,7 +60,7 @@
       "short": "中毒",
       "effect": "标记被痢蛭首夜选中的寄主，持续中毒。",
       "place": "痢蛭首夜选定寄主后放置。",
-      "remove": "寄主死亡、痢蛭离场或新局时清除。",
+      "remove": "痢蛭离场或新局时清除。寄主死亡后保留：这枚标记同时是「宿主已死」的记录，BOTC_LleechRecoverCheck 靠它在痢蛭恢复清醒 / 健康后立即结算死亡。",
       "visibility": "storyteller",
       "icon": "botc_tk100.dds",
       "duration": "game"
@@ -73,7 +73,7 @@
       "short": "免死",
       "effect": "标记寄主存活期间痢蛭不会死亡。",
       "place": "寄主确定后放置。",
-      "remove": "寄主死亡或新局时清除。",
+      "remove": "寄主死亡、痢蛭中毒 / 醉酒 / 失去能力或新局时清除；BOTC_LleechSync 跟随 BOTC_SeatStateSync 与各醉酒 / 中毒变化点重算。",
       "visibility": "storyteller",
       "icon": "botc_tk100.dds",
       "duration": "game"
@@ -107,7 +107,17 @@
     {
       "kind": "custom",
       "id": "recover",
-      "notes": "BOTC_LleechRecoverCheck 在痢蛭恢复清醒时检查寄主是否已死，是则立即死亡。"
+      "notes": "BOTC_LleechRecoverCheck 在痢蛭恢复清醒时检查寄主是否已死，是则立即死亡；寄主死亡时痢蛭中毒 / 醉酒则由 BOTC_LleechHostCheck 放过，120 留在死者身上当作寄主已死的记录。"
+    },
+    {
+      "kind": "custom",
+      "id": "host_leave",
+      "notes": "宿主离场（主动退出 / 掉线 / 被踢出）同样算宿主死亡：BOTC_MarkDeadLeave 在清掉 g_leftMark 之后调用 BOTC_LleechHostCheck，痢蛭按正常死亡（红叉）结算。"
+    },
+    {
+      "kind": "custom",
+      "id": "self_host_confirm",
+      "notes": "痢蛭在选宿主时选中自己，不直接生效：BOTC_LeechHostPickNow 判定这是不是一次「选宿主」（真痢蛭 = 首夜 / 中途被创造首次，疯子自认痢蛭 = 首夜），BOTC_LleechSelfAskOpen 弹给说书人二次确认（待确认状态只有 g_lleechAskP）。确认走 BOTC_LleechSelfAskAnswer(1) → 置一次性 g_lleechAskPass 重入 BOTC_SkillConfirmCore 按原流程结算（真痢蛭落到 BOTC_LleechSetHost(p, p)，疯子自认痢蛭仍只打「被选择（疯子）」并告知真恶魔，不写 120 / 122）；拒绝走 BOTC_LleechSelfAskAnswer(0) → 不写 120 / 122 / g_lleechHost、不消耗这一夜的选择，BOTC_SkillOpen 重新打开面板让他再选（仍可选自己、仍会再确认）。第二局 / 切阶段 / 换座 / 换说书人 / 中途取消都由 BOTC_LleechSelfAskClose 清理。"
     }
   ],
   "randomness": {
@@ -118,6 +128,12 @@
     "required_functions": [
       "BOTC_LleechHostMode",
       "BOTC_LleechImmune",
+      "BOTC_LleechSync",
+      "BOTC_LeechHostPickNow",
+      "BOTC_LleechSetHost",
+      "BOTC_LleechSelfAskOpen",
+      "BOTC_LleechSelfAskAnswer",
+      "BOTC_LleechSelfAskClose",
       "BOTC_LleechHostCheck",
       "BOTC_LleechPoisonClear",
       "BOTC_LleechRecoverCheck"
@@ -136,13 +152,19 @@
   "tests": [
     "每晚选择一名玩家，他死亡。",
     "首夜选定一名存活玩家为寄主并使其中毒。",
-    "寄主存活时痢蛭不会死亡，寄主死亡时痢蛭一同死亡。",
+    "寄主存活时痢蛭不会死亡，寄主死亡时痢蛭一同死亡（寄主离场同样结算）。",
+    "痢蛭中毒 / 醉酒时寄主恢复健康，他自己也不再免死；此时寄主死亡不影响他，恢复清醒 / 健康后立即死亡。",
+    "寄主中毒 / 醉酒对痢蛭没有任何影响。",
+    "把自己选为宿主时弹给说书人二次确认：确认后按现有流程设置宿主，拒绝则不留下任何宿主记录并让他重新选择目标。",
     "第二局不会残留寄主与免死状态。"
   ],
   "acceptance": [
     "每晚选择一名玩家，他死亡。",
     "首夜选定一名存活玩家为寄主并使其中毒。",
-    "寄主存活时痢蛭不会死亡，寄主死亡时痢蛭一同死亡。",
+    "寄主存活时痢蛭不会死亡，寄主死亡时痢蛭一同死亡（寄主离场同样结算）。",
+    "痢蛭中毒 / 醉酒时寄主恢复健康，他自己也不再免死；此时寄主死亡不影响他，恢复清醒 / 健康后立即死亡。",
+    "寄主中毒 / 醉酒对痢蛭没有任何影响。",
+    "把自己选为宿主时弹给说书人二次确认：确认后按现有流程设置宿主，拒绝则不留下任何宿主记录并让他重新选择目标。",
     "第二局不会残留寄主与免死状态。"
   ],
   "death_token_slot": 124

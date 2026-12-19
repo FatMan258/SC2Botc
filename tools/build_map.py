@@ -10,6 +10,7 @@ from pathlib import Path
 
 from botc_config import (
     BUILD_DIR,
+    DERIVED_ASSETS_DIR,
     LOCAL_ASSETS_DIR,
     MAP_PATH,
     PROJECT_ROOT,
@@ -19,6 +20,7 @@ from botc_config import (
     require_file,
 )
 from galaxy_check import check_script
+from icon_assets import derive_for_build, validate_asset_payloads
 from map_cleanup import cleanup_stale_test_maps, is_managed_map_dir
 from stormlib_mpq import MPQArchive
 
@@ -203,6 +205,10 @@ def build_map(
     split_script: bool = True,
     tracked_assets: Path | None = None,
     local_assets: Path | None = None,
+    derive_icons: bool = True,
+    derived_assets: Path | None = None,
+    compress_icons: bool = False,
+    reuse_role_icons: bool = False,
 ) -> Path:
     map_path = require_file(Path(map_path), "基础地图")
     script_path = require_file(Path(script_path), "Galaxy 脚本")
@@ -221,6 +227,13 @@ def build_map(
         triggers = (
             archive.read_text(TRIGGERS_MEMBER) if split_script else None
         )
+        base_members: set[str] = set()
+        try:
+            base_members = {
+                name.replace("/", "\\").lower() for name in archive.listfile()
+            }
+        except Exception as error:  # noqa: BLE001 - 缺 listfile 不该让构建直接失败
+            print(f"WARN  : 读取地图成员清单失败（{error}）")
 
     clean_source = source.lstrip("\ufeff").replace("\r\n", "\n").rstrip("\n")
     external_payload = (clean_source + "\r\n").encode("utf-8")
@@ -235,7 +248,52 @@ def build_map(
         verification = verify_packed_script(packed_script, source)
     if verification:
         raise ValueError("\n".join(verification))
+
+    # 图标兜底：基础地图 > assets/game > data/local_assets > 构建期派生 > 空白/纯文字。
+    # 派生只补缺，不覆盖任何专用素材；产物落在 work/derived_assets/，不提交、不进 LFS。
+    derived_payloads: list[tuple[str, Path]] = []
+    if derive_icons and base_members:
+        derived_payloads = derive_for_build(
+            clean_source,
+            base_members,
+            tracked_assets,
+            local_assets,
+            Path(derived_assets or DERIVED_ASSETS_DIR),
+            source_root=PROJECT_ROOT / "assets" / "source",
+            compress=compress_icons,
+            reuse=reuse_role_icons,
+        )
+    elif derive_icons:
+        # 没有基础地图成员清单就无法保证「不覆盖专用素材」，宁可这次不派生。
+        print("icons    : 基础地图成员清单不可用，跳过图标兜底派生")
+
     asset_payloads = merge_asset_payloads(tracked_assets, local_assets)
+    occupied = {
+        member.replace("/", "\\").lower() for member, _path in asset_payloads
+    } | base_members
+    added_derived = 0
+    for member, path in derived_payloads:
+        if member.lower() in occupied:
+            continue
+        occupied.add(member.lower())
+        asset_payloads.append((member, path))
+        added_derived += 1
+    if derive_icons:
+        print(
+            f"icons    : 派生 {added_derived} 个图标"
+            f"（生成 {len(derived_payloads)}，专用素材优先不覆盖"
+            f"{'，DXT5 压缩' if compress_icons else ''}"
+            f"{'，允许复用角色图' if reuse_role_icons else ''}）"
+        )
+
+    # P3：素材入库前做图片 magic / 头部校验，拒绝 LFS 指针、空文件与非法 DDS/PNG。
+    asset_problems = validate_asset_payloads(asset_payloads)
+    if asset_problems:
+        raise ValueError(
+            "素材图片校验失败：\n"
+            + "\n".join(asset_problems)
+            + "\n修复：先执行 git lfs pull；仍失败说明文件损坏，请重新导出 DDS/PNG"
+        )
 
     output = Path(output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -314,7 +372,10 @@ def build_map(
     if errors:
         raise ValueError("回读校验失败：\n" + "\n".join(errors))
     if asset_payloads:
-        print(f"assets   : 已注入 {len(asset_payloads)} 个素材（仓库 + 本地）")
+        print(
+            f"assets   : 已注入 {len(asset_payloads)} 个素材"
+            f"（仓库 + 本地 {len(asset_payloads) - added_derived}，派生 {added_derived}）"
+        )
 
     return output
 
@@ -345,6 +406,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.set_defaults(split_script=True)
     parser.add_argument("--local-assets", type=Path, default=LOCAL_ASSETS_DIR)
     parser.add_argument("--no-local-assets", action="store_true")
+    parser.add_argument(
+        "--no-derived-icons",
+        action="store_true",
+        help="不生成图标兜底派生素材（默认会补缺夜序图 / token 图）",
+    )
+    parser.add_argument(
+        "--compress-icons",
+        action="store_true",
+        help="派生图标改用 DXT5 / BC3 压缩（默认未压缩 BGRA）",
+    )
+    parser.add_argument(
+        "--reuse-role-icons",
+        action="store_true",
+        help="派生不出时复制角色图顶替夜序 / token 图（默认关闭）",
+    )
     args = parser.parse_args(argv)
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -371,6 +447,10 @@ def main(argv: list[str] | None = None) -> int:
         split_script=args.split_script,
         tracked_assets=tracked_assets,
         local_assets=local_assets,
+        derive_icons=not args.no_derived_icons,
+        derived_assets=DERIVED_ASSETS_DIR,
+        compress_icons=args.compress_icons,
+        reuse_role_icons=args.reuse_role_icons,
     )
     print(f"OK       : {built} ({built.stat().st_size} bytes)")
     if is_managed_map_dir(built.parent):

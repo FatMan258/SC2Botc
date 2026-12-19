@@ -39,7 +39,7 @@ class ParseTestMapDateTests(unittest.TestCase):
 
     def test_rejects_other_names(self) -> None:
         for name in (
-            "BOTC.map",
+            "BOTC.SC2Map",
             "BOTC_BOTC1.SC2Map",
             "血染钟楼_build_manual.SC2Map",
             "血染钟楼_build_20261214-093000.SC2Map.bak",
@@ -84,7 +84,7 @@ class CleanupStaleTestMapsTests(unittest.TestCase):
             today_build = root / "血染钟楼_build_20261215-080000.SC2Map"
             today_test = root / "botc-test-20261215-093000.SC2Map"
             untouched = [
-                root / "BOTC.map",
+                root / "BOTC.SC2Map",
                 root / "BOTC_BOTC1.SC2Map",
                 root / "README.md",
                 root / "血染钟楼_build_manual.SC2Map",

@@ -12,13 +12,13 @@
 - Galaxy 检查器：`tools\vendor\galaxy_checker`（galaxy-checker 0.1.0，GPL-3.0）
 - 官方 Galaxy 库：`tools\vendor\galaxy_libs\98370`（Build 98370 精简集）
 - 正式脚本：`scripts\BOTC.galaxy`
-- 基础地图：`base\BOTC.map`
+- 基础地图：`base\BOTC.SC2Map`
 - 构建输出：默认仓库根目录的 `work/`
 
 路径可以通过环境变量覆盖：
 
 ```powershell
-$env:BOTC_MAP = (Join-Path $PWD "base\BOTC.map")
+$env:BOTC_MAP = (Join-Path $PWD "base\BOTC.SC2Map")
 $env:BOTC_SCRIPT = (Join-Path $PWD "scripts\BOTC.galaxy")
 $env:BOTC_BUILD_DIR = (Join-Path $PWD "work")
 $env:BOTC_SC2_ROOT = "C:\Program Files (x86)\StarCraft II"
@@ -91,6 +91,23 @@ galaxy-checker 的语法、类型与语义检查。需要只跑项目规则时�
 `build` 会先运行源码检查，再复制基础地图、替换自定义脚本、回读校验并输出新地图。
 公开基线已经内嵌 UI，不需要外部 UI 模块。
 
+`bank_audit.py`（独立脚本，不属于 `botc.cmd` 子命令）离线读取玩家本机的
+`BOTCSave2.SC2Bank` 明文 XML，输出键值、不变式（`stats/t == stats/g + stats/e + stats/s`、
+评分区间、积分非负、`match/n <= stats/t`）、`acct` 版本 / 序号 / 校验状态、`match` 最近场次、
+「可信门控」结论（`trusted` / `trusted_t`）、异常项与修复建议：
+
+```powershell
+py -3 tools\bank_audit.py "%USERPROFILE%\Documents\StarCraft II\Banks\BOTCSave2.SC2Bank"
+py -3 tools\bank_audit.py <存档> --json
+py -3 tools\bank_audit.py <存档> --fix --out <另存路径>
+```
+
+`--fix` 只做补齐与对齐（重算 `stats/t`、补 `acct/ver`、重算 `acct/sig`、`vfy` 归 1），
+不动积分余额与商品权益，原档先备份为 `*.orig`。有 L2 不一致信号时不会把 `acct/vfy` 归 1，
+也从不写 `match` 章节、不新增场次。退出码 0 = 通过 / 老档，1 = 有不一致，
+2 = 读档失败。校验和算法与 `scripts\BOTC.galaxy` 的 `BOTC_AcctHash()` 必须逐位一致，
+改动一侧时另一侧要同步并跑 `tools\tests\test_bank_audit.py`。
+
 `build` 与 `test` 生成测试地图后会自动删除同目录中早于今天的旧测试地图：只处理
 `work/`、`work/test/`（以及 `quick_sync.ps1` 的 `Maps\Test`）里按
 `血染钟楼_build_` / `botc-test-` / `BOTC_sync_` 加 `yyyyMMdd-HHmmss.SC2Map`
@@ -110,6 +127,70 @@ tools\botc.cmd build --local-assets "D:\local\my-assets"
 ```powershell
 tools\botc.cmd build --no-local-assets
 ```
+
+构建前会先跑一遍图标兜底派生（见下节），派生产物只作为最低优先级素材注入；
+不需要兜底时加 `--no-derived-icons`。
+
+## 图标兜底派生与盘点
+
+角色 148 之后的新角色常常只入库了身份图，缺 85×85 夜序图和 48×48 token 图。
+构建器会在收集素材之前补齐缺的那部分；素材优先级、派生规则、token 映射与
+逐项例外见 [docs/agents/icon-usage-and-fallback.md](../docs/agents/icon-usage-and-fallback.md)，
+本文不再重复。
+
+单独盘点（默认只读，不写文件）：
+
+```powershell
+tools\botc.cmd icons
+py -3 tools\botc.py icons --apply
+py -3 tools\botc.py icons --apply --out work\derived_assets
+```
+
+`icons` 会按角色图 / 夜序图 / token 图分组打印「专用素材 / 已派生 / 可由兜底派生 /
+源图不可用 / 无法判定 / 缺失且不可派生」的数量与明细；加 `--apply` 才写文件，
+并逐条打印生成与跳过清单。基础地图读不出来（例如只拿到 Git LFS 指针文件）时，
+地图内资源按「无法判定」处理，不误报缺失。
+
+### DXT5 / BC3 压缩（可选，默认关闭）
+
+默认派生是未压缩 BGRA（夜序 29,028 / token 9,344 字节）。需要压缩时显式开启：
+
+```powershell
+py -3 tools\botc.py icons --compress                 # 输出到 work\derived_assets\dxt5
+tools\botc.cmd build --compress-icons                # 构建期派生直接用 DXT5
+```
+
+- 压缩入参是同一张角色图，缩放规则与默认派生一致（等比 contain、透明留边）。
+- 逐文件报告：角色图来源与字节数、目标尺寸、未压缩 → 压缩字节数、节省比例、
+  透明边缘风险（半透明像素数、跨透明边界的块数；DXT5 的 alpha 只有 8 级，
+  跨界块可能出现深色描边）。
+- `icons --compress` 只写 `<out>\dxt5\` 子目录，不替换默认未压缩派生；
+  专用素材（基础地图 / `assets\game` / `local_assets`）一律不动。
+- 当前检出没有真实 LFS 素材，实跑会显示 0 个可压缩项；编码器本身由合成测试覆盖
+  （头、长度、回读、透明边）。
+
+### 复用角色图（可选，默认关闭）
+
+派生需要能解码角色图。角色图只有无法解码的 DDS、或者你不想再生成缩放版时，
+可以把角色图原样复制成夜序 / token 素材：
+
+```powershell
+py -3 tools\botc.py icons --reuse-role-image          # 输出到 work\derived_assets\reuse
+tools\botc.cmd build --reuse-role-icons
+```
+
+- 优先级：专用素材 > 等比派生（默认）> 复用角色图（仅派生不可用时）> 空白/纯文字；
+  能派生的图标不会被复用覆盖，专用素材永远不动。
+- 画质风险：SC2 图片控件只裁剪不缩放，256×256 角色图塞进 85×85 / 48×48 控件
+  只会显示中心一小块（85 约保留 11%、48 约保留 4% 画面），并且没有 mipmap，
+  缩小时可能发虚。因此默认关闭，只作应急兜底。
+
+### 构建期图片校验
+
+构建收集素材时会逐个校验 `.dds` / `.png` 的 magic 与头部：LFS 指针文件
+（约 130 字节文本）、0 字节空文件、非法或截断的 DDS、缺少 IHDR 的 PNG
+都会让构建直接失败，并给出文件与修复方式（先 `git lfs pull`，仍失败就重新导出）。
+这样「指针文件被当图片打进地图却不报错」的缺口不会再把空白图标带进包内。
 
 ## 黑名单
 
@@ -180,7 +261,11 @@ tools\botc.cmd design compile roles\role_dsl.example.json --out role_plan.md
 - 专属死亡 token。
 - 固定板子中的登记情况。
 - 规格里声明的必备函数和实现符号。
-- 角色图标是否存在于当前地图包。
+- 规格 `artwork` 声明的角色图 / 夜序图 / token 图：存在性、DDS 头与尺寸、字节数。
+  结论分三种——「有专用素材」（尺寸 / 格式 / 字节数不符才报 error）、
+  「可由兜底派生」（只 warning，构建时会自动补）、「确实缺失且不可派生」（error；
+  规格在 `artwork.source` / `prompt` 里写明「尚未提供 / 未入库 / 待补 / TODO」时降为 warning）。
+  没有 `artwork` 字段的老规格照旧不检查，`--map` 不可用时地图内资源按无法判定处理。
 
 规格文件是验收契约，不是自动生成角色逻辑的魔法文件。复杂能力仍应人工实现，再通过审核。
 
