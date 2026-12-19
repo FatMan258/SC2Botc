@@ -12,17 +12,9 @@ from pathlib import Path
 TOOL_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = TOOL_ROOT.parent
 sys.path.insert(0, str(TOOL_ROOT))
+sys.path.insert(0, str(TOOL_ROOT / "tests"))
 
-LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/"
-
-
-def read_asset(case: unittest.TestCase, path: Path) -> bytes:
-    """未执行 git lfs pull 时素材只是指针文件，跳过二进制断言，不放宽真实校验。"""
-    raw = path.read_bytes()
-    if raw.startswith(LFS_POINTER_PREFIX):
-        case.skipTest(f"{path.name} 是 Git LFS 指针，未拉取真实素材，跳过二进制头校验")
-    return raw
-
+from asset_guard import read_asset  # noqa: E402 - 需要先补 sys.path
 from build_map import (
     collect_local_assets,
     merge_asset_payloads,
@@ -329,16 +321,24 @@ class RoleSpecTests(unittest.TestCase):
         ):
             self.assertIn(marker, source)
 
+    # 148..163 里这四张 token 图按设计不存在：P0 孤儿素材清理时删掉了
+    # botc_tk149 / botc_tk150 / botc_tk156 / botc_tk158（脚本 g_tokIcon /
+    # g_roleDeathTok 从未引用，156 / 157 槽位复用 botc_tk129、158 / 159 复用
+    # botc_tk133；见 CHANGELOG 2026-12-19「P0 · 孤儿素材清理」），不要补回断言。
+    NO_TOKEN_ICON_BY_DESIGN = frozenset({149, 150, 156, 158})
+
     def test_recent_role_dds_use_uncompressed_rgba_format(self) -> None:
         for index in range(148, 164):
             for prefix, size in (("role", 128), ("night", 85), ("tk", 48)):
+                if prefix == "tk" and index in self.NO_TOKEN_ICON_BY_DESIGN:
+                    continue
                 path = (
                     PROJECT_ROOT
                     / "assets"
                     / "game"
                     / f"botc_{prefix}{index}.dds"
                 )
-                raw = read_asset(self, path)
+                raw = read_asset(path)
                 self.assertEqual(raw[:4], b"DDS ")
                 self.assertEqual(struct.unpack_from("<I", raw, 84)[0], 0)
                 self.assertEqual(struct.unpack_from("<I", raw, 88)[0], 32)
@@ -347,7 +347,7 @@ class RoleSpecTests(unittest.TestCase):
     def test_execution_variants_use_standard_uncompressed_dds_headers(self) -> None:
         for name in ("botc_exec_blue.dds", "botc_exec_black.dds"):
             with self.subTest(texture=name):
-                data = read_asset(self, PROJECT_ROOT / "assets" / "game" / name)
+                data = read_asset(PROJECT_ROOT / "assets" / "game" / name)
                 self.assertEqual(data[:4], b"DDS ")
                 self.assertEqual(struct.unpack_from("<III", data, 8), (0x100F, 128, 128))
                 self.assertEqual(struct.unpack_from("<I", data, 20)[0], 128 * 4)
@@ -689,7 +689,7 @@ class BoardCategoryTests(unittest.TestCase):
         )
 
         cover = PROJECT_ROOT / "assets" / "game" / "botc_board_cscd.dds"
-        raw = read_asset(self, cover)
+        raw = read_asset(cover)
         self.assertEqual(raw[:4], b"DDS ")
         self.assertEqual(struct.unpack_from("<I", raw, 84)[0], 0)
         self.assertEqual(struct.unpack_from("<I", raw, 88)[0], 32)
@@ -737,7 +737,7 @@ class BoardCategoryTests(unittest.TestCase):
             self.assertTrue(path.is_file())
             self.assertGreater(path.stat().st_size, 0)
         raw = read_asset(
-            self, PROJECT_ROOT / "assets" / "game" / "botc_board_yhjm.dds"
+            PROJECT_ROOT / "assets" / "game" / "botc_board_yhjm.dds"
         )
         self.assertEqual(raw[:4], b"DDS ")
         self.assertEqual(struct.unpack_from("<I", raw, 12)[0], size[0])

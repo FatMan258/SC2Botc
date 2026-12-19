@@ -3,11 +3,16 @@ from __future__ import annotations
 import json
 import re
 import struct
+import sys
 import unittest
 from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from asset_guard import read_asset  # noqa: E402 - 需要先补 sys.path
+
 SCRIPT_PATH = REPO_ROOT / "scripts" / "BOTC.galaxy"
 SPEC_PATH = REPO_ROOT / "roles" / "role_174_hermit.json"
 TOKEN_ICON_PATH = REPO_ROOT / "assets" / "game" / "botc_tk174.dds"
@@ -52,7 +57,7 @@ class HermitTokenIconTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.script = load_script()
         cls.spec = json.loads(SPEC_PATH.read_text(encoding="utf-8-sig"))
-        cls.raw = TOKEN_ICON_PATH.read_bytes()
+        cls.raw = read_asset(TOKEN_ICON_PATH)
 
     def test_token_icon_size(self) -> None:
         self.assertEqual(len(self.raw), 128 + 48 * 48 * 4)

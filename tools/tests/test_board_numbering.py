@@ -1,9 +1,14 @@
 import re
 import struct
+import sys
 import unittest
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from asset_guard import read_asset  # noqa: E402 - 需要先补 sys.path
+
 SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
 DDS = PROJECT_ROOT / "assets" / "game" / "botc_board_xili.dds"
 
@@ -158,7 +163,7 @@ class BoardNumberingTests(unittest.TestCase):
         # 选板页封面控件是 256×256 且 tiled = true，贴图按原始像素平铺、不缩放：
         # 只有 256×256 的封面才能 1:1 铺满整格；尺寸大于控件会被裁掉一部分。
         self.assertTrue(DDS.is_file(), "缺少 101 号剧本封面")
-        data = DDS.read_bytes()
+        data = read_asset(DDS)
         self.assertEqual(data[:4], b"DDS ")
         _, _, height, width = struct.unpack("<4I", data[4:20])
         self.assertEqual((width, height), (256, 256))

@@ -24,6 +24,7 @@ sys.path.insert(0, str(TOOL_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from galaxy_check import FUNCTION_DEF, mask_galaxy_comments_and_strings, matching_brace  # noqa: E402
+from asset_guard import read_asset  # noqa: E402
 from galaxy_lite import Array, run_function_body  # noqa: E402
 
 SCRIPT = PROJECT_ROOT / "scripts" / "BOTC.galaxy"
@@ -481,9 +482,7 @@ class PrincessWiringTests(unittest.TestCase):
 
     def test_token_icon_is_48x48_bgra(self) -> None:
         dds = PROJECT_ROOT / "assets" / "game" / "botc_tk228.dds"
-        data = dds.read_bytes()
-        if data.startswith(b"version https://git-lfs.github.com/spec/"):
-            self.skipTest("图标是 Git LFS 指针（本机未执行 git lfs pull），跳过尺寸校验")
+        data = read_asset(dds)
         self.assertEqual(data[:4], b"DDS ")
         self.assertEqual(len(data), 128 + 48 * 48 * 4)
         width, height = int.from_bytes(data[16:20], "little"), int.from_bytes(data[12:16], "little")
