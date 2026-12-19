@@ -111697,15 +111697,18 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
             }
         }
     }
-    // 【正式开始前允许认知偏差 token + 天使庇护 + 阵营 token】（用户 2026-12-07 / 2026-12-16）：
+    // 【正式开始前允许认知偏差 token + 天使庇护 + 阵营 token + 是隐士】（用户 2026-12-07 / 2026-12-16 / 2026-12-19）：
     //   庇护要在开局征得新手玩家同意后放置，所以允许说书人在正式开始前打 220；
     //   善良(14) / 邪恶(15) 也允许开局前放（只记账、不私聊，翻转提醒留到首夜统一发）；
+    //   「是隐士」179 允许在随机配板页面（选板页 g_boardOpen）与正式开局前的配板阶段打上 / 撤掉：
+    //   隐士（174）是实验性角色，不在任何固定板子里，随机发牌走的是「魔典写以为的角色 + 打 179」，
+    //   说书人在配板阶段手动改身份 / 认知偏差时必须能补上或撤掉这枚，否则真身会被读成魔典上的认知角色。
     //   其余常驻标记仍留到 BOTC_GameStartGo() 的 BOTC_OpeningMarkSync() 结算。
     //   撤掉不受限制。
     if (!g_started && ob == g_teller && seat >= 2 && seat <= 13
             && !g_tokOn[(((ob * 14) + seat) * 256) + t]) {
-        if (t != 8 && t != 49 && t != 118 && t != 140 && t != 220 && t != 14 && t != 15) {
-            BOTC_Notice(ob, "游戏正式开始前只能标记认知偏差、天使的「庇护」和阵营（善良 / 邪恶）。");
+        if (t != 8 && t != 49 && t != 118 && t != 140 && t != 220 && t != 14 && t != 15 && t != 179) {
+            BOTC_Notice(ob, "游戏正式开始前只能标记认知偏差、天使的「庇护」、阵营（善良 / 邪恶）和「是隐士」。");
             return;
         }
     }
@@ -111775,6 +111778,21 @@ void BOTC_TokToggleAt (int ob, int seat, int t) {
         }
     }
     g_tokOn[(((ob * 14) + seat) * 256) + t] = !g_tokOn[(((ob * 14) + seat) * 256) + t];
+    // 【是隐士（174）179 · 局前放置】（用户 2026-12-19）：随机配板页面与正式开局前的配板阶段允许说书人
+    //   给座位打上 / 撤掉这枚。它只让 BOTC_SeatTrueRole() 把真身读回 174，不改 g_mark、阵营配比与开局校验，
+    //   也不给任何玩家发消息；酒鬼 / 疯子认知仍走【认知偏差】面板（那边会同时写 g_hermitSeat 与 g_hermitBelieveRole）。
+    //   ⚠ 局前私聊频道关闭（BOTC_PmOff：选板页 / 取名页）时 BOTC_PmStore 会降级成公聊泄漏，
+    //   所以这一段只给说书人本人弹提示条，绝不改其他 token 的现有拦截。
+    if (ob == g_teller && t == 179 && !g_started
+            && g_tokOn[(((ob * 14) + seat) * 256) + 179]) {
+        s = "【隐士】已给 " + BOTC_NameStr(seat) + " 打上「是隐士」：真身按隐士（174）结算；要他「以为自己是」酒鬼 / 疯子，请在【认知偏差】里设置。";
+        if (BOTC_PmOff()) {
+            UIDisplayMessage(PlayerGroupSingle(g_teller), c_messageAreaSubtitle, BOTC_SysSubText(s));
+        }
+        else {
+            BOTC_PmStore(g_teller, s);
+        }
+    }
     // 首夜三信息位：手动增删后不再归属于原能力者，避免其离场时误清手动标记。
     if (ob == g_teller && t >= 0 && t <= 5) {
         BOTC_FirstInfoTokenManualClear(seat, t);

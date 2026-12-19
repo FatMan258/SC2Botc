@@ -42,7 +42,7 @@
       "name": "是隐士",
       "short": "隐士",
       "effect": "说书人真值行上的表面身份标记：这一格真身是隐士（174），魔典上写的是他「以为的角色」。BOTC_SeatTrueRole 靠它读回 174，BOTC_PlayerRoleView 靠 g_hermitBelieveRole 给玩家显示认知身份。",
-      "place": "随机发牌抽到隐士并带酒鬼 / 疯子认知偏差时自动放置；说书人手动改认知偏差时一并打上。",
+      "place": "随机发牌抽到隐士并带酒鬼 / 疯子认知偏差时自动放置；说书人在【认知偏差】面板改认知偏差时一并打上；随机配板页面（g_boardOpen）与正式开局前的配板阶段，说书人可以在 token 面板 / 圆桌上手动打上或撤掉（2026-12-19 放行）。",
       "remove": "隐士换身份、离场或换局时清除；理发师这类换身份把它连同「以为的角色」一起搬到对面。",
       "visibility": "storyteller",
       "icon": "botc_tk174.dds",
@@ -75,6 +75,16 @@
       "kind": "custom",
       "id": "believed_role_overlay",
       "notes": "说书人把座位改成酒鬼 / 疯子认知的隐士时，真身写 174，同时打内部标记 179「是隐士」并同步 g_hermitSeat 与 g_hermitBelieveRole[座位]；BOTC_PlayerRoleView() 对玩家显示 g_hermitBelieveRole，BOTC_SeatTrueRole() 优先读回 174。酒鬼认知下玩家不会得知自己是隐士，其他外来者能力照常拥有（隐士不会因此变成真正的醉酒状态）。"
+    },
+    {
+      "kind": "custom",
+      "id": "pregame_manual_toggle",
+      "notes": "BOTC_TokToggleAt()：局前白名单（!g_started && ob == g_teller && 座位 2..13 && 该格还没有这枚）只额外放行 179，随机配板页面（选板页 g_boardOpen）与正式开局前的配板阶段都能打上 / 撤掉；8 / 49 / 118 / 140 / 220 / 14 / 15 与其余常驻标记的拦截完全不变，134「是恶魔（小怪宝）」的局前拒绝也保持原样。打上后只给说书人一条提示：私聊频道可用（BOTC_PmOff 为假）走 BOTC_PmStore，选板页 / 取名页（BOTC_PmOff 为真）改走 UIDisplayMessage 的本地提示条，绝不落到 BOTC_PubAnnounce 的公聊泄漏；这条提示不给任何玩家发消息。"
+    },
+    {
+      "kind": "custom",
+      "id": "pregame_manual_toggle_limits",
+      "notes": "限制（2026-12-19 核对）：手动打 179 只影响 BOTC_SeatTrueRole()（真身读回 174，阵营统计按 174 = 善良外来者）与 BOTC_PlayerRoleView() 的认知显示，不改 g_mark、g_boardRole、g_hermitMinus / g_hermitSeeded 与开局校验；它不会替说书人设认知偏差（g_hermitBelieveRole 仍要经【认知偏差】面板写），也不会让隐士进入固定板池。正式开始仍受 BOTC_StartCompCheck() ①外来者配比约束：隐士的 [-0~1外来者] 只在随机配板时掷一次，手动打 token 不参与那次结算，所以手动摆隐士时外来者人数要按 g_ocTab 基础表补足。"
     }
   ],
   "randomness": {
@@ -89,6 +99,7 @@
       "BOTC_HasAbility",
       "BOTC_BoardHasRole",
       "BOTC_HagApply",
+      "BOTC_TokToggleAt",
       "BOTC_PickChoose",
       "BOTC_TipRender"
     ],
@@ -131,6 +142,10 @@
     "隐士死亡瞬间触发瘟疫医生能力：按「瘟疫医生 × 红唇女郎」相克把红唇女郎能力交给一名存活爪牙，流程与真瘟疫医生一致。",
     "角色列表里有异端分子（101）时，麻脸巫婆选择创造隐士（174）会被拒绝并私聊提示，不改变任何座位身份。",
     "「是隐士」179 已登记名称、短名与 g_tokRole[179] = 174，BOTC_TokHidden / BOTC_IsHiddenTok 在本局有隐士（在场或板上）时不再隐藏它。",
+    "局前 token：随机配板页面（g_boardOpen）与正式开局前的配板阶段，说书人能给座位打上 / 撤掉 179；其余 token（80 / 107 / 134 等）在该阶段仍按原白名单与 134 的局前拒绝被拦。",
+    "局前提示不泄漏：选板页 / 取名页（BOTC_PmOff 为真）打上 179 只弹说书人本地提示条，私聊频道可用时走说书人私聊，任何情况下都不走 BOTC_PubAnnounce 公聊。",
+    "开局后行为不变：g_started 为真时 179 的放行与提示分支都不生效，手动增删仍走原有全量 token 流程。",
+    "手动打 179 不改 g_mark / g_boardRole / g_hermitMinus / g_hermitBelieveRole：真身由 BOTC_SeatTrueRole 读回 174，开局仍受 BOTC_StartCompCheck 外来者配比约束。",
     "理发师等换身份把 179 与「以为的角色」一起搬到对面：交换后 BOTC_SetSeatRole 清掉旧记录，再由 BOTC_PutCogCover 重新写回，BOTC_PlayerRoleView 仍显示认知身份。",
     "详情页：从自定义剧本能力表 / 剧本角色表点隐士，显示能力、简介、运作方式、提示标记、规则细节（含死亡后能力、相克、1/2/3 替代标记说明）与角色信息；普通玩家只看到能力段。",
     "token 图标：assets/game/botc_tk174.dds 为 48×48 未压缩 BGRA、128 字节标准头、9344 字节；「是隐士」179 在魔典与圆桌按该图标显示。",
